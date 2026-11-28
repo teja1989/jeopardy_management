@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
@@ -54,11 +56,21 @@ public class AuthService {
                     "JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS=true requires a non-default JEOPARDY_AUTH_SECRET of at least 32 characters");
         }
         if ("local".equalsIgnoreCase(properties.getProvider())
-                && DEFAULT_DEV_ADMIN_PASSWORD.equals(properties.getAdminPassword())) {
+                && (properties.getAdminPassword() == null
+                        || properties.getAdminPassword().isBlank()
+                        || DEFAULT_DEV_ADMIN_PASSWORD.equals(properties.getAdminPassword()))) {
             throw new IllegalStateException(
-                    "JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS=true forbids the default local admin password");
+                    "JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS=true forbids a blank or default local admin password");
         }
     }
+
+    public enum AuthSource {
+        BEARER,
+        COOKIE,
+        REQUEST_ATTRIBUTE
+    }
+
+    public record ResolvedAuth(AuthUser user, AuthSource source) {}
 
     public AuthProperties getProperties() {
         return properties;
@@ -105,7 +117,7 @@ public class AuthService {
             String signingInput = encodedHeader + "." + encodedPayload;
             String signature = signHmacSha256(signingInput);
             return signingInput + "." + signature;
-        } catch (Exception ex) {
+        } catch (GeneralSecurityException | IOException ex) {
             throw new IllegalStateException("Failed to issue session JWT", ex);
         }
     }
@@ -145,18 +157,22 @@ public class AuthService {
             }
 
             return Optional.of(new AuthUser(sub, name, email, roles, provider, Instant.ofEpochSecond(exp)));
-        } catch (Exception ex) {
+        } catch (GeneralSecurityException | IOException | IllegalArgumentException ex) {
             return Optional.empty();
         }
     }
 
     public Optional<AuthUser> resolveFromRequest(HttpServletRequest request) {
+        return resolveAuthFromRequest(request).map(ResolvedAuth::user);
+    }
+
+    public Optional<ResolvedAuth> resolveAuthFromRequest(HttpServletRequest request) {
         if (request == null) {
             return Optional.empty();
         }
         Object existing = request.getAttribute(AUTH_USER_REQUEST_ATTR);
         if (existing instanceof AuthUser cached) {
-            return Optional.of(cached);
+            return Optional.of(new ResolvedAuth(cached, AuthSource.REQUEST_ATTRIBUTE));
         }
 
         // 1. Check Authorization: Bearer <token>
@@ -165,7 +181,7 @@ public class AuthService {
             String bearer = authHeader.substring(7).trim();
             Optional<AuthUser> user = verifyToken(bearer);
             if (user.isPresent()) {
-                return user;
+                return Optional.of(new ResolvedAuth(user.get(), AuthSource.BEARER));
             }
         }
 
@@ -176,7 +192,7 @@ public class AuthService {
                 if (SESSION_COOKIE_NAME.equals(c.getName()) && c.getValue() != null && !c.getValue().isBlank()) {
                     Optional<AuthUser> user = verifyToken(c.getValue());
                     if (user.isPresent()) {
-                        return user;
+                        return Optional.of(new ResolvedAuth(user.get(), AuthSource.COOKIE));
                     }
                 }
             }
@@ -184,7 +200,7 @@ public class AuthService {
         return Optional.empty();
     }
 
-    private String signHmacSha256(String input) throws Exception {
+    private String signHmacSha256(String input) throws GeneralSecurityException {
         String secret = properties.getJwtSecret() != null && !properties.getJwtSecret().isBlank()
                 ? properties.getJwtSecret()
                 : DEFAULT_DEV_JWT_SECRET;

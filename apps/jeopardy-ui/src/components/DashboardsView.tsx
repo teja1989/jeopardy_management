@@ -46,6 +46,9 @@ export interface DashboardDrilldownTarget {
   status?: string;
   errorCode?: string;
   assignedQueue?: string;
+  milestone?: string;
+  milestoneStatus?: string;
+  journeyRole?: JourneyScopeParam;
   dimKey?: string;
   dimVal?: string;
   customerId?: string;
@@ -748,6 +751,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
           onClick={() =>
             onInspectOrders({
               status: 'ATTENTION',
+              journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
               from: timeRange.from,
               to: timeRange.to,
               rangeLabel: timeRange.label,
@@ -788,6 +792,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
             } else {
               onInspectOrders({
                 status: 'IN_FALLOUT',
+                journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
                 from: timeRange.from,
                 to: timeRange.to,
                 rangeLabel: timeRange.label,
@@ -954,6 +959,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
                       from: timeRange.from,
                       to: timeRange.to,
                       rangeLabel: timeRange.label,
+                      journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
                       orderFamily: orderFamily === 'ALL' ? undefined : orderFamily,
                       orderType: orderTypeFilter === 'ALL' ? undefined : orderTypeFilter,
                       itemType: itemTypeFilter === 'ALL' ? undefined : itemTypeFilter,
@@ -1120,6 +1126,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
                         from: b.bucketStart,
                         to: b.bucketEnd,
                         rangeLabel: label,
+                        journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
                         orderFamily: orderFamily === 'ALL' ? undefined : orderFamily,
                         orderType: orderTypeFilter === 'ALL' ? undefined : orderTypeFilter,
                         itemType: itemTypeFilter === 'ALL' ? undefined : itemTypeFilter,

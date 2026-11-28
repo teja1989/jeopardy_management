@@ -20,8 +20,15 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Run unit tests & package
-        run: mvn -B test
+      - name: Run unit tests, SpotBugs/FindSecBugs & JaCoCo coverage
+        run: mvn -B test spotbugs:check jacoco:report
+      - name: Upload API JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-jacoco-report
+          path: services/jeopardy-api/target/site/jacoco
+          if-no-files-found: warn
 
   flink-tests:
     name: Apache Flink 1.20 Engine (Java 21)
@@ -36,8 +43,15 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Run Flink unit tests
-        run: mvn -B test
+      - name: Run Flink unit tests, SpotBugs/FindSecBugs & JaCoCo coverage
+        run: mvn -B test spotbugs:check jacoco:report
+      - name: Upload Flink JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flink-jacoco-report
+          path: services/jeopardy-flink/target/site/jacoco
+          if-no-files-found: warn
 
   ui-build:
     name: React 18 + TypeScript UI
@@ -74,3 +88,25 @@ jobs:
         run: |
           pip install -r requirements.txt
           python -m pytest -q
+
+  security-scan:
+    name: Security Scan (Gitleaks & Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scanning with Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Filesystem vulnerability scan with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true

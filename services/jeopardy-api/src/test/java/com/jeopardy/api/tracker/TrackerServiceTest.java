@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.jeopardy.api.analytics.JourneyScope;
 import com.jeopardy.api.common.ResourceNotFoundException;
 import java.time.Instant;
 import java.util.List;
@@ -434,6 +436,37 @@ class TrackerServiceTest {
         assertThat(itm5.totalSteps()).isEqualTo(3);
         assertThat(itm5.tracks()).extracting(OrderItemTrackOverviewDto.TrackSummary::status)
                 .containsExactly("COMPLETED", "COMPLETED", "COMPLETED");
+    }
+
+    @Test
+    void searchQueueForwardsMilestoneFilterStatusAndJourneyScopeToRepository() {
+        Instant now = Instant.now();
+        MatchedMilestoneDto matched = new MatchedMilestoneDto(
+                "MS-SHIP-1", "TMPL_FULFILLMENT_SHIP", "Shipped via FedEx", "BREACHED", now, "ERR_SHIP_503");
+        EntitySummaryDto entityWithMilestone = entity(
+                "ORD-90125:ITM-1", "ORDER_ITEM", "WIRELESS_NEW", "SALES_NEW_LINE",
+                "ACC-90125", "JRN-90125", "BREACHED", "BREACHED", false, 0.91, now)
+                .withMatchedMilestone(matched);
+
+        QueueSearchResponse expected = new QueueSearchResponse(List.of(entityWithMilestone), 1L, 50, 0);
+        when(repository.searchQueue(
+                null, null, null, "SALES_NEW_LINE", null, null, null, null,
+                null, null, null, null, Map.of(), null, null, "attention",
+                50, 0, "TMPL_FULFILLMENT_SHIP", MilestoneStatusFilter.BREACHED, JourneyScope.CUSTOMER))
+                .thenReturn(expected);
+
+        QueueSearchResponse actual = service.searchQueue(
+                null, null, null, "SALES_NEW_LINE", null, null, null, null,
+                null, null, null, null, Map.of(), null, null, "attention",
+                50, 0, "TMPL_FULFILLMENT_SHIP", MilestoneStatusFilter.BREACHED, JourneyScope.CUSTOMER);
+
+        assertThat(actual).isSameAs(expected);
+        assertThat(actual.items()).hasSize(1);
+        assertThat(actual.items().get(0).matchedMilestone()).isEqualTo(matched);
+        verify(repository).searchQueue(
+                null, null, null, "SALES_NEW_LINE", null, null, null, null,
+                null, null, null, null, Map.of(), null, null, "attention",
+                50, 0, "TMPL_FULFILLMENT_SHIP", MilestoneStatusFilter.BREACHED, JourneyScope.CUSTOMER);
     }
 
     private MilestoneDto milestone(

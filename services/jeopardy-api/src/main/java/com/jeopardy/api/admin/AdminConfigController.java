@@ -16,10 +16,12 @@ import com.jeopardy.api.auth.AuthService;
 import com.jeopardy.api.auth.AuthUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+@Validated
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminConfigController {
@@ -62,7 +65,7 @@ public class AdminConfigController {
     }
 
     @DeleteMapping("/order-families/{orderType}")
-    public Map<String, Object> deleteOrderFamily(@PathVariable String orderType) {
+    public Map<String, Object> deleteOrderFamily(@PathVariable @NotBlank String orderType) {
         adminConfigService.deleteOrderFamily(orderType);
         return Map.of("orderType", orderType, "deleted", true);
     }
@@ -83,7 +86,7 @@ public class AdminConfigController {
     }
 
     @GetMapping("/adapters/{adapterId}/versions")
-    public List<EventAdapterRecord> listAdapterVersions(@PathVariable String adapterId) {
+    public List<EventAdapterRecord> listAdapterVersions(@PathVariable @NotBlank String adapterId) {
         return adminConfigService.listAdapterVersions(adapterId);
     }
 
@@ -104,7 +107,7 @@ public class AdminConfigController {
     }
 
     @GetMapping("/templates/{templateId}/versions")
-    public List<MilestoneTemplateRecord> listTemplateVersions(@PathVariable String templateId) {
+    public List<MilestoneTemplateRecord> listTemplateVersions(@PathVariable @NotBlank String templateId) {
         return adminConfigService.listTemplateVersions(templateId);
     }
 
@@ -128,13 +131,13 @@ public class AdminConfigController {
     }
 
     @GetMapping("/blueprints/{blueprintId}/versions")
-    public List<JourneyBlueprintRecord> listBlueprintVersions(@PathVariable String blueprintId) {
+    public List<JourneyBlueprintRecord> listBlueprintVersions(@PathVariable @NotBlank String blueprintId) {
         return adminConfigService.listBlueprintVersions(blueprintId);
     }
 
     @PatchMapping("/blueprints/{blueprintId}/status")
     public AdminConfigService.BlueprintMutationResponse setBlueprintStatus(
-            @PathVariable String blueprintId,
+            @PathVariable @NotBlank String blueprintId,
             @RequestBody(required = false) Map<String, Object> body,
             HttpServletRequest request) {
         boolean active = parseBoolean(body != null ? body.get("active") : null, false);
@@ -145,7 +148,7 @@ public class AdminConfigController {
 
     @DeleteMapping("/blueprints/{blueprintId}")
     public AdminConfigService.BlueprintMutationResponse deleteBlueprint(
-            @PathVariable String blueprintId,
+            @PathVariable @NotBlank String blueprintId,
             @RequestParam(name = "publish", required = false, defaultValue = "true") boolean publish,
             HttpServletRequest request) {
         String actor = resolveActor("admin", request);
@@ -157,12 +160,12 @@ public class AdminConfigController {
     // -------------------------------------------------------------------------
 
     @PostMapping("/json/search")
-    public JsonSearchResponse searchNestedJson(@RequestBody JsonSearchRequest request) {
+    public JsonSearchResponse searchNestedJson(@Valid @RequestBody JsonSearchRequest request) {
         return nestedJsonSearchService.search(request);
     }
 
     @PostMapping("/configs/dry-run")
-    public DryRunResponse dryRunConfig(@RequestBody DryRunRequest request) {
+    public DryRunResponse dryRunConfig(@Valid @RequestBody DryRunRequest request) {
         return configDryRunService.evaluate(request);
     }
 
@@ -186,9 +189,8 @@ public class AdminConfigController {
 
     @PostMapping("/configs/seed")
     public Map<String, Object> seedFromYaml(
-            @RequestParam(name = "configDir", required = false) String configDir,
             @RequestParam(name = "force", required = false, defaultValue = "false") boolean force) {
-        return adminConfigService.seedFromYamlDirectory(configDir, force);
+        return adminConfigService.seedFromConfiguredDirectory(force);
     }
 
     private static String resolveActor(String requestedActor, HttpServletRequest request) {

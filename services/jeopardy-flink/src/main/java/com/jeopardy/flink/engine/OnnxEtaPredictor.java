@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -171,13 +172,13 @@ public class OnnxEtaPredictor implements Serializable, Closeable {
                 long warningMs = clamp(
                         sla.getWarningMs() > 0 && sla.getWarningPct() <= 0
                                 ? sla.getWarningMs()
-                                : Math.round(p80Ms),
+                                : p80Ms,
                         hardMinMs,
                         hardMaxMs);
                 long jeopardyMs = clamp(
                         sla.getJeopardyMs() > 0 && sla.getJeopardyPct() <= 0
                                 ? sla.getJeopardyMs()
-                                : Math.round(p90Ms),
+                                : p90Ms,
                         warningMs,
                         hardMaxMs);
 
@@ -256,7 +257,7 @@ public class OnnxEtaPredictor implements Serializable, Closeable {
         if (value == null || value.isBlank()) {
             return 0.0f;
         }
-        int h = value.trim().toUpperCase().hashCode() & 0x7fffffff;
+        int h = value.trim().toUpperCase(Locale.ROOT).hashCode() & 0x7fffffff;
         return (h % 1000) / 1000.0f;
     }
 

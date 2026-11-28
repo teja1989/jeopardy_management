@@ -19,7 +19,8 @@ public record AnalyticsFacetsResponse(
         List<String> regions,
         List<String> statuses,
         List<String> customAttributeKeys,
-        List<DimensionDescriptor> availableDimensions
+        List<DimensionDescriptor> availableDimensions,
+        List<MilestoneFacet> milestones
 ) {
     public AnalyticsFacetsResponse(
             Instant generatedAt,
@@ -34,7 +35,24 @@ public record AnalyticsFacetsResponse(
             List<String> customAttributeKeys) {
         this(
                 generatedAt, queryMs, orderFamilies, orderTypes, itemTypes,
-                accountTypes, channels, regions, statuses, customAttributeKeys, List.of());
+                accountTypes, channels, regions, statuses, customAttributeKeys, List.of(), List.of());
+    }
+
+    public AnalyticsFacetsResponse(
+            Instant generatedAt,
+            long queryMs,
+            List<String> orderFamilies,
+            List<String> orderTypes,
+            List<String> itemTypes,
+            List<String> accountTypes,
+            List<String> channels,
+            List<String> regions,
+            List<String> statuses,
+            List<String> customAttributeKeys,
+            List<DimensionDescriptor> availableDimensions) {
+        this(
+                generatedAt, queryMs, orderFamilies, orderTypes, itemTypes,
+                accountTypes, channels, regions, statuses, customAttributeKeys, availableDimensions, List.of());
     }
 
     /**
@@ -52,5 +70,17 @@ public record AnalyticsFacetsResponse(
             String source,
             int distinctCount,
             List<String> sampleValues
+    ) {}
+
+    /**
+     * Live milestone facet discovered from {@code entity_milestones} joined with active
+     * {@code config_milestone_templates}, ordered by active volume for Order Tracker search dropdowns.
+     */
+    public record MilestoneFacet(
+            String templateId,
+            String displayName,
+            String domain,
+            long activeCount,
+            long totalCount
     ) {}
 }

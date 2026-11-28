@@ -13,6 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -25,6 +28,10 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AssistantService {
+
+    private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
+    private static final Pattern SAFE_ORDER_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._:/-]{1,64}$");
+    static final int MAX_USER_MESSAGE_LENGTH = 4_000;
 
     private static final String SYSTEM_PROMPT = """
             You are the Jeopardy Studio Order & SLA Operations Assistant.
@@ -109,10 +116,21 @@ public class AssistantService {
         List<Map<String, Object>> messages = new ArrayList<>();
         String sysPrompt = SYSTEM_PROMPT;
         if (activeOrderId != null && !activeOrderId.isBlank()) {
-            sysPrompt += "\nCurrently selected order in UI context: " + activeOrderId.trim();
+            String trimmedOrderId = activeOrderId.trim();
+            if (SAFE_ORDER_ID_PATTERN.matcher(trimmedOrderId).matches()) {
+                sysPrompt += "\nCurrently selected order in UI context: " + trimmedOrderId;
+            } else {
+                log.warn("Ignored unsafe activeOrderId for assistant context (length={})", trimmedOrderId.length());
+            }
+        }
+        String boundedUserMessage = userMessage != null ? userMessage : "";
+        if (boundedUserMessage.length() > MAX_USER_MESSAGE_LENGTH) {
+            log.warn("Truncating oversized assistant userMessage from {} to {} characters",
+                    boundedUserMessage.length(), MAX_USER_MESSAGE_LENGTH);
+            boundedUserMessage = boundedUserMessage.substring(0, MAX_USER_MESSAGE_LENGTH);
         }
         messages.add(Map.of("role", "system", "content", sysPrompt));
-        messages.add(Map.of("role", "user", "content", userMessage != null ? userMessage : ""));
+        messages.add(Map.of("role", "user", "content", boundedUserMessage));
 
         List<Map<String, Object>> openAiTools = toolRegistry.toOpenAiToolSpecs(isAdmin);
         JsonNode firstResp = azureOpenAiClient.chatCompletions(messages, openAiTools);

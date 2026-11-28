@@ -125,6 +125,15 @@ export interface DevOpsBottlenecksResponse {
   falloutRecovery?: FalloutRecoverySummary;
 }
 
+export interface MatchedMilestoneDto {
+  milestoneId: string;
+  templateId: string;
+  displayName: string;
+  status: string;
+  slaBreachAt?: string | null;
+  lastErrorCode?: string | null;
+}
+
 export interface EntitySummaryDto {
   entityKey: string;
   createdAt: string | null;
@@ -151,6 +160,7 @@ export interface EntitySummaryDto {
   lastEventTime: string | null;
   updatedAt: string | null;
   closedAt: string | null;
+  matchedMilestone?: MatchedMilestoneDto | null;
 }
 
 export interface QueueSearchResponse {
@@ -189,6 +199,14 @@ export interface DimensionDescriptor {
   sampleValues: string[];
 }
 
+export interface MilestoneFacet {
+  templateId: string;
+  displayName: string;
+  domain: string;
+  activeCount: number;
+  totalCount: number;
+}
+
 export interface AnalyticsFacetsResponse {
   generatedAt: string;
   queryMs: number;
@@ -201,6 +219,7 @@ export interface AnalyticsFacetsResponse {
   statuses: string[];
   customAttributeKeys: string[];
   availableDimensions?: DimensionDescriptor[];
+  milestones?: MilestoneFacet[];
 }
 
 export interface SliceBreakdownRow {

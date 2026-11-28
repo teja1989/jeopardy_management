@@ -106,7 +106,8 @@ public class JourneyService {
         int fetched = 0;
         for (String root : companionRoots) {
             if (fetched++ >= MAX_COMPANION_ROOTS) {
-                LOG.warn("Journey {} has more than {} companion orders; truncating", anchor, MAX_COMPANION_ROOTS);
+                String safeAnchor = anchor.replace('\r', '_').replace('\n', '_');
+                LOG.warn("Journey {} has more than {} companion orders; truncating", safeAnchor, MAX_COMPANION_ROOTS);
                 break;
             }
             addAll(entities, repository.findEntitiesByOrderId(root));

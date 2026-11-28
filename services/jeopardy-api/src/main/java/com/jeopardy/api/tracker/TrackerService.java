@@ -150,6 +150,34 @@ public class TrackerService {
                 hasActiveFallout, errorCode, assignedQueue, customerId, dimensions, from, to, sortBy, limit, offset);
     }
 
+    public QueueSearchResponse searchQueue(
+            String q,
+            String status,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            Boolean hasActiveFallout,
+            String errorCode,
+            String assignedQueue,
+            String customerId,
+            Map<String, String> dimensions,
+            java.time.Instant from,
+            java.time.Instant to,
+            String sortBy,
+            int limit,
+            int offset,
+            String milestone,
+            MilestoneStatusFilter milestoneStatus,
+            com.jeopardy.api.analytics.JourneyScope journeyScope) {
+        return repository.searchQueue(
+                q, status, orderFamily, orderType, itemType, accountType, channel, region,
+                hasActiveFallout, errorCode, assignedQueue, customerId, dimensions, from, to, sortBy,
+                limit, offset, milestone, milestoneStatus, journeyScope);
+    }
+
     public TimelineHistogramResponse getTimelineHistogram(
             String orderFamily,
             String orderType,
@@ -960,10 +988,10 @@ public class TrackerService {
                     .max((a, b) -> Integer.compare(orderStatusRank(a), orderStatusRank(b)))
                     .orElse("IN_PROGRESS");
 
-            if (!TERMINAL_STATUSES.contains(worstStatus.toUpperCase())) {
+            if (!TERMINAL_STATUSES.contains(worstStatus.toUpperCase(Locale.ROOT))) {
                 activeOrders++;
             }
-            if (hasFallout || AT_RISK_ENTITY_STATUSES.contains(worstStatus.toUpperCase())
+            if (hasFallout || AT_RISK_ENTITY_STATUSES.contains(worstStatus.toUpperCase(Locale.ROOT))
                     || "WARNING".equalsIgnoreCase(worstStatus)) {
                 attentionOrders++;
             }
@@ -995,9 +1023,9 @@ public class TrackerService {
 
             String ot = root.orderType() != null ? root.orderType() : primary.orderType();
             boolean isCompanion = companionOrderIds.contains(orderId)
-                    || (ot != null && (ot.toUpperCase().startsWith("INTERNAL_")
+                    || (ot != null && (ot.toUpperCase(Locale.ROOT).startsWith("INTERNAL_")
                         || "DEVICE_TRADE_IN".equalsIgnoreCase(ot)
-                        || ot.toUpperCase().startsWith("SUPP_")));
+                        || ot.toUpperCase(Locale.ROOT).startsWith("SUPP_")));
 
             int companionCount = companionIdsByParentOrder.getOrDefault(orderId, Set.of()).size();
 
@@ -1046,7 +1074,7 @@ public class TrackerService {
 
     private static int orderStatusRank(String status) {
         if (status == null) return 0;
-        return switch (status.toUpperCase()) {
+        return switch (status.toUpperCase(Locale.ROOT)) {
             case "IN_FALLOUT" -> 7;
             case "BREACHED" -> 6;
             case "JEOPARDY" -> 5;
@@ -1229,7 +1257,7 @@ public class TrackerService {
         }
 
         boolean allTerminal = entities.stream()
-                .allMatch(e -> e.status() != null && TERMINAL_STATUSES.contains(e.status().toUpperCase()));
+                .allMatch(e -> e.status() != null && TERMINAL_STATUSES.contains(e.status().toUpperCase(Locale.ROOT)));
         if (allTerminal) {
             return "COMPLETED";
         }
@@ -1241,14 +1269,14 @@ public class TrackerService {
         if (entity.hasActiveFallout()) {
             return true;
         }
-        String status = entity.status() != null ? entity.status().toUpperCase() : "";
-        String severity = entity.jeopardySeverity() != null ? entity.jeopardySeverity().toUpperCase() : "";
+        String status = entity.status() != null ? entity.status().toUpperCase(Locale.ROOT) : "";
+        String severity = entity.jeopardySeverity() != null ? entity.jeopardySeverity().toUpperCase(Locale.ROOT) : "";
         return AT_RISK_ENTITY_STATUSES.contains(status) || AT_RISK_SEVERITIES.contains(severity);
     }
 
     private boolean isEntityWarning(EntitySummaryDto entity) {
-        String status = entity.status() != null ? entity.status().toUpperCase() : "";
-        String severity = entity.jeopardySeverity() != null ? entity.jeopardySeverity().toUpperCase() : "";
+        String status = entity.status() != null ? entity.status().toUpperCase(Locale.ROOT) : "";
+        String severity = entity.jeopardySeverity() != null ? entity.jeopardySeverity().toUpperCase(Locale.ROOT) : "";
         if (WARNING_ENTITY_STATUSES.contains(status) || "WARNING".equals(severity)) {
             return true;
         }

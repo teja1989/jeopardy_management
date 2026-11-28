@@ -2,15 +2,26 @@ package com.jeopardy.api.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.jeopardy.api.common.ClickHouseCircuitBreaker;
+import java.sql.ResultSet;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 class SliceExplorerServiceTest {
@@ -150,6 +161,56 @@ class SliceExplorerServiceTest {
             verifyNoInteractions(ch);
         } finally {
             breakerService.shutdownExecutor();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getFacetsLoadsMilestonesAndHitsCaffeineCacheOnRepeatCalls() throws Exception {
+        NamedParameterJdbcTemplate pg = mock(NamedParameterJdbcTemplate.class);
+        NamedParameterJdbcTemplate ch = mock(NamedParameterJdbcTemplate.class);
+
+        when(pg.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("SALES_UPGRADE"));
+
+        ResultSet milestoneRs = mock(ResultSet.class);
+        when(milestoneRs.getString("template_id")).thenReturn("TMPL_FULFILLMENT_SHIP");
+        when(milestoneRs.getString("display_name")).thenReturn("Ship Device");
+        when(milestoneRs.getString("domain")).thenReturn("FULFILLMENT");
+        when(milestoneRs.getLong("active_cnt")).thenReturn(12L);
+        when(milestoneRs.getLong("total_cnt")).thenReturn(84L);
+
+        when(pg.query(contains("FROM entity_milestones em"), any(MapSqlParameterSource.class), any(RowMapper.class)))
+                .thenAnswer(inv -> {
+                    RowMapper<AnalyticsFacetsResponse.MilestoneFacet> mapper = inv.getArgument(2);
+                    return List.of(mapper.mapRow(milestoneRs, 0));
+                });
+
+        SliceExplorerService facetsService = new SliceExplorerService(pg, ch, new AnalyticsQueryBuilder());
+        try {
+            AnalyticsFacetsResponse first = facetsService.getFacets(false);
+            assertThat(first.milestones()).hasSize(1);
+            AnalyticsFacetsResponse.MilestoneFacet facet = first.milestones().get(0);
+            assertThat(facet.templateId()).isEqualTo("TMPL_FULFILLMENT_SHIP");
+            assertThat(facet.displayName()).isEqualTo("Ship Device");
+            assertThat(facet.domain()).isEqualTo("FULFILLMENT");
+            assertThat(facet.activeCount()).isEqualTo(12L);
+            assertThat(facet.totalCount()).isEqualTo(84L);
+
+            // Second call without forceRefresh hits Caffeine cache (same instance, no extra PG query)
+            AnalyticsFacetsResponse second = facetsService.getFacets(false);
+            assertThat(second).isSameAs(first);
+            verify(pg, times(1))
+                    .query(contains("FROM entity_milestones em"), any(MapSqlParameterSource.class), any(RowMapper.class));
+
+            // forceRefresh=true bypasses Caffeine cache and queries PG again
+            AnalyticsFacetsResponse refreshed = facetsService.getFacets(true);
+            assertThat(refreshed).isNotSameAs(first);
+            assertThat(refreshed.milestones()).hasSize(1);
+            verify(pg, times(2))
+                    .query(contains("FROM entity_milestones em"), any(MapSqlParameterSource.class), any(RowMapper.class));
+        } finally {
+            facetsService.shutdownExecutor();
         }
     }
 }

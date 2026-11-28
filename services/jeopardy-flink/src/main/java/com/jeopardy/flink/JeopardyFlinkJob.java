@@ -60,7 +60,7 @@ import java.util.concurrent.TimeUnit;
 public class JeopardyFlinkJob {
     private static final Logger LOG = LoggerFactory.getLogger(JeopardyFlinkJob.class);
 
-    public static final List<String> SOURCE_TOPICS = Arrays.asList(
+    public static final List<String> SOURCE_TOPICS = List.of(
             "flowable.activity.events",
             "flowable.fallout.events",
             "domain.order.events",
@@ -70,6 +70,13 @@ public class JeopardyFlinkJob {
             "domain.provisioning.events",
             "domain.billing.events"
     );
+
+    private static String sanitizeLog(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace('\r', '_').replace('\n', '_');
+    }
 
     public static final String TOPIC_CONFIG_UPDATES = "jeopardy.config.updates";
     public static final String TOPIC_CROSS_ORDER_SIGNALS = "jeopardy.cross-order.signals";
@@ -126,8 +133,9 @@ public class JeopardyFlinkJob {
         }
 
         LOG.info("Starting JeopardyFlinkJob [sourceKafka={}, internalKafka={}, configSourceMode={}, configPollMs={}, pg={}, ch={}, onnxDir={}, rocksDb={}, checkpointDir={}, parallelism={}]",
-                sourceKafkaBootstrap, internalKafkaBootstrap, configSourceMode, configPollMs,
-                pgJdbcUrl, chHttpUrl, onnxModelDir, enableRocksDb, checkpointDir, explicitParallelism);
+                sanitizeLog(sourceKafkaBootstrap), sanitizeLog(internalKafkaBootstrap), sanitizeLog(configSourceMode),
+                configPollMs, sanitizeLog(pgJdbcUrl), sanitizeLog(chHttpUrl), sanitizeLog(onnxModelDir),
+                enableRocksDb, sanitizeLog(checkpointDir), explicitParallelism);
 
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         if (explicitParallelism > 0) {
@@ -189,7 +197,7 @@ public class JeopardyFlinkJob {
                     .broadcast(FlinkTags.CONFIG_BROADCAST_DESCRIPTOR);
         } else {
             LOG.info("Config Broadcast transport: KAFKA topic '{}' on internalKafka={}",
-                    TOPIC_CONFIG_UPDATES, internalKafkaBootstrap);
+                    TOPIC_CONFIG_UPDATES, sanitizeLog(internalKafkaBootstrap));
             KafkaSource<String> configSource = KafkaSource.<String>builder()
                     .setBootstrapServers(internalKafkaBootstrap)
                     .setTopics(TOPIC_CONFIG_UPDATES)

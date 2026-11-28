@@ -3,14 +3,19 @@ package com.jeopardy.api.tracker;
 import com.jeopardy.api.admin.AdminConfigService;
 import com.jeopardy.api.admin.dto.JourneyBlueprintRecord;
 import com.jeopardy.api.analytics.AnalyticsQueryBuilder;
+import com.jeopardy.api.analytics.JourneyScope;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.List;
 import java.util.Map;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+@Validated
 @RestController
 @RequestMapping("/api/v1")
 public class TrackerController {
@@ -63,17 +68,27 @@ public class TrackerController {
             @RequestParam(required = false) String errorCode,
             @RequestParam(required = false) String assignedQueue,
             @RequestParam(required = false) String customerId,
+            @RequestParam(required = false) String milestone,
+            @RequestParam(required = false) String milestoneTemplateId,
+            @RequestParam(defaultValue = "ANY") String milestoneStatus,
+            @RequestParam(defaultValue = "ALL") String journeyRole,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "attention") String sortBy,
-            @RequestParam(defaultValue = "50") int limit,
-            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(500) int limit,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(100_000) int offset,
             @RequestParam Map<String, String> allQueryParams) {
         Map<String, String> dims = analyticsQueryBuilder.extractAndValidateDimensions(allQueryParams);
+        String effectiveMilestone = (milestone != null && !milestone.isBlank())
+                ? milestone
+                : milestoneTemplateId;
         return trackerService.searchQueue(
                 q, status, orderFamily, orderType, itemType, accountType, channel, region,
                 hasActiveFallout, errorCode, assignedQueue, customerId, dims, parseInstant(from), parseInstant(to),
-                sortBy, limit, offset);
+                sortBy, limit, offset,
+                effectiveMilestone,
+                MilestoneStatusFilter.parse(milestoneStatus),
+                JourneyScope.parse(journeyRole, JourneyScope.ALL));
     }
 
     @GetMapping("/tracker/timeline-histogram")
@@ -92,7 +107,7 @@ public class TrackerController {
         return trackerService.getTimelineHistogram(
                 orderFamily, orderType, itemType, accountType, channel, region,
                 parseInstant(from), parseInstant(to),
-                com.jeopardy.api.analytics.JourneyScope.parse(journeyRole, com.jeopardy.api.analytics.JourneyScope.ALL));
+                JourneyScope.parse(journeyRole, JourneyScope.ALL));
     }
 
     private static java.time.Instant parseInstant(String raw) {
@@ -124,7 +139,7 @@ public class TrackerController {
     public EntityTimelineResponse getEntityTimeline(
             @PathVariable String entityKey,
             @RequestParam(defaultValue = "false") boolean includeNoise,
-            @RequestParam(defaultValue = "200") int rawLimit) {
+            @RequestParam(defaultValue = "200") @Min(0) @Max(1000) int rawLimit) {
         return trackerService.getEntityTimeline(entityKey, includeNoise, rawLimit);
     }
 

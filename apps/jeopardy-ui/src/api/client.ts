@@ -84,6 +84,9 @@ export interface TrackerQueueQuery {
   errorCode?: string;
   assignedQueue?: string;
   customerId?: string;
+  milestone?: string;
+  milestoneStatus?: string;
+  journeyRole?: JourneyScopeParam;
   dimKey?: string;
   dimVal?: string;
   from?: string;
@@ -369,6 +372,15 @@ export function buildExportUrl(query: ExportReportQuery): string {
 // ---------------------------------------------------------------------------
 
 export function searchTrackerQueue(query: TrackerQueueQuery = {}): Promise<QueueSearchResponse> {
+  const trimmedMilestone = query.milestone?.trim() || undefined;
+  const rawMilestoneStatus = query.milestoneStatus?.trim();
+  const normalizedMilestoneStatus =
+    rawMilestoneStatus &&
+    rawMilestoneStatus.toUpperCase() !== 'ANY' &&
+    rawMilestoneStatus.toUpperCase() !== 'ALL'
+      ? rawMilestoneStatus
+      : undefined;
+
   const params: Record<string, string | number | boolean | undefined> = {
     q: query.q?.trim() || undefined,
     status: query.status,
@@ -382,6 +394,9 @@ export function searchTrackerQueue(query: TrackerQueueQuery = {}): Promise<Queue
     errorCode: query.errorCode?.trim() || undefined,
     assignedQueue: query.assignedQueue?.trim() || undefined,
     customerId: query.customerId?.trim() || undefined,
+    milestone: trimmedMilestone,
+    milestoneStatus: normalizedMilestoneStatus,
+    journeyRole: query.journeyRole,
     from: query.from,
     to: query.to,
     sortBy: query.sortBy,

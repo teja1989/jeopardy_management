@@ -18,8 +18,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jeopardy.api.admin.dto.JourneyBlueprintRecord;
 import com.jeopardy.api.admin.dto.JourneyBlueprintRequest;
 import com.jeopardy.api.common.ConflictException;
+import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +41,7 @@ class AdminConfigServiceTest {
                 null,
                 objectMapper,
                 "jeopardy.config.updates",
-                "",
+                null,
                 "POSTGRES");
     }
 
@@ -246,6 +249,21 @@ class AdminConfigServiceTest {
                 .hasMessageContaining("Current Ship");
 
         verify(repository, never()).setBlueprintActive(anyString(), eq(true));
+    }
+
+    @Test
+    void seedFromYamlRejectsUntrustedPathParamAndSkipsMissingDirectorySafely() throws Exception {
+        // AdminConfigController.seedFromYaml must NOT accept a user-supplied configDir String (PATH_TRAVERSAL_IN fix)
+        Method seedEndpoint = AdminConfigController.class.getMethod("seedFromYaml", boolean.class);
+        assertThat(seedEndpoint.getParameterCount()).isEqualTo(1);
+        assertThat(seedEndpoint.getParameterTypes()[0]).isEqualTo(boolean.class);
+
+        // Nonexistent Path cleanly skips without throwing or reading outside configured root
+        Map<String, Object> skipped = service.seedFromYamlDirectory(
+                Path.of("/nonexistent/jeopardy-config-dir"), false);
+        assertThat(skipped).containsEntry("status", "SKIPPED");
+        assertThat(String.valueOf(skipped.get("reason"))).contains("/nonexistent/jeopardy-config-dir");
+        assertThat(skipped).containsEntry("blueprintsSeeded", 0);
     }
 
     private ObjectNode defNode(String displayName, boolean active) {

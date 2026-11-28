@@ -2,10 +2,13 @@ package com.jeopardy.api.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -21,12 +24,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final LoginRateLimiter loginRateLimiter;
 
     public AuthController(AuthService authService) {
-        this.authService = authService;
+        this(authService, new LoginRateLimiter());
     }
 
-    public record LoginRequest(String username, String password) {}
+    @Autowired
+    public AuthController(AuthService authService, LoginRateLimiter loginRateLimiter) {
+        this.authService = authService;
+        this.loginRateLimiter = loginRateLimiter;
+    }
+
+    public record LoginRequest(
+            @NotBlank(message = "Username is required.") String username,
+            @NotBlank(message = "Password is required.") String password) {}
 
     @GetMapping("/me")
     public Map<String, Object> me(HttpServletRequest request) {
@@ -44,20 +56,40 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<Map<String, Object>> login(
-            @RequestBody LoginRequest request,
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest,
             HttpServletResponse response) {
-        if (request == null || request.username() == null || request.password() == null) {
+        if (request == null
+                || request.username() == null
+                || request.username().isBlank()
+                || request.password() == null
+                || request.password().isBlank()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("error", "BAD_REQUEST", "message", "Username and password are required."));
         }
 
+        String clientIp = resolveClientIp(httpRequest);
+        String username = request.username().trim();
+        LoginRateLimiter.RateLimitResult limit = loginRateLimiter.checkAllowed(clientIp, username);
+        if (!limit.allowed()) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, String.valueOf(limit.retryAfterSeconds()))
+                    .body(Map.of(
+                            "error", "TOO_MANY_REQUESTS",
+                            "message", "Too many failed login attempts. Please try again later.",
+                            "retryAfterSeconds", limit.retryAfterSeconds()));
+        }
+
         Optional<AuthUser> userOpt = authService.authenticateLocal(request.username(), request.password());
         if (userOpt.isEmpty()) {
+            loginRateLimiter.recordFailure(clientIp, username);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of(
                             "error", "INVALID_CREDENTIALS",
                             "message", "Invalid admin username or password."));
         }
+
+        loginRateLimiter.recordSuccess(clientIp, username);
 
         AuthUser user = userOpt.get();
         String token = authService.issueToken(user);
@@ -91,5 +123,12 @@ public class AuthController {
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
         return Map.of("authenticated", false);
+    }
+
+    private static String resolveClientIp(HttpServletRequest request) {
+        if (request == null || request.getRemoteAddr() == null || request.getRemoteAddr().isBlank()) {
+            return "unknown";
+        }
+        return request.getRemoteAddr().trim();
     }
 }

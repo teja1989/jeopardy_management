@@ -57,7 +57,35 @@ public final class CompiledAdapterRegistry {
 
     private static final Logger LOG = LoggerFactory.getLogger(CompiledAdapterRegistry.class);
     private static final Pattern TEMPLATE_TOKEN_PATTERN = Pattern.compile("\\{([^}]+)}");
-    private static final Pattern SIMPLE_DOTTED_PATH = Pattern.compile("^\\$(?:\\.[A-Za-z0-9_$-]+)+$");
+
+    /**
+     * Linear-time, ReDoS-free check for simple dotted JsonPaths like {@code $.order.orderId}.
+     */
+    private static boolean isSimpleDottedPath(String path) {
+        if (path == null || path.length() < 3 || path.charAt(0) != '$' || path.charAt(1) != '.') {
+            return false;
+        }
+        boolean expectSegmentChar = true;
+        for (int i = 2; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c == '.') {
+                if (expectSegmentChar) {
+                    return false;
+                }
+                expectSegmentChar = true;
+            } else if ((c >= 'A' && c <= 'Z')
+                    || (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9')
+                    || c == '_'
+                    || c == '$'
+                    || c == '-') {
+                expectSegmentChar = false;
+            } else {
+                return false;
+            }
+        }
+        return !expectSegmentChar;
+    }
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Configuration READ_CONFIG;
@@ -914,7 +942,7 @@ public final class CompiledAdapterRegistry {
                     : trimmed;
 
             String[] simpleSegs = null;
-            if (SIMPLE_DOTTED_PATH.matcher(effective).matches()) {
+            if (isSimpleDottedPath(effective)) {
                 simpleSegs = effective.substring(2).split("\\.");
             }
             JsonPath jp = null;
@@ -1008,7 +1036,7 @@ public final class CompiledAdapterRegistry {
                 return null;
             }
             String trimmed = rawPath.trim();
-            if (SIMPLE_DOTTED_PATH.matcher(trimmed).matches()) {
+            if (isSimpleDottedPath(trimmed)) {
                 return new CompiledRedactPath(trimmed, trimmed.substring(2).split("\\."), null);
             }
             try {

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -68,8 +69,8 @@ public class UiUpdateKafkaConsumer {
                     firstText(root, "displayName", "display_name"),
                     firstText(root, "status", "falloutStatus", "fallout_status"),
                     firstText(root, "severity", "jeopardySeverity", "jeopardy_severity"),
-                    firstBoolean(root, "hasActiveFallout", "has_active_fallout"),
-                    forceOpsAlert || Boolean.TRUE.equals(firstBoolean(root, "opsAlert", "ops_alert")),
+                    firstBoolean(root, "hasActiveFallout", "has_active_fallout").orElse(null),
+                    forceOpsAlert || firstBoolean(root, "opsAlert", "ops_alert").orElse(false),
                     parseInstant(firstText(root, "timestamp", "eventTime", "event_time")),
                     rawMap != null ? rawMap : Collections.emptyMap()
             );
@@ -93,20 +94,20 @@ public class UiUpdateKafkaConsumer {
         return null;
     }
 
-    private Boolean firstBoolean(JsonNode node, String... fieldNames) {
+    private Optional<Boolean> firstBoolean(JsonNode node, String... fieldNames) {
         for (String name : fieldNames) {
             JsonNode child = node.get(name);
             if (child != null && !child.isNull()) {
                 if (child.isBoolean()) {
-                    return child.booleanValue();
+                    return Optional.of(child.booleanValue());
                 }
                 String text = child.asText();
                 if ("true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text)) {
-                    return Boolean.parseBoolean(text);
+                    return Optional.of(Boolean.parseBoolean(text));
                 }
             }
         }
-        return null;
+        return Optional.empty();
     }
 
     private Instant parseInstant(String text) {

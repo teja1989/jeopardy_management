@@ -1,0 +1,11 @@
+# Local development profile overrides (active by default via spring.profiles.default=local).
+# Never activate `local` in staging or production environments.
+jeopardy:
+  auth:
+    require-secure-secrets: ${JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS:false}
+    cookie-secure: ${JEOPARDY_AUTH_COOKIE_SECURE:false}
+
+management:
+  endpoint:
+    health:
+      show-details: ${JEOPARDY_HEALTH_DETAILS:always}

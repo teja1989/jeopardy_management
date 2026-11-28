@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter
+        xmlns="https://github.com/spotbugs/filter/3.0.0"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/3.1.0/spotbugs/etc/findbugsfilter.xsd">
+
+    <!--
+        Minimal SpotBugs exclusions for jeopardy-flink.
+        Security detectors (SQL injection, unsafe deserialization, etc.) remain strictly enforced.
+    -->
+
+    <!-- Flink operator state models, POJOs, and configuration holders legitimately pass mutable
+         collections/arrays between stages for zero-copy streaming throughput. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- Flink operators serialize configuration objects via Java serialization while runtime
+         handles (JDBC, Caffeine, ONNX, RocksDB ValueState) are initialized in open(). -->
+    <Match>
+        <Bug pattern="SE_BAD_FIELD,SE_TRANSIENT_FIELD_NOT_RESTORED"/>
+    </Match>
+
+    <!-- JDK 17/21 SpotBugs 4.8 flags constructor validation exceptions (obsolete finalizer attack check). -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+
+</FindBugsFilter>

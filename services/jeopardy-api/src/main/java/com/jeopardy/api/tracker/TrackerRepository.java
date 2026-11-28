@@ -2,6 +2,7 @@ package com.jeopardy.api.tracker;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jeopardy.api.analytics.JourneyScope;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -9,11 +10,15 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,6 +31,11 @@ public class TrackerRepository {
 
     private static final Logger log = LoggerFactory.getLogger(TrackerRepository.class);
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final Pattern ID_PREFIX_PATTERN = Pattern.compile("^[A-Za-z]{2,10}-[A-Za-z0-9:_-]+$");
+    private static final Pattern TEMPLATE_CODE_CHARS = Pattern.compile("^[A-Za-z0-9_.:-]+$");
+    private static final Pattern UPPERCASE_CODE_PATTERN = Pattern.compile("^[A-Z0-9][A-Z0-9_.:-]*_[A-Z0-9_.:-]+$");
+
+    private record MatchedMilestoneRow(String entityKey, MatchedMilestoneDto milestone) {}
 
     private static final String ENTITY_SELECT = """
             SELECT entity_key, created_at, entity_level, order_family, order_type, item_type,
@@ -131,10 +141,47 @@ public class TrackerRepository {
             String sortBy,
             int limit,
             int offset) {
+        return searchQueue(
+                q, status, orderFamily, orderType, itemType, accountType, channel, region,
+                hasActiveFallout, errorCode, assignedQueue, customerId, dimensions, from, to, sortBy,
+                limit, offset, null, MilestoneStatusFilter.ANY, JourneyScope.ALL);
+    }
+
+    /**
+     * Single-pass partition-pruned order &amp; milestone search with {@code COUNT(*) OVER()} pagination,
+     * indexed {@code entity_milestones} semi-join, {@code journey_role} filtering, and batch
+     * {@link MatchedMilestoneDto} enrichment.
+     */
+    public QueueSearchResponse searchQueue(
+            String q,
+            String status,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            Boolean hasActiveFallout,
+            String errorCode,
+            String assignedQueue,
+            String customerId,
+            Map<String, String> dimensions,
+            Instant from,
+            Instant to,
+            String sortBy,
+            int limit,
+            int offset,
+            String milestone,
+            MilestoneStatusFilter milestoneStatus,
+            JourneyScope journeyScope) {
 
         long startNs = System.nanoTime();
         int safeLimit = Math.max(1, Math.min(limit, 500));
         int safeOffset = Math.max(0, offset);
+        MilestoneStatusFilter safeMilestoneStatus =
+                milestoneStatus != null ? milestoneStatus : MilestoneStatusFilter.ANY;
+        JourneyScope safeScope = journeyScope != null ? journeyScope : JourneyScope.ALL;
+        String trimmedMilestone = (milestone != null && !milestone.isBlank()) ? milestone.trim() : null;
 
         StringBuilder where = new StringBuilder(" WHERE 1=1");
         MapSqlParameterSource params = new MapSqlParameterSource();
@@ -151,16 +198,14 @@ public class TrackerRepository {
 
         if (q != null && !q.isBlank()) {
             String trimmed = q.trim();
-            // Fast B-tree prefix scan (uses varchar_pattern_ops index) when input looks like an Order/Entity ID
-            boolean looksLikeIdPrefix = !trimmed.contains(" ")
-                    && (trimmed.toUpperCase().startsWith("ORD-")
-                        || trimmed.toUpperCase().startsWith("CHG-")
-                        || trimmed.toUpperCase().startsWith("TRD-")
-                        || trimmed.toUpperCase().startsWith("PRM-")
-                        || trimmed.toUpperCase().startsWith("SUPP-"));
-            if (looksLikeIdPrefix) {
-                where.append(" AND (entity_key LIKE :qPrefix OR parent_entity_key LIKE :qPrefix OR journey_id LIKE :qPrefix)");
-                params.addValue("qPrefix", trimmed.toUpperCase() + "%");
+            // Fast B-tree prefix scan (uses varchar_pattern_ops index) for any PREFIX-ID shape (ORD-, INS-, WO-, etc.)
+            if (looksLikeIdPrefix(trimmed)) {
+                where.append(" AND (entity_key LIKE :qPrefix"
+                        + " OR parent_entity_key LIKE :qPrefix"
+                        + " OR journey_id LIKE :qPrefix"
+                        + " OR customer_id LIKE :qPrefix"
+                        + " OR subscriber_id LIKE :qPrefix)");
+                params.addValue("qPrefix", trimmed.toUpperCase(Locale.ROOT) + "%");
             } else {
                 where.append(" AND (entity_key ILIKE :qPattern"
                         + " OR customer_id ILIKE :qPattern"
@@ -172,7 +217,7 @@ public class TrackerRepository {
             }
         }
         if (status != null && !status.isBlank()) {
-            String st = status.trim().toUpperCase();
+            String st = status.trim().toUpperCase(Locale.ROOT);
             if ("ATTENTION".equals(st)) {
                 where.append(" AND (status IN ('WARNING', 'JEOPARDY', 'BREACHED', 'IN_FALLOUT') OR has_active_fallout = TRUE)");
             } else {
@@ -208,6 +253,10 @@ public class TrackerRepository {
             where.append(" AND has_active_fallout = :hasActiveFallout");
             params.addValue("hasActiveFallout", hasActiveFallout);
         }
+        if (safeScope != JourneyScope.ALL) {
+            where.append(" AND journey_role = :journeyRole");
+            params.addValue("journeyRole", safeScope.filterValue());
+        }
         if (errorCode != null && !errorCode.isBlank()) {
             where.append(" AND (EXISTS (SELECT 1 FROM entity_fallouts ef WHERE ef.entity_key = tracked_entities.entity_key AND ef.error_code = :errorCode)"
                     + " OR EXISTS (SELECT 1 FROM entity_milestones em WHERE em.entity_key = tracked_entities.entity_key AND em.last_error_code = :errorCode))");
@@ -234,24 +283,24 @@ public class TrackerRepository {
                 }
             }
         }
-
-        Long total = postgresJdbc.queryForObject(
-                "SELECT COUNT(DISTINCT entity_key) FROM tracked_entities" + where,
-                params,
-                Long.class);
-        long totalCount = total != null ? total : 0L;
+        if (trimmedMilestone != null || !safeMilestoneStatus.isUnfiltered()) {
+            where.append(" AND EXISTS (SELECT 1 FROM entity_milestones em"
+                    + " WHERE em.entity_key = tracked_entities.entity_key");
+            appendMilestoneMatchPredicates(where, params, trimmedMilestone, safeMilestoneStatus, from, to);
+            where.append(")");
+        }
 
         params.addValue("limit", safeLimit);
         params.addValue("offset", safeOffset);
 
-        String outerOrderBy = switch (sortBy != null ? sortBy.trim().toLowerCase() : "attention") {
+        String outerOrderBy = switch (sortBy != null ? sortBy.trim().toLowerCase(Locale.ROOT) : "attention") {
             case "newest" -> "ORDER BY created_at DESC, last_event_time DESC";
             case "oldest" -> "ORDER BY created_at ASC, last_event_time ASC";
             default -> "ORDER BY has_active_fallout DESC, last_event_time DESC";
         };
 
         String dataSql = """
-                SELECT * FROM (
+                WITH matched AS (
                     SELECT DISTINCT ON (entity_key)
                            entity_key, created_at, entity_level, order_family, order_type, item_type,
                            parent_entity_key, customer_id, subscriber_id, account_type, channel, region,
@@ -261,15 +310,181 @@ public class TrackerRepository {
                     FROM tracked_entities
                 """ + where + """
                     ORDER BY entity_key, last_event_time DESC, created_at DESC
-                ) latest
+                )
+                SELECT matched.*, COUNT(*) OVER() AS total_count
+                FROM matched
                 """ + outerOrderBy + """
-                
+
                 LIMIT :limit OFFSET :offset
                 """;
 
-        List<EntitySummaryDto> items = postgresJdbc.query(dataSql, params, (rs, rowNum) -> mapEntity(rs));
+        long[] totalHolder = new long[] {-1L};
+        List<EntitySummaryDto> items = postgresJdbc.query(dataSql, params, (rs, rowNum) -> {
+            if (rowNum == 0) {
+                totalHolder[0] = rs.getLong("total_count");
+            }
+            return mapEntity(rs);
+        });
+
+        long totalCount;
+        if (totalHolder[0] >= 0L) {
+            totalCount = totalHolder[0];
+        } else if (safeOffset > 0 && items.isEmpty()) {
+            Long fallbackTotal = postgresJdbc.queryForObject(
+                    "SELECT COUNT(DISTINCT entity_key) FROM tracked_entities" + where,
+                    params,
+                    Long.class);
+            totalCount = fallbackTotal != null ? fallbackTotal : 0L;
+        } else {
+            totalCount = items.size();
+        }
+
+        if (trimmedMilestone != null && !items.isEmpty()) {
+            List<String> entityKeys = items.stream()
+                    .map(EntitySummaryDto::entityKey)
+                    .distinct()
+                    .toList();
+            Map<String, MatchedMilestoneDto> matchedByKey =
+                    fetchMatchedMilestones(entityKeys, trimmedMilestone, safeMilestoneStatus, from, to);
+            if (!matchedByKey.isEmpty()) {
+                List<EntitySummaryDto> enriched = new ArrayList<>(items.size());
+                for (EntitySummaryDto item : items) {
+                    MatchedMilestoneDto matched = matchedByKey.get(item.entityKey());
+                    enriched.add(matched != null ? item.withMatchedMilestone(matched) : item);
+                }
+                items = enriched;
+            }
+        }
+
         long queryMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
         return new QueueSearchResponse(items, totalCount, safeLimit, safeOffset, queryMs, from, to);
+    }
+
+    static boolean looksLikeIdPrefix(String query) {
+        if (query == null) {
+            return false;
+        }
+        String trimmed = query.trim();
+        return !trimmed.isEmpty() && ID_PREFIX_PATTERN.matcher(trimmed).matches();
+    }
+
+    static boolean looksLikeTemplateId(String milestone) {
+        if (milestone == null) {
+            return false;
+        }
+        String trimmed = milestone.trim();
+        if (trimmed.isEmpty() || !TEMPLATE_CODE_CHARS.matcher(trimmed).matches()) {
+            return false;
+        }
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        return upper.startsWith("TMPL_")
+                || upper.startsWith("TPL_")
+                || UPPERCASE_CODE_PATTERN.matcher(trimmed).matches();
+    }
+
+    private static void appendMilestoneMatchPredicates(
+            StringBuilder sql,
+            MapSqlParameterSource params,
+            String trimmedMilestone,
+            MilestoneStatusFilter safeMilestoneStatus,
+            Instant from,
+            Instant to) {
+        if (from != null) {
+            sql.append(" AND em.created_at >= :fromTs");
+        }
+        if (to != null) {
+            sql.append(" AND em.created_at <= :toTs");
+        }
+        if (trimmedMilestone != null) {
+            if (looksLikeTemplateId(trimmedMilestone)) {
+                sql.append(" AND em.template_id = :milestoneTemplateId");
+                params.addValue("milestoneTemplateId", trimmedMilestone);
+            } else {
+                sql.append(" AND (em.template_id = :milestoneExact OR LOWER(em.display_name) LIKE :milestoneNameLike)");
+                params.addValue("milestoneExact", trimmedMilestone);
+                params.addValue("milestoneNameLike", trimmedMilestone.toLowerCase(Locale.ROOT) + "%");
+            }
+        }
+        String statusPredicate = switch (safeMilestoneStatus) {
+            case ANY -> "";
+            case ACTIVE -> "em.status IN ('IN_PROGRESS', 'WARNING', 'JEOPARDY', 'IN_FALLOUT', 'BREACHED', 'PAUSED')";
+            case ATTENTION -> "em.status IN ('WARNING', 'JEOPARDY', 'IN_FALLOUT', 'BREACHED')";
+            case IN_PROGRESS -> "em.status = 'IN_PROGRESS'";
+            case WARNING -> "em.status = 'WARNING'";
+            case JEOPARDY -> "em.status = 'JEOPARDY'";
+            case IN_FALLOUT -> "em.status = 'IN_FALLOUT'";
+            case BREACHED -> "em.status = 'BREACHED'";
+            case PAUSED -> "em.status = 'PAUSED'";
+            case COMPLETED -> "em.status = 'COMPLETED'";
+            case PENDING -> "em.status = 'PENDING'";
+            case SKIPPED -> "em.status = 'SKIPPED'";
+            case CANCELLED -> "em.status = 'CANCELLED'";
+        };
+        if (!statusPredicate.isEmpty()) {
+            sql.append(" AND ").append(statusPredicate);
+        }
+    }
+
+    private Map<String, MatchedMilestoneDto> fetchMatchedMilestones(
+            List<String> entityKeys,
+            String trimmedMilestone,
+            MilestoneStatusFilter safeMilestoneStatus,
+            Instant from,
+            Instant to) {
+        if (entityKeys == null || entityKeys.isEmpty()) {
+            return Map.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource("matchedEntityKeys", entityKeys);
+        if (from != null) {
+            params.addValue("fromTs", Timestamp.from(from));
+        }
+        if (to != null) {
+            params.addValue("toTs", Timestamp.from(to));
+        }
+
+        StringBuilder sql = new StringBuilder("""
+                SELECT DISTINCT ON (em.entity_key)
+                       em.entity_key, em.milestone_id, em.template_id, em.display_name,
+                       em.status, em.sla_breach_at, em.last_error_code
+                FROM entity_milestones em
+                WHERE em.entity_key IN (:matchedEntityKeys)
+                """);
+        appendMilestoneMatchPredicates(sql, params, trimmedMilestone, safeMilestoneStatus, from, to);
+        sql.append("""
+                 ORDER BY em.entity_key,
+                          CASE em.status
+                              WHEN 'IN_FALLOUT' THEN 0
+                              WHEN 'BREACHED' THEN 1
+                              WHEN 'JEOPARDY' THEN 2
+                              WHEN 'WARNING' THEN 3
+                              WHEN 'PAUSED' THEN 4
+                              WHEN 'IN_PROGRESS' THEN 5
+                              WHEN 'PENDING' THEN 6
+                              WHEN 'COMPLETED' THEN 7
+                              ELSE 8
+                          END ASC,
+                          em.last_event_time DESC,
+                          em.created_at DESC
+                """);
+
+        List<MatchedMilestoneRow> rows = postgresJdbc.query(sql.toString(), params, (rs, rowNum) ->
+                new MatchedMilestoneRow(
+                        rs.getString("entity_key"),
+                        new MatchedMilestoneDto(
+                                rs.getString("milestone_id"),
+                                rs.getString("template_id"),
+                                rs.getString("display_name"),
+                                rs.getString("status"),
+                                toInstant(rs, "sla_breach_at"),
+                                rs.getString("last_error_code"))));
+
+        Map<String, MatchedMilestoneDto> byEntityKey = new LinkedHashMap<>(rows.size());
+        for (MatchedMilestoneRow row : rows) {
+            if (row.entityKey() != null) {
+                byEntityKey.putIfAbsent(row.entityKey(), row.milestone());
+            }
+        }
+        return byEntityKey;
     }
 
     /**

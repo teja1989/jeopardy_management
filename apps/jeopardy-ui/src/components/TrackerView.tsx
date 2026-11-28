@@ -13,6 +13,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Flag,
   Layers,
   Link2,
   MapPin,
@@ -50,7 +51,10 @@ import type {
   EntityTimelineResponse,
   FalloutDto,
   JourneyBlueprintRecord,
+  JourneyScopeParam,
+  MatchedMilestoneDto,
   MilestoneDto,
+  MilestoneFacet,
   OrderItemTrackOverviewDto,
   OrderItemTrackSummary,
   SseConnectionState,
@@ -80,7 +84,95 @@ interface TrackerViewProps {
 }
 
 type StatusQuickFilter = 'ALL' | 'ACTIVE' | 'FALLOUT' | 'ATTENTION' | 'COMPLETED';
+type MilestoneStatusFilter =
+  | 'ANY'
+  | 'ACTIVE'
+  | 'ATTENTION'
+  | 'IN_PROGRESS'
+  | 'IN_FALLOUT'
+  | 'BREACHED'
+  | 'PAUSED'
+  | 'COMPLETED';
 type OrderDetailTab = 'progress' | 'linked' | 'account' | 'audit';
+
+const MILESTONE_STATE_PILLS: Array<{ id: MilestoneStatusFilter; label: string }> = [
+  { id: 'ANY', label: 'Any State' },
+  { id: 'ACTIVE', label: 'Active Now' },
+  { id: 'ATTENTION', label: 'At Risk / Fallout' },
+  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'PAUSED', label: 'Paused' },
+];
+
+function normalizeMilestoneStatus(raw?: string): MilestoneStatusFilter {
+  if (!raw) return 'ANY';
+  const upper = raw.trim().toUpperCase();
+  if (
+    upper === 'ACTIVE' ||
+    upper === 'ATTENTION' ||
+    upper === 'IN_PROGRESS' ||
+    upper === 'IN_FALLOUT' ||
+    upper === 'BREACHED' ||
+    upper === 'PAUSED' ||
+    upper === 'COMPLETED'
+  ) {
+    return upper;
+  }
+  return 'ANY';
+}
+
+function matchedMilestoneStatusMeta(status: string): {
+  label: string;
+  pillClass: string;
+  dotClass: string;
+} {
+  const s = (status || '').toUpperCase();
+  if (s === 'IN_FALLOUT' || s === 'FAILED' || s === 'ERROR') {
+    return {
+      label: 'Action Needed',
+      pillClass:
+        'bg-[#FCE8E6] text-[#C5221F] border-[#D93025]/20 dark:bg-[#3C1919] dark:text-[#F28B82] dark:border-[#F28B82]/25',
+      dotClass: 'bg-[#D93025]',
+    };
+  }
+  if (s === 'BREACHED') {
+    return {
+      label: 'SLA Overdue',
+      pillClass:
+        'bg-[#FCE8E6] text-[#C5221F] border-[#D93025]/20 dark:bg-[#3C1919] dark:text-[#F28B82] dark:border-[#F28B82]/25',
+      dotClass: 'bg-[#D93025]',
+    };
+  }
+  if (s === 'JEOPARDY' || s === 'WARNING') {
+    return {
+      label: 'Delayed',
+      pillClass:
+        'bg-[#FEF7E0] text-[#B06000] border-[#F9AB00]/25 dark:bg-[#332609] dark:text-[#FDD663] dark:border-[#FDD663]/25',
+      dotClass: 'bg-[#F9AB00]',
+    };
+  }
+  if (s === 'PAUSED') {
+    return {
+      label: 'Paused',
+      pillClass:
+        'bg-[#F3E8FD] text-[#7627BB] border-[#9334E6]/20 dark:bg-[#2D1B3E] dark:text-[#D7AEFB] dark:border-[#D7AEFB]/20',
+      dotClass: 'bg-[#9334E6]',
+    };
+  }
+  if (s === 'COMPLETED') {
+    return {
+      label: 'Completed',
+      pillClass:
+        'bg-[#E6F4EA] text-[#137333] border-[#1E8E3E]/20 dark:bg-[#132E1C] dark:text-[#81C995] dark:border-[#81C995]/20',
+      dotClass: 'bg-[#1E8E3E]',
+    };
+  }
+  return {
+    label: 'Active',
+    pillClass:
+      'bg-[#E8F0FE] text-[#1967D2] border-[#1A73E8]/20 dark:bg-[#004A77]/70 dark:text-[#C2E7FF] dark:border-[#8AB4F8]/25',
+    dotClass: 'bg-[#1A73E8]',
+  };
+}
 
 interface UnifiedStage {
   stepNumber: number;
@@ -463,6 +555,19 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   );
   const [dimKeyFilter, setDimKeyFilter] = useState<string | undefined>(initialFilter?.dimKey);
   const [dimValFilter, setDimValFilter] = useState<string | undefined>(initialFilter?.dimVal);
+  const [milestoneFilter, setMilestoneFilter] = useState<string | undefined>(
+    initialFilter?.milestone,
+  );
+  const [milestoneStatusFilter, setMilestoneStatusFilter] = useState<MilestoneStatusFilter>(() =>
+    normalizeMilestoneStatus(initialFilter?.milestoneStatus),
+  );
+  const [journeyRoleFilter, setJourneyRoleFilter] = useState<JourneyScopeParam>(
+    initialFilter?.journeyRole ?? 'ALL',
+  );
+  const [milestonePickerOpen, setMilestonePickerOpen] = useState(false);
+  const [milestoneQuery, setMilestoneQuery] = useState('');
+  const milestonePickerRef = useRef<HTMLDivElement | null>(null);
+  const milestoneSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [statusQuickFilter, setStatusQuickFilter] = useState<StatusQuickFilter>(
     initialStatusMapped.quick,
   );
@@ -478,6 +583,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   // Queue + Blueprints cache
   const [queueItems, setQueueItems] = useState<EntitySummaryDto[]>([]);
   const [queueTotalCount, setQueueTotalCount] = useState(0);
+  const [queueQueryMs, setQueueQueryMs] = useState<number | null>(null);
   const [queueLoading, setQueueLoading] = useState(false);
   const [isQueueRefreshing, setIsQueueRefreshing] = useState(false);
   const queueReqSeqRef = useRef(0);
@@ -554,6 +660,31 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [overflowMenuOpen]);
 
+  // Close Milestone Picker popover on outside click / Escape and autofocus search input
+  useEffect(() => {
+    if (!milestonePickerOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      milestoneSearchInputRef.current?.focus();
+    }, 10);
+    const handleClickOutside = (e: MouseEvent) => {
+      if (milestonePickerRef.current && !milestonePickerRef.current.contains(e.target as Node)) {
+        setMilestonePickerOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMilestonePickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [milestonePickerOpen]);
+
   // Load active blueprints from public read-only tracker endpoint
   useEffect(() => {
     void listPublicTrackerBlueprints()
@@ -601,6 +732,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     setAccountIdFilter(initialFilter.customerId);
     setDimKeyFilter(initialFilter.dimKey);
     setDimValFilter(initialFilter.dimVal);
+    setMilestoneFilter(initialFilter.milestone);
+    setMilestoneStatusFilter(normalizeMilestoneStatus(initialFilter.milestoneStatus));
+    setJourneyRoleFilter(initialFilter.journeyRole ?? 'ALL');
     const mapped = mapIncomingStatus(initialFilter.status);
     setStatusQuickFilter(mapped.quick);
     setExtraStatusFilter(mapped.extra);
@@ -651,6 +785,12 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           errorCode: errorCodeFilter,
           assignedQueue: assignedQueueFilter,
           customerId: accountIdFilter,
+          milestone: milestoneFilter,
+          milestoneStatus:
+            milestoneFilter && milestoneStatusFilter !== 'ANY'
+              ? milestoneStatusFilter
+              : undefined,
+          journeyRole: journeyRoleFilter !== 'ALL' ? journeyRoleFilter : undefined,
           dimKey: dimKeyFilter,
           dimVal: dimValFilter,
           from: timeRange.from,
@@ -673,6 +813,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         });
         setQueueItems(unique);
         setQueueTotalCount(res.totalCount);
+        setQueueQueryMs(typeof res.queryMs === 'number' ? res.queryMs : null);
       } catch {
         // handled silently
       } finally {
@@ -694,6 +835,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       errorCodeFilter,
       assignedQueueFilter,
       accountIdFilter,
+      milestoneFilter,
+      milestoneStatusFilter,
+      journeyRoleFilter,
       dimKeyFilter,
       dimValFilter,
       timeRange.from,
@@ -731,6 +875,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     if (selectedEntityKey !== null || !showTimelineBar) return;
     let cancelled = false;
     void getTimelineHistogram({
+      journeyRole: journeyRoleFilter !== 'ALL' ? journeyRoleFilter : undefined,
       orderFamily: orderFamilyFilter,
       orderType: orderTypeFilter,
       itemType: itemTypeFilter,
@@ -752,6 +897,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   }, [
     selectedEntityKey,
     showTimelineBar,
+    journeyRoleFilter,
     orderFamilyFilter,
     orderTypeFilter,
     itemTypeFilter,
@@ -899,6 +1045,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     setErrorCodeFilter(undefined);
     setAssignedQueueFilter(undefined);
     setAccountIdFilter(undefined);
+    setMilestoneFilter(undefined);
+    setMilestoneStatusFilter('ANY');
+    setJourneyRoleFilter('ALL');
+    setMilestoneQuery('');
+    setMilestonePickerOpen(false);
     setDimKeyFilter(undefined);
     setDimValFilter(undefined);
     setExtraStatusFilter(undefined);
@@ -979,6 +1130,37 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     return Array.from(groups.values());
   }, [queueItems]);
 
+  // Sorted live milestones for the Milestone Picker popover
+  const sortedMilestoneFacets = useMemo<MilestoneFacet[]>(() => {
+    const raw = facets?.milestones ?? [];
+    return [...raw].sort((a, b) => {
+      if (b.activeCount !== a.activeCount) return b.activeCount - a.activeCount;
+      if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount;
+      return (a.displayName || a.templateId).localeCompare(b.displayName || b.templateId);
+    });
+  }, [facets?.milestones]);
+
+  const filteredMilestoneFacets = useMemo<MilestoneFacet[]>(() => {
+    const q = milestoneQuery.trim().toLowerCase();
+    if (!q) return sortedMilestoneFacets;
+    return sortedMilestoneFacets.filter(
+      (m) =>
+        (m.displayName || '').toLowerCase().includes(q) ||
+        (m.templateId || '').toLowerCase().includes(q) ||
+        (m.domain || '').toLowerCase().includes(q),
+    );
+  }, [sortedMilestoneFacets, milestoneQuery]);
+
+  const selectedMilestoneDisplayName = useMemo(() => {
+    if (!milestoneFilter) return null;
+    const match = sortedMilestoneFacets.find(
+      (m) =>
+        m.templateId.toLowerCase() === milestoneFilter.toLowerCase() ||
+        m.displayName.toLowerCase() === milestoneFilter.toLowerCase(),
+    );
+    return match ? match.displayName || prettifyName(match.templateId) : prettifyName(milestoneFilter);
+  }, [milestoneFilter, sortedMilestoneFacets]);
+
   // Active drawer/drilldown filter count for Filters button badge
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -991,6 +1173,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     if (errorCodeFilter) count++;
     if (assignedQueueFilter) count++;
     if (accountIdFilter) count++;
+    if (milestoneFilter) count++;
+    if (milestoneFilter && milestoneStatusFilter !== 'ANY') count++;
+    if (journeyRoleFilter !== 'ALL') count++;
     if (dimKeyFilter && dimValFilter) count++;
     if (extraStatusFilter) count++;
     if (sortBy !== 'attention') count++;
@@ -1005,6 +1190,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     errorCodeFilter,
     assignedQueueFilter,
     accountIdFilter,
+    milestoneFilter,
+    milestoneStatusFilter,
+    journeyRoleFilter,
     dimKeyFilter,
     dimValFilter,
     extraStatusFilter,
@@ -1565,7 +1753,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
               Orders
             </h1>
             <p className="text-sm text-[#5F6368] dark:text-[#9AA0A6]">
-              Search by Order # or Account #, filter by status or date range, and open any order to inspect progress.
+              Search by Order #, Companion ID, Account #, or Milestone, filter by status or date range, and open any order to inspect progress.
             </p>
           </div>
 
@@ -1697,19 +1885,19 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         )}
 
         {/* 2 & 4. Full-Width M3 Orders Directory Card */}
-        <div className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+        <div className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
           {/* Single Calm Toolbar Row */}
           <div className="px-5 py-4 border-b border-[#E0E6F0]/80 dark:border-[#333639] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {/* Left: Wide Pill Search Input */}
-              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px] max-w-xl">
-                <div className="relative flex-1 min-w-[220px]">
+              {/* Left: Wide Pill Search Input + Prominent Milestone Picker */}
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
+                <div className="relative flex-1 min-w-[230px] max-w-lg">
                   <Search className="w-4 h-4 text-[#5F6368] dark:text-[#9AA0A6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={searchText}
                     onChange={(e) => setSearchText(e.target.value)}
-                    placeholder="Search by Order #, Account #, or Item Type..."
+                    placeholder="Search Order #, Companion ID (INS-..., TRD-...), Account #, or Order Type..."
                     className="w-full rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] border border-transparent focus:border-[#1A73E8] dark:focus:border-[#8AB4F8] focus:bg-white dark:focus:bg-[#131314] pl-10 pr-9 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/20 transition"
                   />
                   {searchText && (
@@ -1721,6 +1909,202 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
+                  )}
+                </div>
+
+                {/* First-Class Searchable Milestone Picker Pill + Popover */}
+                <div ref={milestonePickerRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setMilestonePickerOpen((v) => !v)}
+                    aria-expanded={milestonePickerOpen}
+                    aria-haspopup="listbox"
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs transition max-w-[260px] ${
+                      milestoneFilter
+                        ? 'border-[#1A73E8]/35 bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] font-semibold'
+                        : 'border-transparent bg-[#F0F4F9] dark:bg-[#282A2C] text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E8F0FE] dark:hover:bg-[#333639] font-medium'
+                    }`}
+                    title={
+                      milestoneFilter
+                        ? `Filtering orders by milestone: ${selectedMilestoneDisplayName} (${milestoneFilter})`
+                        : 'Find orders currently at or having reached a specific milestone'
+                    }
+                  >
+                    <Flag className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {milestoneFilter
+                        ? selectedMilestoneDisplayName
+                        : 'Milestone: All'}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 opacity-75 transition-transform ${
+                        milestonePickerOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {milestonePickerOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Filter by milestone"
+                      className="absolute left-0 mt-2 w-[330px] sm:w-[380px] rounded-2xl border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] shadow-[0_12px_32px_rgba(16,24,40,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] z-40 overflow-hidden"
+                    >
+                      {/* Popover Search Input */}
+                      <div className="p-3 border-b border-[#EEF2F7] dark:border-[#2C2F33] bg-[#F8FAFD] dark:bg-[#131314]/60">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#9AA0A6] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            ref={milestoneSearchInputRef}
+                            type="text"
+                            value={milestoneQuery}
+                            onChange={(e) => setMilestoneQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const trimmed = milestoneQuery.trim();
+                                if (!trimmed) {
+                                  setMilestoneFilter(undefined);
+                                  setMilestoneStatusFilter('ANY');
+                                  setMilestonePickerOpen(false);
+                                  return;
+                                }
+                                const exact = filteredMilestoneFacets.find(
+                                  (m) =>
+                                    m.templateId.toLowerCase() === trimmed.toLowerCase() ||
+                                    m.displayName.toLowerCase() === trimmed.toLowerCase(),
+                                );
+                                if (exact) {
+                                  setMilestoneFilter(exact.templateId);
+                                } else if (filteredMilestoneFacets.length === 1) {
+                                  setMilestoneFilter(filteredMilestoneFacets[0].templateId);
+                                } else {
+                                  setMilestoneFilter(trimmed);
+                                }
+                                setMilestonePickerOpen(false);
+                              }
+                            }}
+                            placeholder="Filter milestones by name or ID (Enter to search)..."
+                            className="w-full rounded-full bg-white dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#3C4043] pl-8 pr-8 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#80868B] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] transition"
+                          />
+                          {milestoneQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setMilestoneQuery('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+                              aria-label="Clear milestone search"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Milestone Facet List */}
+                      <div className="max-h-72 overflow-y-auto py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMilestoneFilter(undefined);
+                            setMilestoneStatusFilter('ANY');
+                            setMilestoneQuery('');
+                            setMilestonePickerOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between gap-2 transition ${
+                            !milestoneFilter
+                              ? 'bg-[#E8F0FE]/80 dark:bg-[#004A77]/50 text-[#041E49] dark:text-[#C2E7FF] font-semibold'
+                              : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Layers className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#9AA0A6]" />
+                            <span>All Milestones</span>
+                          </span>
+                          {!milestoneFilter && <Check className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8]" />}
+                        </button>
+
+                        {filteredMilestoneFacets.length === 0 ? (
+                          <div className="px-4 py-5 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                            {milestoneQuery.trim()
+                              ? `No preset milestones match "${milestoneQuery.trim()}".`
+                              : 'No milestone facets available yet. Type any milestone name or ID and press Enter.'}
+                          </div>
+                        ) : (
+                          filteredMilestoneFacets.map((m) => {
+                            const isSelected =
+                              milestoneFilter?.toLowerCase() === m.templateId.toLowerCase();
+                            const friendly = m.displayName || prettifyName(m.templateId);
+                            return (
+                              <button
+                                key={m.templateId}
+                                type="button"
+                                onClick={() => {
+                                  setMilestoneFilter(m.templateId);
+                                  setMilestonePickerOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 transition ${
+                                  isSelected
+                                    ? 'bg-[#D3E3FD]/70 dark:bg-[#004A77]/70'
+                                    : 'hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    {isSelected && (
+                                      <Check className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8] shrink-0" />
+                                    )}
+                                    <span className="text-xs font-semibold text-[#1F1F1F] dark:text-white truncate">
+                                      {friendly}
+                                    </span>
+                                  </div>
+                                  <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                                    {m.domain && (
+                                      <span className="rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-1.5 py-0.5 font-medium text-[#444746] dark:text-[#C4C7C5]">
+                                        {prettifyName(m.domain)}
+                                      </span>
+                                    )}
+                                    <span className="font-mono truncate">{m.templateId}</span>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-col items-end gap-0.5 shrink-0">
+                                  {m.activeCount > 0 ? (
+                                    <span className="rounded-full bg-[#E8F0FE] dark:bg-[#004A77] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#1967D2] dark:text-[#C2E7FF]">
+                                      {m.activeCount.toLocaleString()} active
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] tabular-nums text-[#80868B]">
+                                      0 active
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                                    {m.totalCount.toLocaleString()} total
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {/* Custom Milestone Search Shortcut */}
+                      {milestoneQuery.trim() && (
+                        <div className="p-2 border-t border-[#EEF2F7] dark:border-[#2C2F33] bg-[#F8FAFD] dark:bg-[#131314]/60">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMilestoneFilter(milestoneQuery.trim());
+                              setMilestonePickerOpen(false);
+                            }}
+                            className="w-full rounded-xl px-3 py-1.5 text-left text-xs font-medium text-[#1967D2] dark:text-[#8AB4F8] hover:bg-[#E8F0FE] dark:hover:bg-[#004A77]/60 flex items-center justify-between gap-2 transition"
+                          >
+                            <span className="truncate">
+                              Search milestone matching &ldquo;{milestoneQuery.trim()}&rdquo;
+                            </span>
+                            <span className="font-mono text-[10px] opacity-75 shrink-0">↵</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -1740,46 +2124,133 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 )}
               </div>
 
-              {/* Right: Clean M3 Status Filter Pills + Subtle Refresh */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'ALL', label: 'All' },
-                    { id: 'ACTIVE', label: 'Active' },
-                    { id: 'FALLOUT', label: 'Action Needed' },
-                    { id: 'ATTENTION', label: 'Delayed' },
-                    { id: 'COMPLETED', label: 'Completed' },
-                  ] as const
-                ).map((pill) => {
-                  const active = statusQuickFilter === pill.id;
-                  return (
+              {/* Right: Order Scope Segmented Pills + Status Filter Pills + Subtle Refresh */}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Compact Order Scope Pills aligned with Overview PR #1 toggle */}
+                <div
+                  role="radiogroup"
+                  aria-label="Order scope"
+                  className="inline-flex rounded-full border border-[#E0E6F0] dark:border-[#333639] bg-[#F0F4F9] dark:bg-[#282A2C] p-0.5"
+                >
+                  {(
+                    [
+                      ['ALL', 'All', 'Customer and companion orders combined'],
+                      ['CUSTOMER', 'Customer', 'Customer-submitted orders and line items'],
+                      ['COMPANION', 'Companions', 'Business-created companion orders (promos, trade-ins, change orders)'],
+                    ] as const
+                  ).map(([value, label, help]) => (
                     <button
-                      key={pill.id}
+                      key={value}
                       type="button"
-                      onClick={() => {
-                        setStatusQuickFilter(pill.id);
-                        if (pill.id !== 'ALL') setExtraStatusFilter(undefined);
-                      }}
-                      className={`m3-chip ${active ? 'm3-chip-active' : 'm3-chip-idle'}`}
+                      role="radio"
+                      aria-checked={journeyRoleFilter === value}
+                      title={help}
+                      onClick={() => setJourneyRoleFilter(value)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        journeyRoleFilter === value
+                          ? 'bg-[#D3E3FD] text-[#041E49] dark:bg-[#004A77] dark:text-[#D3E3FD] shadow-xs'
+                          : 'text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-white'
+                      }`}
                     >
-                      {active && <Check className="w-3 h-3 shrink-0" />}
-                      {pill.label}
+                      {label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'ALL', label: 'All' },
+                      { id: 'ACTIVE', label: 'Active' },
+                      { id: 'FALLOUT', label: 'Action Needed' },
+                      { id: 'ATTENTION', label: 'Delayed' },
+                      { id: 'COMPLETED', label: 'Completed' },
+                    ] as const
+                  ).map((pill) => {
+                    const active = statusQuickFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => {
+                          setStatusQuickFilter(pill.id);
+                          if (pill.id !== 'ALL') setExtraStatusFilter(undefined);
+                        }}
+                        className={`m3-chip ${active ? 'm3-chip-active' : 'm3-chip-idle'}`}
+                      >
+                        {active && <Check className="w-3 h-3 shrink-0" />}
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => void loadQueue()}
+                    disabled={isQueueRefreshing}
+                    className="ml-0.5 w-8 h-8 rounded-full hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] flex items-center justify-center text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white transition disabled:opacity-50"
+                    title="Refresh orders"
+                    aria-label="Refresh orders"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isQueueRefreshing ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Contextual Milestone State Pills (Progressive Disclosure — only when a Milestone is selected) */}
+            {milestoneFilter && (
+              <div className="rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C]/90 border border-[#D3E3FD] dark:border-[#004A77]/70 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#041E49] dark:text-[#C2E7FF] mr-1">
+                    <Flag className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8]" />
+                    <span>{selectedMilestoneDisplayName}</span>
+                  </span>
+
+                  <span className="h-4 w-px bg-[#DDE3EA] dark:bg-[#3C4043] mx-0.5 hidden sm:inline-block" />
+
+                  {MILESTONE_STATE_PILLS.map((pill) => {
+                    const active = milestoneStatusFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setMilestoneStatusFilter(pill.id)}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                          active
+                            ? 'bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] font-semibold'
+                            : 'bg-white/80 dark:bg-[#1E1F20] text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E8F0FE] dark:hover:bg-[#333639]'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3 shrink-0" />}
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+
+                  {milestoneStatusFilter !== 'ANY' &&
+                    !MILESTONE_STATE_PILLS.some((p) => p.id === milestoneStatusFilter) && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] px-2.5 py-1 text-[11px] font-semibold">
+                        <Check className="w-3 h-3 shrink-0" />
+                        {prettifyName(milestoneStatusFilter)}
+                      </span>
+                    )}
+                </div>
 
                 <button
                   type="button"
-                  onClick={() => void loadQueue()}
-                  disabled={isQueueRefreshing}
-                  className="ml-1 w-8 h-8 rounded-full hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] flex items-center justify-center text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white transition disabled:opacity-50"
-                  title="Refresh orders"
-                  aria-label="Refresh orders"
+                  onClick={() => {
+                    setMilestoneFilter(undefined);
+                    setMilestoneStatusFilter('ANY');
+                    setMilestoneQuery('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-[#1E1F20] hover:bg-[#FCE8E6] dark:hover:bg-[#3C1919] px-2.5 py-1 text-[11px] font-medium text-[#5F6368] dark:text-[#C4C7C5] hover:text-[#C5221F] dark:hover:text-[#F28B82] transition"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isQueueRefreshing ? 'animate-spin' : ''}`} />
+                  <X className="w-3 h-3" />
+                  Clear milestone
                 </button>
               </div>
-            </div>
+            )}
 
             {/* Collapsible Data-Driven Filters Drawer */}
             {showFiltersDrawer && (
@@ -1922,7 +2393,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
             )}
 
             {/* Active Drill-Down / Facet Filter Chips Row */}
-            {activeFilterChips.length > 0 && (
+            {(activeFilterChips.length > 0 ||
+              (activeFilterCount > 0 && (milestoneFilter || journeyRoleFilter !== 'ALL'))) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeFilterChips.map((chip) => (
                   <span
@@ -1942,10 +2414,13 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 ))}
                 <button
                   type="button"
-                  onClick={resetAllFilters}
+                  onClick={() => {
+                    setSearchText('');
+                    resetAllFilters();
+                  }}
                   className="text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8] hover:underline px-2 py-1"
                 >
-                  Clear all
+                  Clear all filters
                 </button>
               </div>
             )}
@@ -1979,18 +2454,22 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       <div className="text-sm font-medium text-[#444746] dark:text-[#C4C7C5]">
                         {queueLoading ? 'Loading orders...' : 'No orders match your current filters.'}
                       </div>
-                      {!queueLoading && (activeFilterChips.length > 0 || searchText || statusQuickFilter !== 'ALL') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchText('');
-                            resetAllFilters();
-                          }}
-                          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#D3E3FD] dark:bg-[#004A77] px-4 py-1.5 text-xs font-semibold text-[#041E49] dark:text-[#C2E7FF] hover:bg-[#C2E7FF] transition"
-                        >
-                          Clear filters
-                        </button>
-                      )}
+                      {!queueLoading &&
+                        (activeFilterChips.length > 0 ||
+                          activeFilterCount > 0 ||
+                          searchText ||
+                          statusQuickFilter !== 'ALL') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchText('');
+                              resetAllFilters();
+                            }}
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#D3E3FD] dark:bg-[#004A77] px-4 py-1.5 text-xs font-semibold text-[#041E49] dark:text-[#C2E7FF] hover:bg-[#C2E7FF] transition"
+                          >
+                            Clear all filters
+                          </button>
+                        )}
                     </td>
                   </tr>
                 ) : (
@@ -2012,6 +2491,13 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                         ? formatDayTime(primaryEntity.predictedP50At)
                         : '—';
                     const companionOf = companionParentOrderId(primaryEntity.entityKey, primaryEntity.journeyId);
+                    const matchedMs: MatchedMilestoneDto | null =
+                      primaryEntity.matchedMilestone ??
+                      grp.children.find((c) => c.matchedMilestone)?.matchedMilestone ??
+                      null;
+                    const matchedMsMeta = matchedMs
+                      ? matchedMilestoneStatusMeta(matchedMs.status)
+                      : null;
 
                     return (
                       <React.Fragment key={grp.orderId}>
@@ -2084,6 +2570,29 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                               <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
                                 {primaryEntity.orderType}
                                 {primaryEntity.channel ? ` · ${prettifyName(primaryEntity.channel)}` : ''}
+                              </div>
+                            )}
+                            {matchedMs && matchedMsMeta && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${matchedMsMeta.pillClass}`}
+                                  title={`Matched milestone: ${matchedMs.displayName || matchedMs.templateId} (${matchedMs.templateId}) · ${matchedMs.status}${matchedMs.lastErrorCode ? ` · Error: ${matchedMs.lastErrorCode}` : ''}`}
+                                >
+                                  <Flag className="w-3 h-3 shrink-0 opacity-80" />
+                                  <span className="font-semibold">
+                                    {matchedMs.displayName || prettifyName(matchedMs.templateId)}
+                                  </span>
+                                  <span className="opacity-50">·</span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className={`w-1.5 h-1.5 rounded-full ${matchedMsMeta.dotClass}`} />
+                                    {matchedMsMeta.label}
+                                  </span>
+                                </span>
+                                {matchedMs.lastErrorCode && (
+                                  <span className="inline-flex items-center rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#C5221F] dark:text-[#F28B82]">
+                                    {matchedMs.lastErrorCode}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </td>
@@ -2170,6 +2679,30 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                   <div className="font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
                                     {friendlyEntityTitle(child)}
                                   </div>
+                                  {child.matchedMilestone && (() => {
+                                    const cm = child.matchedMilestone;
+                                    const cmMeta = matchedMilestoneStatusMeta(cm.status);
+                                    return (
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                        <span
+                                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${cmMeta.pillClass}`}
+                                          title={`Matched milestone: ${cm.displayName || cm.templateId} (${cm.templateId})`}
+                                        >
+                                          <Flag className="w-2.5 h-2.5 shrink-0 opacity-80" />
+                                          <span className="font-semibold">
+                                            {cm.displayName || prettifyName(cm.templateId)}
+                                          </span>
+                                          <span className="opacity-50">·</span>
+                                          <span>{cmMeta.label}</span>
+                                        </span>
+                                        {cm.lastErrorCode && (
+                                          <span className="inline-flex items-center rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#C5221F] dark:text-[#F28B82]">
+                                            {cm.lastErrorCode}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="py-2.5 px-4 text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">
                                   {child.customerId || '—'}
@@ -2208,12 +2741,23 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           </RefreshingOverlay>
 
           {/* Clean Table Footer */}
-          <div className="px-5 py-3 border-t border-[#E0E6F0]/80 dark:border-[#333639] bg-[#F8FAFD]/50 dark:bg-[#131314]/30 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-            <span className="tabular-nums">
-              Showing <strong className="text-[#1F1F1F] dark:text-white">{queueItems.length}</strong>{' '}
-              of <strong className="text-[#1F1F1F] dark:text-white">{queueTotalCount}</strong>{' '}
-              matching orders
-            </span>
+          <div className="px-5 py-3 rounded-b-[24px] border-t border-[#E0E6F0]/80 dark:border-[#333639] bg-[#F8FAFD]/50 dark:bg-[#131314]/30 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="tabular-nums">
+                Showing <strong className="text-[#1F1F1F] dark:text-white">{queueItems.length}</strong>{' '}
+                of <strong className="text-[#1F1F1F] dark:text-white">{queueTotalCount}</strong>{' '}
+                matching orders
+              </span>
+              {queueQueryMs !== null && (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-[#5F6368] dark:text-[#9AA0A6]"
+                  title="Server query latency"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E3E]" />
+                  {queueQueryMs}ms
+                </span>
+              )}
+            </div>
             {groupedOrders.length > 0 && groupedOrders.length !== queueItems.length && (
               <span className="tabular-nums text-[11px]">
                 Grouped into {groupedOrders.length} root{' '}

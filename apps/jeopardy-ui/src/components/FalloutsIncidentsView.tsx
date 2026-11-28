@@ -630,6 +630,7 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
                       key={`${b.templateId}-${b.errorCode}-${b.orderType}-${idx}`}
                       onClick={() =>
                         onInspectOrders({
+                          milestone: b.templateId || undefined,
                           errorCode: b.errorCode || undefined,
                           orderType: b.orderType || undefined,
                           from: timeRange.from,

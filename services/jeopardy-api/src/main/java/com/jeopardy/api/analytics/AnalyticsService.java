@@ -204,8 +204,8 @@ public class AnalyticsService {
                     companionHistoricalRows = companionHistFuture.join();
                 }
             } catch (Exception ex) {
-                if (histSliceFuture != null) histSliceFuture.cancel(true);
-                if (histTrendFuture != null) histTrendFuture.cancel(true);
+                histSliceFuture.cancel(true);
+                histTrendFuture.cancel(true);
                 if (companionHistFuture != null) companionHistFuture.cancel(true);
                 Throwable cause = unwrapCause(ex);
                 clickHouseCircuitBreaker.trip();
@@ -327,9 +327,7 @@ public class AnalyticsService {
         CompletableFuture<DevOpsBottlenecksResponse.FalloutRecoverySummary> recoveryFuture =
                 CompletableFuture.supplyAsync(() -> {
                     try {
-                        DevOpsBottlenecksResponse.FalloutRecoverySummary queried =
-                                repository.queryPostgresFalloutRecoverySummary();
-                        return queried != null ? queried : emptyRecovery;
+                        return repository.queryPostgresFalloutRecoverySummary();
                     } catch (Exception ex) {
                         log.debug("Fallout recovery summary skipped: {}", ex.getMessage());
                         return emptyRecovery;
@@ -370,9 +368,9 @@ public class AnalyticsService {
                 errorStorm = stormFuture.join();
                 histFallouts = chFalloutFuture.join();
             } catch (Exception ex) {
-                if (bottlenecksFuture != null) bottlenecksFuture.cancel(true);
-                if (stormFuture != null) stormFuture.cancel(true);
-                if (chFalloutFuture != null) chFalloutFuture.cancel(true);
+                bottlenecksFuture.cancel(true);
+                stormFuture.cancel(true);
+                chFalloutFuture.cancel(true);
                 Throwable cause = unwrapCause(ex);
                 clickHouseCircuitBreaker.trip();
                 clickhouseAvailable = false;

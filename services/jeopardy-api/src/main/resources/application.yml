@@ -10,6 +10,11 @@ server:
 spring:
   application:
     name: jeopardy-api
+  profiles:
+    default: local
+  threads:
+    virtual:
+      enabled: true
   # PostgreSQL schema is owned by Flyway (src/main/resources/db/migration) and applied on startup
   # against the @Primary postgresDataSource. Flyway takes a PostgreSQL advisory lock, so several
   # API instances starting at once is safe. Databases created by the old db/postgres/init.sql are
@@ -47,7 +52,7 @@ jeopardy:
     publish-mode: ${JEOPARDY_CONFIG_PUBLISH_MODE:HYBRID}
   auth:
     enabled: ${JEOPARDY_AUTH_ENABLED:true}
-    require-secure-secrets: ${JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS:false}
+    require-secure-secrets: ${JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS:true}
     provider: ${JEOPARDY_AUTH_PROVIDER:local} # local | azure-ad
     admin-username: ${JEOPARDY_ADMIN_USERNAME:admin}
     admin-password: ${JEOPARDY_ADMIN_PASSWORD:admin123}

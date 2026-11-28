@@ -1,8 +1,11 @@
 package com.jeopardy.api.analytics;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.jeopardy.api.common.ClickHouseCircuitBreaker;
 import jakarta.annotation.PreDestroy;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,7 +21,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +41,7 @@ import org.springframework.stereotype.Service;
 public class SliceExplorerService {
 
     private static final Logger log = LoggerFactory.getLogger(SliceExplorerService.class);
-    private static final long FACETS_CACHE_TTL_MS = 30_000L;
+    private static final String FACETS_CACHE_KEY = "default";
     private static final long SLICE_CACHE_TTL_MS = 10_000L;
     private static final int MAX_SLICE_CACHE_ENTRIES = 200;
     private static final long CH_QUERY_TIMEOUT_MS = 2_500L;
@@ -62,10 +64,11 @@ public class SliceExplorerService {
     private final ClickHouseCircuitBreaker clickHouseCircuitBreaker;
     private final ExecutorService queryExecutor;
 
-    private final AtomicReference<CachedFacets> facetsCache = new AtomicReference<>();
+    private final Cache<String, AnalyticsFacetsResponse> facetsCache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofSeconds(30))
+            .maximumSize(16)
+            .build();
     private final ConcurrentHashMap<String, CachedSlice> sliceCache = new ConcurrentHashMap<>();
-
-    private record CachedFacets(AnalyticsFacetsResponse value, long expiresAtMs) {}
 
     private record CachedSlice(SliceBreakdownResponse value, long expiresAtMs) {}
 
@@ -101,13 +104,14 @@ public class SliceExplorerService {
     }
 
     /**
-     * Returns live distinct facet values (30s TTL in-memory cache -> ~0ms repeat latency).
+     * Returns live distinct facet values (30s TTL Caffeine cache -> ~0ms repeat latency).
      */
     public AnalyticsFacetsResponse getFacets(boolean forceRefresh) {
-        long nowMs = System.currentTimeMillis();
-        CachedFacets cached = facetsCache.get();
-        if (!forceRefresh && cached != null && cached.expiresAtMs() > nowMs) {
-            return cached.value();
+        if (!forceRefresh) {
+            AnalyticsFacetsResponse cached = facetsCache.getIfPresent(FACETS_CACHE_KEY);
+            if (cached != null) {
+                return cached;
+            }
         }
 
         long startNs = System.nanoTime();
@@ -127,6 +131,8 @@ public class SliceExplorerService {
                 () -> queryDistinctNonBlank("status", 20), queryExecutor);
         CompletableFuture<List<String>> topAttrKeysFuture = CompletableFuture.supplyAsync(
                 () -> queryTopAttributeKeys(20), queryExecutor);
+        CompletableFuture<List<AnalyticsFacetsResponse.MilestoneFacet>> milestonesFuture = CompletableFuture.supplyAsync(
+                () -> queryMilestoneFacets(100), queryExecutor);
 
         List<String> orderFamilies = orderFamiliesFuture.join();
         List<String> orderTypes = orderTypesFuture.join();
@@ -138,6 +144,7 @@ public class SliceExplorerService {
         List<String> customAttrKeys = topAttrKeysFuture.join().stream()
                 .filter(k -> !isInternalAttributeKey(k))
                 .toList();
+        List<AnalyticsFacetsResponse.MilestoneFacet> milestones = milestonesFuture.join();
 
         // Build strictly data-driven availableDimensions:
         // - Only include native columns that actually have non-null data (e.g. omits Region if events lack region)
@@ -175,8 +182,9 @@ public class SliceExplorerService {
                 regions,
                 statuses,
                 customAttrKeys,
-                availableDims);
-        facetsCache.set(new CachedFacets(res, nowMs + FACETS_CACHE_TTL_MS));
+                availableDims,
+                milestones);
+        facetsCache.put(FACETS_CACHE_KEY, res);
         return res;
     }
 
@@ -250,14 +258,21 @@ public class SliceExplorerService {
                 .addValue("toTs", Timestamp.from(safeTo))
                 .addValue("limit", safeLimit);
 
-        String pgSliceExpr;
-        if (groupBy.startsWith("dim:")) {
-            String dimKey = groupBy.substring(4);
-            pgSliceExpr = "COALESCE(NULLIF(attributes_jsonb ->> :groupDimKey, ''), 'UNSPECIFIED')";
-            pgParams.addValue("groupDimKey", dimKey);
-        } else {
-            pgSliceExpr = "COALESCE(NULLIF(" + groupBy + ", ''), 'UNSPECIFIED')";
-        }
+        String pgSliceExpr = switch (groupBy) {
+            case "order_type" -> "COALESCE(NULLIF(order_type, ''), 'UNSPECIFIED')";
+            case "item_type" -> "COALESCE(NULLIF(item_type, ''), 'UNSPECIFIED')";
+            case "order_family" -> "COALESCE(NULLIF(order_family, ''), 'UNSPECIFIED')";
+            case "account_type" -> "COALESCE(NULLIF(account_type, ''), 'UNSPECIFIED')";
+            case "channel" -> "COALESCE(NULLIF(channel, ''), 'UNSPECIFIED')";
+            case "region" -> "COALESCE(NULLIF(region, ''), 'UNSPECIFIED')";
+            case "status" -> "COALESCE(NULLIF(status, ''), 'UNSPECIFIED')";
+            case "entity_level" -> "COALESCE(NULLIF(entity_level, ''), 'UNSPECIFIED')";
+            default -> {
+                String dimKey = groupBy.substring(4);
+                pgParams.addValue("groupDimKey", dimKey);
+                yield "COALESCE(NULLIF(attributes_jsonb ->> :groupDimKey, ''), 'UNSPECIFIED')";
+            }
+        };
 
         StringBuilder pgWhere = new StringBuilder(" WHERE created_at >= :fromTs AND created_at <= :toTs");
         appendPgEq(pgWhere, pgParams, "order_family", "orderFamily", orderFamily);
@@ -338,18 +353,12 @@ public class SliceExplorerService {
                 : null;
 
         List<PgSliceAgg> pgRows = joinUnwrapping(pgFuture);
-        if (pgRows == null) {
-            pgRows = List.of();
-        }
 
         Map<String, ChLatencyAgg> chLatencyByKey = Map.of();
         boolean chEnriched = false;
         if (chFuture != null) {
             try {
-                Map<String, ChLatencyAgg> queried = chFuture.join();
-                if (queried != null) {
-                    chLatencyByKey = queried;
-                }
+                chLatencyByKey = chFuture.join();
                 chEnriched = true;
             } catch (Exception ex) {
                 chFuture.cancel(true);
@@ -508,17 +517,53 @@ public class SliceExplorerService {
     }
 
     private List<String> queryDistinctNonBlank(String column, int limit) {
-        if (!NATIVE_SLICE_COLUMNS.contains(column)) {
+        String sql = switch (column) {
+            case "order_family" -> "SELECT DISTINCT order_family FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND order_family IS NOT NULL AND order_family <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "order_type" -> "SELECT DISTINCT order_type FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND order_type IS NOT NULL AND order_type <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "item_type" -> "SELECT DISTINCT item_type FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND item_type IS NOT NULL AND item_type <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "account_type" -> "SELECT DISTINCT account_type FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND account_type IS NOT NULL AND account_type <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "channel" -> "SELECT DISTINCT channel FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND channel IS NOT NULL AND channel <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "region" -> "SELECT DISTINCT region FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND region IS NOT NULL AND region <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "status" -> "SELECT DISTINCT status FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND status IS NOT NULL AND status <> '' ORDER BY 1 ASC LIMIT :lim";
+            case "entity_level" -> "SELECT DISTINCT entity_level FROM tracked_entities WHERE created_at >= NOW() - INTERVAL '30 days' AND entity_level IS NOT NULL AND entity_level <> '' ORDER BY 1 ASC LIMIT :lim";
+            default -> null;
+        };
+        if (sql == null) {
             return List.of();
         }
-        String sql = "SELECT DISTINCT " + column
-                + " FROM tracked_entities"
-                + " WHERE created_at >= NOW() - INTERVAL '30 days'"
-                + " AND " + column + " IS NOT NULL AND " + column + " <> ''"
-                + " ORDER BY 1 ASC LIMIT :lim";
         try {
             return postgresJdbc.queryForList(sql, new MapSqlParameterSource("lim", limit), String.class);
-        } catch (Exception ex) {
+        } catch (RuntimeException ex) {
+            log.warn("Distinct facet lookup failed for column={}: {}", column, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<AnalyticsFacetsResponse.MilestoneFacet> queryMilestoneFacets(int limit) {
+        String sql = """
+                SELECT em.template_id,
+                       COALESCE(NULLIF(TRIM(cmt.default_display_name), ''), MIN(em.display_name), em.template_id) AS display_name,
+                       COALESCE(NULLIF(TRIM(cmt.domain), ''), 'ORDER') AS domain,
+                       COUNT(*) FILTER (WHERE em.status IN ('IN_PROGRESS','WARNING','JEOPARDY','IN_FALLOUT','BREACHED','PAUSED')) AS active_cnt,
+                       COUNT(*) AS total_cnt
+                FROM entity_milestones em
+                LEFT JOIN config_milestone_templates cmt
+                  ON cmt.template_id = em.template_id AND cmt.is_active = TRUE
+                WHERE em.created_at >= NOW() - INTERVAL '30 days'
+                GROUP BY em.template_id, cmt.default_display_name, cmt.domain
+                ORDER BY active_cnt DESC, total_cnt DESC, em.template_id ASC
+                LIMIT :lim
+                """;
+        try {
+            return postgresJdbc.query(sql, new MapSqlParameterSource("lim", limit), (rs, idx) ->
+                    new AnalyticsFacetsResponse.MilestoneFacet(
+                            rs.getString("template_id"),
+                            rs.getString("display_name"),
+                            rs.getString("domain"),
+                            rs.getLong("active_cnt"),
+                            rs.getLong("total_cnt")));
+        } catch (RuntimeException ex) {
+            log.warn("Milestone facet lookup failed: {}", ex.getMessage());
             return List.of();
         }
     }
@@ -540,7 +585,8 @@ public class SliceExplorerService {
                 """;
         try {
             return postgresJdbc.queryForList(sql, new MapSqlParameterSource("lim", limit), String.class);
-        } catch (Exception ex) {
+        } catch (RuntimeException ex) {
+            log.warn("Top attribute keys lookup failed: {}", ex.getMessage());
             return List.of();
         }
     }
@@ -575,8 +621,8 @@ public class SliceExplorerService {
                     }
                 }
             });
-        } catch (Exception ex) {
-            log.debug("Sample attribute value lookup skipped: {}", ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.warn("Sample attribute value lookup failed: {}", ex.getMessage());
         }
         return result;
     }

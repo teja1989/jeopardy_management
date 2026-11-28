@@ -1,6 +1,8 @@
 package com.jeopardy.api.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -100,5 +102,68 @@ class AuthServiceTest {
         filter.doFilter(viewerReq, viewerRes, chain);
         assertThat(passed.get()).isFalse();
         assertThat(viewerRes.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void validateProductionSecurityFailsClosedWithDefaultSecretOrPassword() {
+        ObjectMapper mapper = new ObjectMapper();
+
+        // 1. Default JWT secret rejected when requireSecureSecrets=true
+        AuthProperties defaultSecretProps = new AuthProperties();
+        defaultSecretProps.setEnabled(true);
+        defaultSecretProps.setRequireSecureSecrets(true);
+        defaultSecretProps.setAdminPassword("StrongProdPass!2026");
+        AuthService defaultSecretService = new AuthService(defaultSecretProps, mapper);
+        assertThatThrownBy(defaultSecretService::validateProductionSecurity)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JEOPARDY_AUTH_SECRET");
+
+        // 2. Short JWT secret (<32 chars) rejected
+        AuthProperties shortSecretProps = new AuthProperties();
+        shortSecretProps.setEnabled(true);
+        shortSecretProps.setRequireSecureSecrets(true);
+        shortSecretProps.setJwtSecret("too-short-secret");
+        shortSecretProps.setAdminPassword("StrongProdPass!2026");
+        AuthService shortSecretService = new AuthService(shortSecretProps, mapper);
+        assertThatThrownBy(shortSecretService::validateProductionSecurity)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JEOPARDY_AUTH_SECRET");
+
+        // 3. Default local admin password rejected when requireSecureSecrets=true
+        AuthProperties defaultPassProps = new AuthProperties();
+        defaultPassProps.setEnabled(true);
+        defaultPassProps.setRequireSecureSecrets(true);
+        defaultPassProps.setJwtSecret("production-grade-signing-secret-with-more-than-32-chars");
+        AuthService defaultPassService = new AuthService(defaultPassProps, mapper);
+        assertThatThrownBy(defaultPassService::validateProductionSecurity)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("default local admin password");
+
+        // 4. Blank local admin password rejected when requireSecureSecrets=true
+        AuthProperties blankPassProps = new AuthProperties();
+        blankPassProps.setEnabled(true);
+        blankPassProps.setRequireSecureSecrets(true);
+        blankPassProps.setJwtSecret("production-grade-signing-secret-with-more-than-32-chars");
+        blankPassProps.setAdminPassword("   ");
+        AuthService blankPassService = new AuthService(blankPassProps, mapper);
+        assertThatThrownBy(blankPassService::validateProductionSecurity)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("local admin password");
+
+        // 5. Strong custom secret + custom password passes
+        AuthProperties hardenedProps = new AuthProperties();
+        hardenedProps.setEnabled(true);
+        hardenedProps.setRequireSecureSecrets(true);
+        hardenedProps.setJwtSecret("production-grade-signing-secret-with-more-than-32-chars");
+        hardenedProps.setAdminPassword("StrongProdPass!2026");
+        AuthService hardenedService = new AuthService(hardenedProps, mapper);
+        assertThatCode(hardenedService::validateProductionSecurity).doesNotThrowAnyException();
+
+        // 6. Local dev mode (requireSecureSecrets=false) allows defaults
+        AuthProperties devProps = new AuthProperties();
+        devProps.setEnabled(true);
+        devProps.setRequireSecureSecrets(false);
+        AuthService devService = new AuthService(devProps, mapper);
+        assertThatCode(devService::validateProductionSecurity).doesNotThrowAnyException();
     }
 }

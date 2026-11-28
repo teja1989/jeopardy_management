@@ -16,7 +16,6 @@ import com.jeopardy.api.common.ConflictException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -47,7 +46,7 @@ public class AdminConfigService {
     private final ObjectMapper objectMapper;
     private final YAMLMapper yamlMapper;
     private final String configUpdatesTopic;
-    private final String defaultConfigDir;
+    private final Path defaultConfigDir;
     private final String publishMode;
 
     public AdminConfigService(
@@ -55,7 +54,7 @@ public class AdminConfigService {
             KafkaTemplate<String, String> kafkaTemplate,
             ObjectMapper objectMapper,
             String configUpdatesTopic,
-            String defaultConfigDir) {
+            Path defaultConfigDir) {
         this(repository, kafkaTemplate, objectMapper, configUpdatesTopic, defaultConfigDir, "HYBRID");
     }
 
@@ -65,14 +64,16 @@ public class AdminConfigService {
             KafkaTemplate<String, String> kafkaTemplate,
             ObjectMapper objectMapper,
             @Value("${jeopardy.topics.config-updates:jeopardy.config.updates}") String configUpdatesTopic,
-            @Value("${jeopardy.config-dir:}") String defaultConfigDir,
+            @Value("${jeopardy.config-dir:}") Path defaultConfigDir,
             @Value("${jeopardy.config.publish-mode:HYBRID}") String publishMode) {
         this.repository = repository;
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
         this.yamlMapper = new YAMLMapper();
         this.configUpdatesTopic = configUpdatesTopic;
-        this.defaultConfigDir = defaultConfigDir;
+        this.defaultConfigDir = (defaultConfigDir != null && !defaultConfigDir.toString().isBlank())
+                ? defaultConfigDir.toAbsolutePath().normalize()
+                : null;
         this.publishMode = normalizePublishMode(publishMode);
     }
 
@@ -489,18 +490,17 @@ public class AdminConfigService {
     // Idempotent Starter YAML Seeder (`config/`)
     // -------------------------------------------------------------------------
 
-    public Map<String, Object> seedFromYamlDirectory(String configDir) {
-        return seedFromYamlDirectory(configDir, false);
+    public Map<String, Object> seedFromConfiguredDirectory(boolean forceNewVersions) {
+        return seedFromYamlDirectory(resolveDefaultConfigDirectory(), forceNewVersions);
     }
 
-    public Map<String, Object> seedFromYamlDirectory(String configDir, boolean forceNewVersions) {
-        Path rootDir = resolveConfigDirectory(configDir);
+    public Map<String, Object> seedFromYamlDirectory(Path rootDir, boolean forceNewVersions) {
         Map<String, Object> report = new LinkedHashMap<>();
         List<String> warnings = new ArrayList<>();
 
         if (rootDir == null || !Files.isDirectory(rootDir)) {
             report.put("status", "SKIPPED");
-            report.put("reason", "Config directory not found: " + (configDir != null ? configDir : "<default>"));
+            report.put("reason", "Config directory not found: " + (rootDir != null ? rootDir : "<default>"));
             report.put("familiesSeeded", 0);
             report.put("adaptersSeeded", 0);
             report.put("templatesSeeded", 0);
@@ -638,21 +638,21 @@ public class AdminConfigService {
         return report;
     }
 
-    private Path resolveConfigDirectory(String requestedDir) {
-        if (requestedDir != null && !requestedDir.isBlank()) {
-            return Paths.get(requestedDir.trim());
+    private Path resolveDefaultConfigDirectory() {
+        if (defaultConfigDir != null && Files.isDirectory(defaultConfigDir)) {
+            return defaultConfigDir;
         }
-        if (defaultConfigDir != null && !defaultConfigDir.isBlank()) {
-            Path configured = Paths.get(defaultConfigDir.trim());
-            if (Files.isDirectory(configured)) {
-                return configured;
-            }
+        Path local = Path.of("config");
+        if (Files.isDirectory(local)) {
+            return local.toAbsolutePath().normalize();
         }
-        for (String candidate : List.of("config", "../../config", "/app/config")) {
-            Path p = Paths.get(candidate);
-            if (Files.isDirectory(p)) {
-                return p;
-            }
+        Path repoRoot = Path.of("..", "..", "config");
+        if (Files.isDirectory(repoRoot)) {
+            return repoRoot.toAbsolutePath().normalize();
+        }
+        Path containerPath = Path.of("/app/config");
+        if (Files.isDirectory(containerPath)) {
+            return containerPath;
         }
         return null;
     }
@@ -665,10 +665,17 @@ public class AdminConfigService {
             return stream
                     .filter(Files::isRegularFile)
                     .filter(p -> {
-                        String name = p.getFileName().toString().toLowerCase();
+                        Path fileName = p.getFileName();
+                        if (fileName == null) {
+                            return false;
+                        }
+                        String name = fileName.toString().toLowerCase(Locale.ROOT);
                         return name.endsWith(".yaml") || name.endsWith(".yml");
                     })
-                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                    .sorted(Comparator.comparing(p -> {
+                        Path fileName = p.getFileName();
+                        return fileName == null ? "" : fileName.toString();
+                    }))
                     .toList();
         } catch (IOException e) {
             log.warn("Unable to list YAML files in {}: {}", dir, e.getMessage());
