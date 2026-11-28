@@ -1578,7 +1578,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         a.entityKey.localeCompare(b.entityKey, undefined, { numeric: true }),
       );
     }
+    // scopedOrderEntities also carries linked parent-order rows (for the Linked Orders tab). Items must be
+    // this order's own, or a companion such as INS-77301 would show its parent's line items.
+    const ownRoot = entity ? entity.entityKey.split(':')[0] : '';
     return scopedOrderEntities
+      .filter((e) => e.entityKey === ownRoot || e.entityKey.startsWith(`${ownRoot}:`))
       .filter((e) => (e.entityLevel || '').toUpperCase() === 'ORDER_ITEM')
       .sort((a, b) => a.entityKey.localeCompare(b.entityKey, undefined, { numeric: true }))
       .map((e) => {
@@ -3670,7 +3674,27 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 {/* Active / Resolved Fallout Resolution Cards */}
                 {(syncedTimeline?.fallouts ?? []).length > 0 &&
                   (() => {
-                    const allFallouts = syncedTimeline?.fallouts ?? [];
+                    // ADR-014: a domain exception coalesced into a Flowable fallout is the SAME incident, not
+                    // a separate resolved episode. Exclude it from episodes/downtime/repeat counting and show it
+                    // as a note on the fallout it was merged into.
+                    const coalescedTarget = (f: { resolutionAction?: string | null }) => {
+                      const ra = (f.resolutionAction || '').trim();
+                      return ra.toUpperCase().startsWith('COALESCED_TO_BPMN:') ? ra.slice(ra.indexOf(':') + 1) : null;
+                    };
+                    const mergedInto = new Map<string, typeof rawFallouts>();
+                    const rawFallouts = syncedTimeline?.fallouts ?? [];
+                    for (const f of rawFallouts) {
+                      const target = coalescedTarget(f);
+                      if (target) mergedInto.set(target, [...(mergedInto.get(target) ?? []), f]);
+                    }
+                    const allFallouts = rawFallouts.filter((f) => !coalescedTarget(f));
+                    // Open first, then most recently opened: what needs action is at the top.
+                    const orderedEpisodes = [...allFallouts].sort((a, b) => {
+                      const aOpen = a.falloutStatus !== 'RESOLVED' && a.falloutStatus !== 'CANCELLED' ? 1 : 0;
+                      const bOpen = b.falloutStatus !== 'RESOLVED' && b.falloutStatus !== 'CANCELLED' ? 1 : 0;
+                      if (aOpen !== bOpen) return bOpen - aOpen;
+                      return (Date.parse(b.openedAt || b.createdAt || '') || 0) - (Date.parse(a.openedAt || a.createdAt || '') || 0);
+                    });
                     const chronological = [...allFallouts].sort((a, b) => {
                       const ta = Date.parse(a.openedAt || a.createdAt || '') || 0;
                       const tb = Date.parse(b.openedAt || b.createdAt || '') || 0;
@@ -3758,7 +3782,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                           </div>
                         )}
 
-                        {allFallouts.map((flt) => {
+                        {orderedEpisodes.map((flt) => {
+                          const merged = mergedInto.get(flt.falloutId) ?? [];
                           const activeIdx = falloutStageIndex(flt.falloutStatus);
                           const resolved = flt.falloutStatus === 'RESOLVED';
                           const meta = metaById.get(flt.falloutId) ?? {
@@ -3778,6 +3803,13 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                     : 'border-[#D93025]/30 bg-[#FCE8E6]/60 dark:bg-[#3C1919]/40'
                               }`}
                             >
+                              {merged.length > 0 && (
+                                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                                  Also detected by {merged.length === 1 ? 'a domain event' : `${merged.length} domain events`}{' '}
+                                  ({merged.map((m) => m.errorCode || 'error').join(', ')}) and merged into this case; not
+                                  counted as a separate episode.
+                                </p>
+                              )}
                               <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div className="flex items-start gap-3">
                                   <ShieldAlert
@@ -3837,6 +3869,21 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                             Date.parse(entity.lastEventTime) >
                                               Date.parse(flt.resolvedAt) + 5000,
                                         );
+                                      // A later fallout that names this one as its predecessor means the fix did not hold:
+                                      // never call that "recovered".
+                                      const recurrence = allFallouts.find(
+                                        (o) => o.falloutId !== flt.falloutId && o.details?.previousFalloutId === flt.falloutId,
+                                      );
+                                      if (recurrence) {
+                                        const gapMs = flt.resolvedAt
+                                          ? Date.parse(recurrence.openedAt || recurrence.createdAt || '') - Date.parse(flt.resolvedAt)
+                                          : NaN;
+                                        return (
+                                          <span className="rounded-full px-3 py-0.5 text-[11px] font-semibold bg-[#FCE8E6] text-[#C5221F] dark:bg-[#3C1919] dark:text-[#F28B82]">
+                                            Fix didn&apos;t hold{Number.isFinite(gapMs) && gapMs > 0 ? ` · returned in ${formatDurationMs(gapMs)}` : ' · returned'}
+                                          </span>
+                                        );
+                                      }
                                       const isStalled =
                                         attrState === 'STALLED' ||
                                         (!hasProgressed &&
@@ -3870,7 +3917,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                 </div>
                               </div>
 
-                              {/* 4-Stage Mini Resolution Track */}
+                              {/* 4-Stage Mini Resolution Track: only for open episodes. A resolved episode is history;
+                                  its header line (resolution + time to resolve) says everything needed. */}
+                              {!resolved && (
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                 {FALLOUT_STAGES.map((fs, i) => {
                                   const done = i <= activeIdx;
@@ -3898,6 +3947,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                   );
                                 })}
                               </div>
+                              )}
                             </div>
                           );
                         })}

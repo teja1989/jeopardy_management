@@ -258,6 +258,44 @@ class TrackerServiceTest {
     }
 
     @Test
+    void companionTimelineDoesNotListItsParentOrdersItemsAsItsOwn() {
+        // Regression: viewing companion INS-90125 showed parent ORD-90125's line items as "2 Items".
+        Instant now = Instant.now();
+        EntitySummaryDto companion = entityWithAttrs(
+                "INS-90125", "ORDER", "INTERNAL_COMPANION", "INTERNAL_INSURANCE_ORDER", null,
+                null, "JRN-ORD-90125", "IN_FALLOUT", "JEOPARDY", true, 0.4, Map.of(), now);
+        EntitySummaryDto parentRoot = entityWithAttrs(
+                "ORD-90125", "ORDER", "WIRELESS_NEW", "SALES_NEW_LINE", "ROOT_ORDER",
+                "CUST-1", "JRN-ORD-90125", "IN_PROGRESS", "NONE", false, 0.1, Map.of(), now);
+        EntitySummaryDto parentItem = entityWithAttrs(
+                "ORD-90125:ITM-1", "ORDER_ITEM", "WIRELESS_NEW", "SALES_NEW_LINE", "HANDSET_5G",
+                "CUST-1", "JRN-ORD-90125", "IN_PROGRESS", "NONE", false, 0.1, Map.of(), now);
+        EntityRelationshipDto link = new EntityRelationshipDto(
+                "INS-90125", "ORD-90125:ITM-1", "INTERNAL_TRIGGERED", "INDEPENDENT", "JRN-ORD-90125", now);
+
+        when(repository.findEntityByKey("INS-90125")).thenReturn(Optional.of(companion));
+        when(repository.findMilestonesByEntityKey("INS-90125")).thenReturn(List.of());
+        when(repository.findFalloutsByEntityKey("INS-90125")).thenReturn(List.of());
+        when(repository.findJeopardyCasesByEntityKey("INS-90125")).thenReturn(List.of());
+        when(repository.findEntitiesByOrderId("INS-90125")).thenReturn(List.of(companion));
+        when(repository.findRelationshipsByEntityKeys(anyCollection())).thenReturn(List.of(link));
+        when(repository.findEntitiesByKeys(anyCollection())).thenReturn(List.of(parentItem));
+        when(repository.findEntitiesByOrderId("ORD-90125")).thenReturn(List.of(parentRoot, parentItem));
+        when(repository.findMilestonesByEntityKeys(anyCollection())).thenReturn(List.of());
+        when(repository.findFalloutsByEntityKeys(anyCollection())).thenReturn(List.of());
+
+        EntityTimelineResponse timeline = service.getEntityTimeline("INS-90125", false, 0);
+
+        assertThat(timeline.itemOverviews())
+                .extracting(OrderItemTrackOverviewDto::entityKey)
+                .allMatch(k -> k.startsWith("INS-90125"));
+        // Parent rows are still available for the Linked Orders tab.
+        assertThat(timeline.orderEntities())
+                .extracting(EntitySummaryDto::entityKey)
+                .contains("ORD-90125:ITM-1");
+    }
+
+    @Test
     void getEntityTimelineBuildsMultiItemFulfillmentProvisioningAndBillingTracks() {
         Instant now = Instant.now();
 

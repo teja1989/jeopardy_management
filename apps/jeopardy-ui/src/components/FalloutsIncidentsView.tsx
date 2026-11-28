@@ -539,7 +539,11 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
                       {rec.errorCode || 'UNCLASSIFIED'}
                     </span>
                     <span className="shrink-0 tabular-nums">
-                      {rec.resolutionAction ? prettifyLabel(rec.resolutionAction) : 'Resolved'}
+                      {isOpen
+                        ? `Open${rec.assignedQueue ? ` · ${prettifyLabel(rec.assignedQueue)}` : ''}`
+                        : rec.resolutionAction
+                          ? prettifyLabel(rec.resolutionAction)
+                          : 'Resolved'}
                       {rec.mttrMs ? ` · MTTR ${formatDurationMs(rec.mttrMs)}` : ''}
                     </span>
                   </div>
