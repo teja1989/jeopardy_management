@@ -862,3 +862,62 @@ export interface JourneyResponse {
     membersNeedingAttention: number;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Fallout work queue (GET /api/v1/fallouts)
+// ---------------------------------------------------------------------------
+export interface FalloutWorkItem {
+  falloutId: string;
+  entityKey: string;
+  entityLevel: string | null;
+  orderType: string | null;
+  itemType: string | null;
+  entityStatus: string | null;
+  journeyRole: string | null;
+  anchorOrderId: string | null;
+  customerId: string | null;
+  milestoneId: string | null;
+  milestoneName: string | null;
+  templateId: string | null;
+  errorCode: string | null;
+  falloutStatus: string;
+  assignedQueue: string | null;
+  resolutionAction: string | null;
+  source: string | null;
+  message: string | null;
+  repeat: boolean;
+  occurrenceCount: number;
+  previousFalloutId: string | null;
+  openedAt: string | null;
+  resolvedAt: string | null;
+  mttrMs: number | null;
+  updatedAt: string | null;
+  incidentId: string | null;
+  incidentTitle: string | null;
+  incidentSeverity: string | null;
+}
+
+export interface FalloutFacet {
+  value: string;
+  openCount: number;
+}
+
+export interface FalloutQueueStats {
+  assignedQueue: string;
+  openCount: number;
+  oldestOpenAt: string | null;
+  resolvedCount: number;
+  avgMttrMs: number | null;
+  p90MttrMs: number | null;
+}
+
+export interface FalloutWorkQueueResponse {
+  items: FalloutWorkItem[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  queues: FalloutFacet[];
+  errorCodes: FalloutFacet[];
+  queueStats: FalloutQueueStats[];
+  generatedAt: string;
+}

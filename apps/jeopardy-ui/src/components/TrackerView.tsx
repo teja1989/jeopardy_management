@@ -76,11 +76,16 @@ import {
 } from './DateRangePicker';
 import { RefreshingOverlay } from './RefreshingOverlay';
 import { CustomerJourneyPanel } from './journey/CustomerJourneyPanel';
+import { FalloutFocusCard } from './fallouts/FalloutFocusCard';
+import { ScopeToggle, scopeLabel } from './filters/ScopeToggle';
+import { ActiveFilterChips, type ActiveFilter } from './filters/ActiveFilterChips';
 
 interface TrackerViewProps {
   initialFilter: DashboardDrilldownTarget | null;
   onClearInitialFilter: () => void;
   onActiveEntityChange?: (entityKey: string | null) => void;
+  /** When set, "Back" returns to the screen the user came from (e.g. the fallout work queue). */
+  returnTo?: { label: string; onReturn: () => void } | null;
 }
 
 type StatusQuickFilter = 'ALL' | 'ACTIVE' | 'FALLOUT' | 'ATTENTION' | 'COMPLETED';
@@ -511,6 +516,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   initialFilter,
   onClearInitialFilter,
   onActiveEntityChange,
+  returnTo,
 }) => {
   const initialStatusMapped = mapIncomingStatus(initialFilter?.status);
 
@@ -603,6 +609,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
 
   // Mode 2: Tabbed Order Detail state
   const [detailTab, setDetailTab] = useState<OrderDetailTab>('progress');
+  // Fallout-first drill-down: when the user came from a fallout, pin it at the top of the order page.
+  const [focusFalloutId, setFocusFalloutId] = useState<string | null>(initialFilter?.falloutId ?? null);
   const [journeyData, setJourneyData] = useState<CustomerJourneyResponse | null>(null);
   const [customerOrders, setCustomerOrders] = useState<CustomerOrdersResponse | null>(null);
   const [accountOrdersFilter, setAccountOrdersFilter] = useState<
@@ -710,6 +718,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     if (!initialFilter) return;
 
     if (initialFilter.entityKey) {
+      setFocusFalloutId(initialFilter.falloutId ?? null);
       setSelectedEntityKey(initialFilter.entityKey);
       setDetailTab('progress');
       setSelectedStageIndex(null);
@@ -1012,6 +1021,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
 
   // Navigation helpers
   const openOrder = useCallback((entityKey: string, customerId?: string | null) => {
+    setFocusFalloutId(null);
     setSelectedEntityKey(entityKey);
     setDetailTab('progress');
     setSelectedStageIndex(null);
@@ -1023,6 +1033,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   }, []);
 
   const backToOrders = useCallback(() => {
+    setFocusFalloutId(null);
     setSelectedEntityKey(null);
     setTimelineData(null);
     setTimelineError(null);
@@ -1178,7 +1189,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     if (journeyRoleFilter !== 'ALL') count++;
     if (dimKeyFilter && dimValFilter) count++;
     if (extraStatusFilter) count++;
-    if (sortBy !== 'attention') count++;
+    // Sort order is not a filter: it never hides orders, so it is not counted (or shown as a chip).
     return count;
   }, [
     orderTypeFilter,
@@ -2130,36 +2141,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
 
               {/* Right: Order Scope Segmented Pills + Status Filter Pills + Subtle Refresh */}
               <div className="flex flex-wrap items-center gap-2">
-                {/* Compact Order Scope Pills aligned with Overview PR #1 toggle */}
-                <div
-                  role="radiogroup"
-                  aria-label="Order scope"
-                  className="inline-flex rounded-full border border-[#E0E6F0] dark:border-[#333639] bg-[#F0F4F9] dark:bg-[#282A2C] p-0.5"
-                >
-                  {(
-                    [
-                      ['ALL', 'All', 'Customer and companion orders combined'],
-                      ['CUSTOMER', 'Customer', 'Customer-submitted orders and line items'],
-                      ['COMPANION', 'Companions', 'Business-created companion orders (promos, trade-ins, change orders)'],
-                    ] as const
-                  ).map(([value, label, help]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-checked={journeyRoleFilter === value}
-                      title={help}
-                      onClick={() => setJourneyRoleFilter(value)}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                        journeyRoleFilter === value
-                          ? 'bg-[#D3E3FD] text-[#041E49] dark:bg-[#004A77] dark:text-[#D3E3FD] shadow-xs'
-                          : 'text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <ScopeToggle value={journeyRoleFilter} onChange={setJourneyRoleFilter} ariaLabel="Order scope" />
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
@@ -2396,38 +2378,39 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
               </div>
             )}
 
-            {/* Active Drill-Down / Facet Filter Chips Row */}
-            {(activeFilterChips.length > 0 ||
-              (activeFilterCount > 0 && (milestoneFilter || journeyRoleFilter !== 'ALL'))) && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {activeFilterChips.map((chip) => (
-                  <span
-                    key={chip.id}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] dark:bg-[#004A77]/60 text-[#041E49] dark:text-[#C2E7FF] pl-3 pr-2 py-1 text-xs font-medium"
-                  >
-                    <span>{chip.label}</span>
-                    <button
-                      type="button"
-                      onClick={chip.onClear}
-                      className="rounded-full p-0.5 hover:bg-[#D3E3FD] dark:hover:bg-[#005B91] transition"
-                      aria-label={`Remove ${chip.label} filter`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchText('');
-                    resetAllFilters();
-                  }}
-                  className="text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8] hover:underline px-2 py-1"
-                >
-                  Clear all filters
-                </button>
-              </div>
-            )}
+            <div className="px-5 pb-2">
+              <ActiveFilterChips
+                onReset={() => {
+                  setSearchText('');
+                  resetAllFilters();
+                }}
+                filters={[
+                  journeyRoleFilter !== 'ALL' && { key: 'scope', label: 'Orders', value: scopeLabel(journeyRoleFilter), onRemove: () => setJourneyRoleFilter('ALL') },
+                  orderFamilyFilter && { key: 'family', label: 'Order family', value: orderFamilyFilter, onRemove: () => setOrderFamilyFilter(undefined) },
+                  orderTypeFilter && { key: 'type', label: 'Order type', value: orderTypeFilter, onRemove: () => setOrderTypeFilter(undefined) },
+                  itemTypeFilter && { key: 'item', label: 'Item type', value: itemTypeFilter, onRemove: () => setItemTypeFilter(undefined) },
+                  channelFilter && { key: 'channel', label: 'Channel', value: channelFilter, onRemove: () => setChannelFilter(undefined) },
+                  regionFilter && { key: 'region', label: 'Region', value: regionFilter, onRemove: () => setRegionFilter(undefined) },
+                  accountTypeFilter && { key: 'account', label: 'Account type', value: accountTypeFilter, onRemove: () => setAccountTypeFilter(undefined) },
+                  accountIdFilter && { key: 'accountId', label: 'Account', value: accountIdFilter, onRemove: () => setAccountIdFilter(undefined) },
+                  errorCodeFilter && { key: 'error', label: 'Error code', value: errorCodeFilter, onRemove: () => setErrorCodeFilter(undefined) },
+                  assignedQueueFilter && { key: 'queue', label: 'Queue', value: assignedQueueFilter, onRemove: () => setAssignedQueueFilter(undefined) },
+                  milestoneFilter && {
+                    key: 'milestone',
+                    label: 'Milestone',
+                    value: milestoneStatusFilter !== 'ANY' ? `${milestoneFilter} · ${milestoneStatusFilter.replace(/_/g, ' ').toLowerCase()}` : milestoneFilter,
+                    onRemove: () => {
+                      setMilestoneFilter(undefined);
+                      setMilestoneStatusFilter('ANY');
+                    },
+                  },
+                  extraStatusFilter && { key: 'xstatus', label: 'Status', value: extraStatusFilter, onRemove: () => setExtraStatusFilter(undefined) },
+                  dimKeyFilter && dimValFilter ? { key: 'dim', label: dimKeyFilter, value: dimValFilter, onRemove: () => { setDimKeyFilter(undefined); setDimValFilter(undefined); } } : false,
+                ].filter((f): f is ActiveFilter => Boolean(f))}
+              />
+            </div>
+
+
           </div>
 
           {/* Breathable Full-Width Orders Table */}
@@ -2794,11 +2777,18 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={backToOrders}
+            onClick={() => {
+              if (returnTo) {
+                backToOrders();
+                returnTo.onReturn();
+              } else {
+                backToOrders();
+              }
+            }}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] px-3.5 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] hover:text-[#041E49] dark:hover:text-[#C2E7FF] transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Orders
+            {returnTo ? returnTo.label : 'Back to Orders'}
           </button>
 
           <nav
@@ -3253,6 +3243,15 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
             {/* TAB 1: PROGRESS (Default) */}
             {detailTab === 'progress' && (
               <div className="p-6 space-y-6">
+                {focusFalloutId && (
+                  <FalloutFocusCard
+                    falloutId={focusFalloutId}
+                    onDismiss={() => setFocusFalloutId(null)}
+                    onShowHistory={() =>
+                      document.getElementById('fallout-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                  />
+                )}
                 {/* Customer journey: order + items + companion orders, journey SLA vs own SLAs */}
                 {selectedEntityKey && (
                   <CustomerJourneyPanel
@@ -3757,7 +3756,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     ).length;
 
                     return (
-                      <div className="space-y-3">
+                      <div id="fallout-history" className="space-y-3 scroll-mt-24">
                         {/* Cumulative Fallout Time Summary Banner */}
                         {allFallouts.length > 1 && (
                           <div className="rounded-2xl border border-[#D7AEFB]/60 dark:border-[#7627BB]/50 bg-[#F3E8FD]/55 dark:bg-[#2D1B3E]/45 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">

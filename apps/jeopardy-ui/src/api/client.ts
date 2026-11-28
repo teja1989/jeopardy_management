@@ -14,6 +14,7 @@ import type {
   CustomerOrdersResponse,
   JourneyResponse,
   JourneyScopeParam,
+  FalloutWorkQueueResponse,
   DevOpsBottlenecksResponse,
   DryRunRequest,
   DryRunResponse,
@@ -465,6 +466,27 @@ export function getCustomerJourneys(customerId: string): Promise<CustomerJourney
   return fetchJson<CustomerJourneyResponse>(
     `${API_BASE}/customers/${encodeURIComponent(customerId)}/journeys`,
   );
+}
+
+/** Fallout work queue: individual fallouts with order context (open + oldest first by default). */
+export function getFalloutWorkQueue(query: {
+  status?: 'OPEN' | 'RESOLVED' | 'ALL';
+  queue?: string;
+  errorCode?: string;
+  journeyRole?: JourneyScopeParam;
+  orderType?: string;
+  q?: string;
+  sort?: 'oldest' | 'newest';
+  limit?: number;
+  offset?: number;
+  statsDays?: number;
+} = {}): Promise<FalloutWorkQueueResponse> {
+  // buildQueryString drops 'ALL', but this endpoint defaults status to OPEN: send the status explicitly.
+  const { status, ...rest } = query;
+  const qs = buildQueryString(rest);
+  const statusPart = status ? `status=${status}` : '';
+  const full = statusPart ? (qs ? `${qs}&${statusPart}` : `?${statusPart}`) : qs;
+  return fetchJson<FalloutWorkQueueResponse>(`${API_BASE}/fallouts${full}`);
 }
 
 /** Customer journey for any member key (order, line item, or companion such as INS-77301). */

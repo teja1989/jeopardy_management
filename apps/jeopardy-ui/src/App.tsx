@@ -104,6 +104,11 @@ export const App: React.FC = () => {
     return saved === 'dark' ? 'dark' : 'light';
   });
   const [trackerDrilldown, setTrackerDrilldown] = useState<DashboardDrilldownTarget | null>(null);
+  // Screen to return to from an order opened via a drill-down (e.g. the fallout work queue).
+  const [trackerReturnTo, setTrackerReturnTo] = useState<'fallouts' | null>(null);
+  useEffect(() => {
+    if (workspace !== 'orders') setTrackerReturnTo(null);
+  }, [workspace]);
 
   // Admin Auth state (Local Admin today -> Azure AD / Entra ID SSO ready)
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
@@ -194,6 +199,7 @@ export const App: React.FC = () => {
   };
 
   const handleInspectOrders = (target: DashboardDrilldownTarget) => {
+    setTrackerReturnTo(target.returnTo ?? null);
     setTrackerDrilldown(target);
     if (target.entityKey) {
       setActiveEntityKey(target.entityKey);
@@ -582,6 +588,11 @@ export const App: React.FC = () => {
                   initialFilter={trackerDrilldown}
                   onClearInitialFilter={() => setTrackerDrilldown(null)}
                   onActiveEntityChange={(ek) => setActiveEntityKey(ek)}
+                  returnTo={
+                    trackerReturnTo === 'fallouts'
+                      ? { label: 'Back to work queue', onReturn: () => setWorkspace('fallouts') }
+                      : null
+                  }
                 />
               )}
               {workspace === 'fallouts' && (

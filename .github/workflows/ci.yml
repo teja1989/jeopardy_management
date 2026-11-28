@@ -10,6 +10,21 @@ jobs:
   api-tests:
     name: Spring Boot 3 API (Java 21)
     runs-on: ubuntu-latest
+    # Real PostgreSQL so repository integration tests (JEOPARDY_TEST_PG_URL) run instead of being skipped.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: jeopardy
+          POSTGRES_USER: jeopardy
+          POSTGRES_PASSWORD: jeopardy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jeopardy -d jeopardy"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      JEOPARDY_TEST_PG_URL: jdbc:postgresql://localhost:5432/jeopardy
     defaults:
       run:
         working-directory: services/jeopardy-api
