@@ -435,9 +435,34 @@ public class TrackerService {
         List<FalloutDto> batchFallouts = joinUnwrapped(batchFalloutsFuture);
         RawEventsFetchResult rawEventsResult = joinUnwrapped(rawEventsFuture);
 
+        // Item overviews = this order's own entities plus companions OF this order. orderEntities also holds
+        // the viewed order's PARENT rows when viewing a companion (for the Linked Orders tab); listing those
+        // made INS-77301 show ORD-88412's iPhone and Watch as its own items.
+        final String viewedRoot = rootOrderId;
+        Set<String> companionRootsOfViewed = new LinkedHashSet<>();
+        for (EntityRelationshipDto rel : relationships) {
+            if (rel == null || !JourneyRelations.isCompanionLink(rel.relationType())) {
+                continue;
+            }
+            String src = extractRootOrderId(rel.sourceEntityKey());
+            String tgt = extractRootOrderId(rel.targetEntityKey());
+            if (viewedRoot.equals(tgt) && !viewedRoot.equals(src)) {
+                companionRootsOfViewed.add(src); // companion -> parent link pointing at the viewed order
+            }
+        }
+        String viewedJourney = "JRN-" + viewedRoot;
+        List<EntitySummaryDto> ownOrderEntities = orderEntities.stream()
+                .filter(e -> e != null && e.entityKey() != null)
+                .filter(e -> {
+                    String root = extractRootOrderId(e.entityKey());
+                    return viewedRoot.equals(root)
+                            || companionRootsOfViewed.contains(root)
+                            || viewedJourney.equals(e.journeyId());
+                })
+                .toList();
         List<OrderItemTrackOverviewDto> itemOverviews = buildItemOverviews(
                 entity,
-                orderEntities,
+                ownOrderEntities,
                 milestones,
                 fallouts,
                 batchMilestones,

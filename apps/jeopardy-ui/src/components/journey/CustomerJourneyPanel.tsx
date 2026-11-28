@@ -299,7 +299,9 @@ export const CustomerJourneyPanel: React.FC<CustomerJourneyPanelProps> = ({
   const [data, setData] = useState<JourneyResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState(true);
+  // Collapsed by default: the header, one-line summary and journey clock answer "is the customer OK and who
+  // is holding it"; the member list is one click away. Keeps the order page focused on this order.
+  const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const load = useCallback(async () => {
