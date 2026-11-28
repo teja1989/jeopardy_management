@@ -10,6 +10,7 @@ import {
   Moon,
   Plug,
   Plus,
+  Route,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -38,6 +39,9 @@ const WorkflowStudioView = lazy(() =>
 );
 const IntegrationsView = lazy(() =>
   import('./components/IntegrationsView').then((m) => ({ default: m.IntegrationsView })),
+);
+const FalloutRoutingView = lazy(() =>
+  import('./components/routing/FalloutRoutingView').then((m) => ({ default: m.FalloutRoutingView })),
 );
 const AdminAuthGate = lazy(() =>
   import('./components/AdminAuthGate').then((m) => ({ default: m.AdminAuthGate })),
@@ -77,7 +81,8 @@ const WorkspaceSkeleton: React.FC = () => (
   </div>
 );
 
-type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'guide' | 'workflows' | 'integrations';
+type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'guide' | 'workflows' | 'integrations' | 'routing';
+const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing'];
 
 export const App: React.FC = () => {
   const [workspace, setWorkspace] = useState<WorkspaceTab>('overview');
@@ -85,7 +90,7 @@ export const App: React.FC = () => {
   const [railPinnedExpanded, setRailPinnedExpanded] = useState(false);
 
   // Give Admin workspaces extra breathing room automatically unless user explicitly expanded the rail
-  const isAdminWorkspace = workspace === 'workflows' || workspace === 'integrations';
+  const isAdminWorkspace = ADMIN_WORKSPACES.includes(workspace);
   const effectiveRailCollapsed = railCollapsed || (isAdminWorkspace && !railPinnedExpanded);
 
   const [openNewTrackerModal, setOpenNewTrackerModal] = useState(false);
@@ -104,6 +109,11 @@ export const App: React.FC = () => {
     return saved === 'dark' ? 'dark' : 'light';
   });
   const [trackerDrilldown, setTrackerDrilldown] = useState<DashboardDrilldownTarget | null>(null);
+  // Screen to return to from an order opened via a drill-down (e.g. the fallout work queue).
+  const [trackerReturnTo, setTrackerReturnTo] = useState<'fallouts' | null>(null);
+  useEffect(() => {
+    if (workspace !== 'orders') setTrackerReturnTo(null);
+  }, [workspace]);
 
   // Admin Auth state (Local Admin today -> Azure AD / Entra ID SSO ready)
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
@@ -111,6 +121,15 @@ export const App: React.FC = () => {
 
   const isAdminAuthenticated = Boolean(
     authStatus && (!authStatus.authEnabled || (authStatus.authenticated && authStatus.user)),
+  );
+  // Moving a fallout between teams: signed-in admin or operator (the API enforces the same on /api/v1/ops/**).
+  const canMoveFallouts = Boolean(
+    authStatus &&
+      (!authStatus.authEnabled ||
+        (authStatus.authenticated &&
+          authStatus.user?.roles?.some((r) =>
+            ['ADMIN', 'WORKFLOW_ADMIN', 'JEOPARDY.ADMIN', 'OPERATOR', 'JEOPARDY.OPERATOR'].includes(r.toUpperCase()),
+          ))),
   );
 
   const refreshAuth = useCallback(async () => {
@@ -188,12 +207,13 @@ export const App: React.FC = () => {
     setAuthStatus((prev) =>
       prev ? { ...prev, authenticated: false, user: null } : prev,
     );
-    if (workspace === 'workflows' || workspace === 'integrations') {
+    if (ADMIN_WORKSPACES.includes(workspace)) {
       setWorkspace('orders');
     }
   };
 
   const handleInspectOrders = (target: DashboardDrilldownTarget) => {
+    setTrackerReturnTo(target.returnTo ?? null);
     setTrackerDrilldown(target);
     if (target.entityKey) {
       setActiveEntityKey(target.entityKey);
@@ -264,6 +284,12 @@ export const App: React.FC = () => {
       label: 'Integrations',
       mobileLabel: 'Integrations',
       icon: <Plug className="w-[18px] h-[18px] shrink-0" />,
+    },
+    {
+      id: 'routing',
+      label: 'Fallout routing',
+      mobileLabel: 'Routing',
+      icon: <Route className="w-[18px] h-[18px] shrink-0" />,
     },
   ];
 
@@ -562,7 +588,7 @@ export const App: React.FC = () => {
         {/* Workspace Canvas + Docked Gemini-Style AI Side Panel */}
         <div
           className={`flex-1 flex items-start gap-5 px-4 sm:px-6 lg:px-7 pb-8 pt-2 w-full mx-auto min-w-0 ${
-            workspace === 'workflows' || workspace === 'integrations' || workspace === 'orders'
+            ADMIN_WORKSPACES.includes(workspace) || workspace === 'orders'
               ? 'max-w-[1960px]'
               : 'max-w-[1760px]'
           }`}
@@ -582,12 +608,19 @@ export const App: React.FC = () => {
                   initialFilter={trackerDrilldown}
                   onClearInitialFilter={() => setTrackerDrilldown(null)}
                   onActiveEntityChange={(ek) => setActiveEntityKey(ek)}
+                  canMoveFallouts={canMoveFallouts}
+                  returnTo={
+                    trackerReturnTo === 'fallouts'
+                      ? { label: 'Back to work queue', onReturn: () => setWorkspace('fallouts') }
+                      : null
+                  }
                 />
               )}
               {workspace === 'fallouts' && (
                 <FalloutsIncidentsView
                   onInspectOrders={handleInspectOrders}
                   isAdminAuthenticated={isAdminAuthenticated}
+                  canMoveFallouts={canMoveFallouts}
                 />
               )}
               {workspace === 'guide' && (
@@ -614,6 +647,20 @@ export const App: React.FC = () => {
                     authStatus={authStatus}
                     onAuthenticated={handleAuthenticated}
                     onCancelToTracker={() => setWorkspace('orders')}
+                  />
+                ))}
+              {workspace === 'routing' &&
+                (authLoading ? (
+                  <div className="py-20 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                    Checking admin session...
+                  </div>
+                ) : isAdminAuthenticated ? (
+                  <FalloutRoutingView />
+                ) : (
+                  <AdminAuthGate
+                    authStatus={authStatus}
+                    onAuthenticated={handleAuthenticated}
+                    onCancelToTracker={() => setWorkspace('fallouts')}
                   />
                 ))}
               {workspace === 'integrations' &&

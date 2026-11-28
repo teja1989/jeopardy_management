@@ -35,6 +35,8 @@ import {
   type TimeRangeValue,
 } from './DateRangePicker';
 import { OverviewInitialSkeleton, RefreshingOverlay } from './RefreshingOverlay';
+import { ScopeToggle } from './filters/ScopeToggle';
+import { ActiveFilterChips, type ActiveFilter } from './filters/ActiveFilterChips';
 
 export interface DashboardDrilldownTarget {
   orderFamily?: string;
@@ -53,6 +55,10 @@ export interface DashboardDrilldownTarget {
   dimVal?: string;
   customerId?: string;
   entityKey?: string;
+  /** Open this fallout pinned at the top of the order page (fallout-first drill-down). */
+  falloutId?: string;
+  /** Where "Back" should return to when the drill-down came from another screen. */
+  returnTo?: 'fallouts';
   from?: string;
   to?: string;
   rangeLabel?: string;
@@ -401,35 +407,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="radiogroup"
-            aria-label="Which orders to measure"
-            className="inline-flex rounded-full border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-0.5"
-          >
-            {(
-              [
-                ['CUSTOMER', 'Customer orders', 'Orders customers submitted (and their line items)'],
-                ['COMPANION', 'Companion orders', 'Orders the business created for customer orders: promos, trade-ins, change orders'],
-                ['ALL', 'All', 'Customer and companion orders combined'],
-              ] as const
-            ).map(([value, label, help]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={journeyScope === value}
-                title={help}
-                onClick={() => setJourneyScope(value)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  journeyScope === value
-                    ? 'bg-[#D3E3FD] text-[#041E49] dark:bg-[#004A77] dark:text-[#D3E3FD]'
-                    : 'text-[#444746] hover:bg-[#F0F4F9] dark:text-[#C4C7C5] dark:hover:bg-[#282A2C]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <ScopeToggle value={journeyScope} onChange={setJourneyScope} ariaLabel="Which orders to measure" />
           <DateRangePicker
             value={timeRange}
             onChange={setTimeRange}
@@ -495,6 +473,20 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
           </div>
         </div>
       </div>
+
+      <ActiveFilterChips
+        onReset={resetFilters}
+        filters={[
+          orderFamily !== 'ALL' && { key: 'family', label: 'Order family', value: orderFamily, onRemove: () => setOrderFamily('ALL') },
+          orderTypeFilter !== 'ALL' && { key: 'type', label: 'Order type', value: orderTypeFilter, onRemove: () => setOrderTypeFilter('ALL') },
+          itemTypeFilter !== 'ALL' && { key: 'item', label: 'Item type', value: itemTypeFilter, onRemove: () => setItemTypeFilter('ALL') },
+          accountType !== 'ALL' && { key: 'account', label: 'Account type', value: accountType, onRemove: () => setAccountType('ALL') },
+          channel !== 'ALL' && { key: 'channel', label: 'Channel', value: channel, onRemove: () => setChannel('ALL') },
+          regionFilter !== 'ALL' && { key: 'region', label: 'Region', value: regionFilter, onRemove: () => setRegionFilter('ALL') },
+          statusFilter !== 'ALL' && { key: 'status', label: 'Status', value: statusFilter, onRemove: () => setStatusFilter('ALL') },
+          dimKey && dimVal ? { key: 'dim', label: dimKey, value: dimVal, onRemove: () => { setDimKey(''); setDimVal(''); } } : false,
+        ].filter((f): f is ActiveFilter => Boolean(f))}
+      />
 
       {/* Collapsible Data-Driven Filter Bar (ONLY rendered when Filters is opened) */}
       {showFilters && (

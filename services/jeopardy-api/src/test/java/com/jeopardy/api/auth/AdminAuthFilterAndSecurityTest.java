@@ -197,6 +197,60 @@ class AdminAuthFilterAndSecurityTest {
     }
 
     @Test
+    void opsPathsRequireSignedInOperatorOrAdminAndKeepCsrfChecks() throws Exception {
+        String path = "/api/v1/ops/fallouts/FLT-1/assignment";
+        String operatorToken = authService.issueToken(new AuthUser("agent.a", "Agent A", "a@example.test",
+                java.util.List.of("Jeopardy.Operator"), "azure", Instant.now().plus(Duration.ofHours(1))));
+        String viewerToken = authService.issueToken(new AuthUser("viewer", "Viewer", "v@example.test",
+                java.util.List.of("Jeopardy.Viewer"), "azure", Instant.now().plus(Duration.ofHours(1))));
+
+        // Anonymous: 401, never reaches the controller.
+        MockHttpServletRequest anon = new MockHttpServletRequest("POST", path);
+        MockHttpServletResponse anonRes = new MockHttpServletResponse();
+        AtomicBoolean anonPassed = new AtomicBoolean(false);
+        adminAuthFilter.doFilter(anon, anonRes, (r, s) -> anonPassed.set(true));
+        assertThat(anonPassed.get()).isFalse();
+        assertThat(anonRes.getStatus()).isEqualTo(401);
+
+        // Signed in without operator/admin role: 403.
+        MockHttpServletRequest viewer = new MockHttpServletRequest("POST", path);
+        viewer.addHeader("Authorization", "Bearer " + viewerToken);
+        MockHttpServletResponse viewerRes = new MockHttpServletResponse();
+        AtomicBoolean viewerPassed = new AtomicBoolean(false);
+        adminAuthFilter.doFilter(viewer, viewerRes, (r, s) -> viewerPassed.set(true));
+        assertThat(viewerPassed.get()).isFalse();
+        assertThat(viewerRes.getStatus()).isEqualTo(403);
+
+        // Operator may move fallouts; the actor attribute is the token's user, not anything in the body.
+        MockHttpServletRequest op = new MockHttpServletRequest("POST", path);
+        op.addHeader("Authorization", "Bearer " + operatorToken);
+        AtomicReference<Object> actor = new AtomicReference<>();
+        adminAuthFilter.doFilter(op, new MockHttpServletResponse(),
+                (r, s) -> actor.set(r.getAttribute(AuthService.AUTH_USER_REQUEST_ATTR)));
+        assertThat(actor.get()).isInstanceOfSatisfying(AuthUser.class, u -> assertThat(u.username()).isEqualTo("agent.a"));
+
+        // ...but an operator still cannot reach admin configuration.
+        MockHttpServletRequest opAdmin = new MockHttpServletRequest("POST", "/api/v1/admin/fallout-routing/rules");
+        opAdmin.addHeader("Authorization", "Bearer " + operatorToken);
+        MockHttpServletResponse opAdminRes = new MockHttpServletResponse();
+        AtomicBoolean opAdminPassed = new AtomicBoolean(false);
+        adminAuthFilter.doFilter(opAdmin, opAdminRes, (r, s) -> opAdminPassed.set(true));
+        assertThat(opAdminPassed.get()).isFalse();
+        assertThat(opAdminRes.getStatus()).isEqualTo(403);
+
+        // Cross-site cookie-authenticated move: CSRF rejected even for an admin.
+        MockHttpServletRequest csrf = new MockHttpServletRequest("POST", path);
+        csrf.setCookies(new Cookie(AuthService.SESSION_COOKIE_NAME, adminToken));
+        csrf.addHeader("Origin", "https://evil.attacker.example");
+        MockHttpServletResponse csrfRes = new MockHttpServletResponse();
+        AtomicBoolean csrfPassed = new AtomicBoolean(false);
+        adminAuthFilter.doFilter(csrf, csrfRes, (r, s) -> csrfPassed.set(true));
+        assertThat(csrfPassed.get()).isFalse();
+        assertThat(csrfRes.getStatus()).isEqualTo(403);
+        assertThat(csrfRes.getContentAsString()).contains("CSRF_REJECTED");
+    }
+
+    @Test
     void bearerTokenAuthAllowedOnAdminPostRegardlessOfOrigin() throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/admin/blueprints");
         req.addHeader("Authorization", "Bearer " + adminToken);

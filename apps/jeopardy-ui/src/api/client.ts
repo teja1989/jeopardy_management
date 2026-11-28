@@ -6,6 +6,10 @@ import type {
 import { SUPPORTED_A2UI_CATALOGS } from '../components/a2ui/a2uiTypes';
 import type {
   AlertDeliveryDto,
+  FalloutAssignment,
+  FalloutRoutingOverview,
+  FalloutRuleChangeResult,
+  FalloutTeam,
   AlertRoutingRuleDto,
   AnalyticsFacetsResponse,
   AuthStatusResponse,
@@ -14,6 +18,7 @@ import type {
   CustomerOrdersResponse,
   JourneyResponse,
   JourneyScopeParam,
+  FalloutWorkQueueResponse,
   DevOpsBottlenecksResponse,
   DryRunRequest,
   DryRunResponse,
@@ -170,7 +175,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-JSON error body
     }
-    if (response.status === 401 && url.includes('/api/v1/admin/')) {
+    if (response.status === 401 && (url.includes('/api/v1/admin/') || url.includes('/api/v1/ops/'))) {
       window.dispatchEvent(new CustomEvent('jeopardy:auth-required'));
     }
     throw new ApiError(detail, response.status);
@@ -465,6 +470,27 @@ export function getCustomerJourneys(customerId: string): Promise<CustomerJourney
   return fetchJson<CustomerJourneyResponse>(
     `${API_BASE}/customers/${encodeURIComponent(customerId)}/journeys`,
   );
+}
+
+/** Fallout work queue: individual fallouts with order context (open + oldest first by default). */
+export function getFalloutWorkQueue(query: {
+  status?: 'OPEN' | 'RESOLVED' | 'ALL';
+  queue?: string;
+  errorCode?: string;
+  journeyRole?: JourneyScopeParam;
+  orderType?: string;
+  q?: string;
+  sort?: 'oldest' | 'newest';
+  limit?: number;
+  offset?: number;
+  statsDays?: number;
+} = {}): Promise<FalloutWorkQueueResponse> {
+  // buildQueryString drops 'ALL', but this endpoint defaults status to OPEN: send the status explicitly.
+  const { status, ...rest } = query;
+  const qs = buildQueryString(rest);
+  const statusPart = status ? `status=${status}` : '';
+  const full = statusPart ? (qs ? `${qs}&${statusPart}` : `?${statusPart}`) : qs;
+  return fetchJson<FalloutWorkQueueResponse>(`${API_BASE}/fallouts${full}`);
 }
 
 /** Customer journey for any member key (order, line item, or companion such as INS-77301). */
@@ -894,4 +920,60 @@ export function subscribeEntity(
     onDelta,
     onStatusChange,
   );
+}
+
+// ---------------------------------------------------------------- fallout routing (admin) + ownership moves (signed in)
+
+const ROUTING = `${API_BASE}/admin/fallout-routing`;
+
+export function getFalloutRouting(): Promise<FalloutRoutingOverview> {
+  return fetchJson<FalloutRoutingOverview>(ROUTING);
+}
+
+export function createFalloutTeam(body: { teamId: string; displayName: string; description?: string | null; active?: boolean }): Promise<FalloutTeam> {
+  return fetchJson<FalloutTeam>(`${ROUTING}/teams`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function updateFalloutTeam(
+  teamId: string,
+  body: { displayName?: string; description?: string | null; active?: boolean },
+): Promise<FalloutTeam> {
+  return fetchJson<FalloutTeam>(`${ROUTING}/teams/${encodeURIComponent(teamId)}`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+export function createFalloutRule(body: { templateId: string; errorCode?: string | null; teamId: string }): Promise<FalloutRuleChangeResult> {
+  return fetchJson<FalloutRuleChangeResult>(`${ROUTING}/rules`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function updateFalloutRule(
+  ruleId: number,
+  body: { templateId: string; errorCode?: string | null; teamId: string },
+): Promise<FalloutRuleChangeResult> {
+  return fetchJson<FalloutRuleChangeResult>(`${ROUTING}/rules/${ruleId}`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+export function deleteFalloutRule(ruleId: number): Promise<{ deleted: number; movedOpenFallouts: number }> {
+  return fetchJson(`${ROUTING}/rules/${ruleId}`, { method: 'DELETE' });
+}
+
+export function getActiveFalloutTeams(): Promise<FalloutTeam[]> {
+  return fetchJson<FalloutTeam[]>(`${API_BASE}/fallout-teams`);
+}
+
+export function getFalloutAssignment(falloutId: string): Promise<FalloutAssignment> {
+  return fetchJson<FalloutAssignment>(`${API_BASE}/fallouts/${encodeURIComponent(falloutId)}/assignment`);
+}
+
+export function moveFallout(falloutId: string, teamId: string, reason: string): Promise<FalloutAssignment> {
+  return fetchJson<FalloutAssignment>(`${API_BASE}/ops/fallouts/${encodeURIComponent(falloutId)}/assignment`, {
+    method: 'POST',
+    body: JSON.stringify({ teamId, reason }),
+  });
+}
+
+export function clearFalloutMove(falloutId: string, reason: string): Promise<FalloutAssignment> {
+  return fetchJson<FalloutAssignment>(`${API_BASE}/ops/fallouts/${encodeURIComponent(falloutId)}/assignment`, {
+    method: 'DELETE',
+    body: JSON.stringify({ reason }),
+  });
 }

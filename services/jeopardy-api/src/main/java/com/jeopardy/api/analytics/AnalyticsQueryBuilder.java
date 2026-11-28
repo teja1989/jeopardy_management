@@ -529,7 +529,7 @@ public class AnalyticsQueryBuilder {
 
     public SqlWithParams buildPostgresLiveFalloutQueueQuery(String assignedQueue, String errorCode) {
         StringBuilder sql = new StringBuilder("""
-                SELECT COALESCE(assigned_group, 'UNASSIGNED') AS assigned_queue,
+                SELECT fallout_effective_team(fallout_id, template_id, error_code, assigned_group) AS assigned_queue,
                        COALESCE(error_code, 'UNKNOWN') AS error_code,
                        COUNT(*) AS live_open_fallouts,
                        MIN(opened_at) AS oldest_open_at
@@ -537,9 +537,9 @@ public class AnalyticsQueryBuilder {
                 WHERE fallout_status IN ('OPEN', 'IN_QUEUE', 'RETRYING')
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource();
-        appendEq(sql, params, "assigned_group", "assignedQueue", assignedQueue);
+        appendEq(sql, params, "fallout_effective_team(fallout_id, template_id, error_code, assigned_group)", "assignedQueue", assignedQueue);
         appendEq(sql, params, "error_code", "errorCode", errorCode);
-        sql.append(" GROUP BY COALESCE(assigned_group, 'UNASSIGNED'), COALESCE(error_code, 'UNKNOWN')")
+        sql.append(" GROUP BY 1, 2")
                 .append(" ORDER BY live_open_fallouts DESC");
         return new SqlWithParams(sql.toString(), params, "PG_FALLOUT_ACTIVE_PARTIAL_INDEX");
     }

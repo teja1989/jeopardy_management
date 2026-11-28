@@ -862,3 +862,136 @@ export interface JourneyResponse {
     membersNeedingAttention: number;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Fallout work queue (GET /api/v1/fallouts)
+// ---------------------------------------------------------------------------
+export interface FalloutWorkItem {
+  falloutId: string;
+  entityKey: string;
+  entityLevel: string | null;
+  orderType: string | null;
+  itemType: string | null;
+  entityStatus: string | null;
+  journeyRole: string | null;
+  anchorOrderId: string | null;
+  customerId: string | null;
+  milestoneId: string | null;
+  milestoneName: string | null;
+  templateId: string | null;
+  errorCode: string | null;
+  falloutStatus: string;
+  /** Owning team after routing (manual move, then rule, then the event's queue). */
+  assignedQueue: string | null;
+  assignedQueueName: string | null;
+  assignmentSource: FalloutAssignmentSource;
+  eventQueue: string | null;
+  resolutionAction: string | null;
+  source: string | null;
+  message: string | null;
+  repeat: boolean;
+  occurrenceCount: number;
+  previousFalloutId: string | null;
+  openedAt: string | null;
+  resolvedAt: string | null;
+  mttrMs: number | null;
+  updatedAt: string | null;
+  incidentId: string | null;
+  incidentTitle: string | null;
+  incidentSeverity: string | null;
+}
+
+export interface FalloutFacet {
+  value: string;
+  label: string | null;
+  openCount: number;
+}
+
+export interface FalloutQueueStats {
+  assignedQueue: string;
+  displayName: string | null;
+  openCount: number;
+  oldestOpenAt: string | null;
+  resolvedCount: number;
+  avgMttrMs: number | null;
+  p90MttrMs: number | null;
+}
+
+export interface FalloutWorkQueueResponse {
+  items: FalloutWorkItem[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  queues: FalloutFacet[];
+  errorCodes: FalloutFacet[];
+  queueStats: FalloutQueueStats[];
+  generatedAt: string;
+}
+
+// ---------------------------------------------------------------- fallout routing (V4)
+
+/** How a fallout's owner was decided: moved by hand, frozen history, routing rule, the event's own queue, or none. */
+export type FalloutAssignmentSource = 'MANUAL' | 'FROZEN' | 'RULE' | 'EVENT' | 'NONE';
+
+export interface FalloutTeam {
+  teamId: string;
+  displayName: string;
+  description: string | null;
+  active: boolean;
+  openCount: number;
+  ruleCount: number;
+  updatedBy: string;
+  updatedAt: string | null;
+}
+
+export interface FalloutRoutingRule {
+  ruleId: number;
+  templateId: string;
+  milestoneName: string | null;
+  errorCode: string | null;
+  teamId: string;
+  teamName: string;
+  openCount: number;
+  updatedBy: string;
+  updatedAt: string | null;
+}
+
+export interface UncoveredMilestone {
+  templateId: string;
+  milestoneName: string | null;
+  openCount: number;
+  currentQueues: string[];
+}
+
+export interface FalloutRoutingOverview {
+  teams: FalloutTeam[];
+  rules: FalloutRoutingRule[];
+  uncovered: UncoveredMilestone[];
+  /** journeySteps: the step names agents see on orders that use this milestone template. */
+  milestones: Array<{ templateId: string; milestoneName: string | null; journeySteps: string[] }>;
+  knownErrorCodes: string[];
+}
+
+export interface FalloutRuleChangeResult {
+  rule: FalloutRoutingRule;
+  movedOpenFallouts: number;
+}
+
+export interface FalloutAssignmentEvent {
+  fromTeam: string | null;
+  toTeam: string;
+  source: 'MANUAL' | 'MANUAL_CLEAR' | 'RULE_CHANGE';
+  ruleId: number | null;
+  reason: string | null;
+  actor: string;
+  occurredAt: string;
+}
+
+export interface FalloutAssignment {
+  falloutId: string;
+  teamId: string;
+  teamName: string | null;
+  source: FalloutAssignmentSource;
+  eventQueue: string | null;
+  history: FalloutAssignmentEvent[];
+}

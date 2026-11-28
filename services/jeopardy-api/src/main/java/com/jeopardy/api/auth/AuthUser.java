@@ -11,6 +11,16 @@ public record AuthUser(
         String provider,
         Instant expiresAt) {
 
+    /** Operator = the configured operator role (e.g. Jeopardy.Operator) or the generic OPERATOR role. */
+    public boolean isOperator(String configuredOperatorRole) {
+        if (roles == null) {
+            return false;
+        }
+        return roles.stream().anyMatch(r -> "OPERATOR".equalsIgnoreCase(r)
+                || (configuredOperatorRole != null && !configuredOperatorRole.isBlank()
+                        && configuredOperatorRole.equalsIgnoreCase(r)));
+    }
+
     public boolean isAdmin() {
         if (roles == null) {
             return false;

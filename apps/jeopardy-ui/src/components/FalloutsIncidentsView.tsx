@@ -24,11 +24,14 @@ import {
   createPresetRange,
   type TimeRangeValue,
 } from './DateRangePicker';
+import { FalloutWorkQueue } from './fallouts/FalloutWorkQueue';
 import { RefreshingOverlay } from './RefreshingOverlay';
 
 export interface FalloutsIncidentsViewProps {
   onInspectOrders: (target: DashboardDrilldownTarget) => void;
   isAdminAuthenticated?: boolean;
+  /** Signed-in admin/operator: may move fallouts between teams. */
+  canMoveFallouts?: boolean;
 }
 
 function prettifyLabel(raw: string): string {
@@ -43,6 +46,7 @@ function prettifyLabel(raw: string): string {
 export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
   onInspectOrders,
   isAdminAuthenticated = false,
+  canMoveFallouts = false,
 }) => {
   const [timeRange, setTimeRange] = useState<TimeRangeValue>(() => createPresetRange('7d'));
   const windowHours = timeRange.hours ?? 168;
@@ -176,6 +180,29 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
 
   const recovery = opsData?.falloutRecovery;
 
+  // Three jobs, three tabs: what to work on (agents), what is on fire (leads), are we improving (weekly).
+  type Tab = 'queue' | 'incidents' | 'trends';
+  const [tab, setTabState] = useState<Tab>(() => {
+    try {
+      const saved = window.localStorage.getItem('jeopardy-fallouts-tab');
+      return saved === 'incidents' || saved === 'trends' ? saved : 'queue';
+    } catch {
+      return 'queue';
+    }
+  });
+  const [queuePreset, setQueuePreset] = useState<{ errorCode: string; nonce: number } | null>(null);
+  const setTab = (t: Tab) => {
+    // The work queue remounts per tab visit; a stale incident preset must not re-apply on a manual tab switch.
+    setQueuePreset(null);
+    setTabState(t);
+    try {
+      window.localStorage.setItem('jeopardy-fallouts-tab', t);
+    } catch {
+      // storage unavailable
+    }
+  };
+  const [queueRefresh, setQueueRefresh] = useState(0);
+
   return (
     <div className="space-y-6">
       {/* Clean Header */}
@@ -185,7 +212,11 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
             Fallouts &amp; Incidents
           </h1>
           <p className="mt-0.5 text-sm text-[#5F6368] dark:text-[#9AA0A6]">
-            Correlated incident storms, post-fallout recovery tracking, error codes, and Ops queues
+            {tab === 'queue'
+              ? 'Open fallouts to work, oldest first'
+              : tab === 'incidents'
+                ? 'Failure storms affecting many orders at once'
+                : 'Bottlenecks, recovery and resolution speed over time'}
             {lastRefreshed ? (
               <span className="text-xs text-[#80868B]">
                 {' '}
@@ -196,15 +227,20 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <DateRangePicker
-            value={timeRange}
-            onChange={setTimeRange}
-            allowAllTime={false}
-            loading={isRefreshing}
-          />
+          {tab === 'trends' && (
+            <DateRangePicker
+              value={timeRange}
+              onChange={setTimeRange}
+              allowAllTime={false}
+              loading={isRefreshing}
+            />
+          )}
           <button
             type="button"
-            onClick={() => void loadData()}
+            onClick={() => {
+              void loadData();
+              setQueueRefresh((n) => n + 1);
+            }}
             disabled={isRefreshing}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] px-3.5 py-1.5 text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition disabled:opacity-50"
           >
@@ -214,13 +250,56 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
         </div>
       </div>
 
-      {error && (
+      <div role="tablist" aria-label="Fallouts and incidents views" className="flex gap-1 border-b border-[#E0E6F0] dark:border-[#333639]">
+        {(
+          [
+            ['queue', 'Work queue', recovery ? recovery.openFallouts : null],
+            ['incidents', 'Incidents', activeIncidents.length],
+            ['trends', 'Trends', null],
+          ] as const
+        ).map(([id, label, count]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+              tab === id
+                ? 'border-[#1A73E8] text-[#1A73E8] dark:border-[#8AB4F8] dark:text-[#8AB4F8]'
+                : 'border-transparent text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-white'
+            }`}
+          >
+            {label}
+            {count !== null && count > 0 && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  id === 'incidents' ? 'bg-[#FCE8E6] text-[#C5221F] dark:bg-[#3C1919] dark:text-[#F28B82]' : 'bg-[#EEF2F7] text-[#3C4043] dark:bg-[#282A2C] dark:text-[#C4C7C5]'
+                }`}
+              >
+                {count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'queue' && (
+        <FalloutWorkQueue
+          refreshToken={queueRefresh}
+          preset={queuePreset}
+          canMove={canMoveFallouts}
+          onOpenFallout={(it) => onInspectOrders({ entityKey: it.entityKey, falloutId: it.falloutId, returnTo: 'fallouts' })}
+        />
+      )}
+
+      {tab !== 'queue' && error && (
         <div className="rounded-2xl border border-[#F6AEA9] dark:border-[#5C2B29] bg-[#FCE8E6] dark:bg-[#3C1919] px-5 py-3.5 text-xs font-medium text-[#C5221F] dark:text-[#F28B82]">
           {error}
         </div>
       )}
 
-      {opsData === null && loading ? (
+      {tab !== 'queue' && (opsData === null && loading ? (
         <div
           className="space-y-6 animate-pulse"
           role="status"
@@ -260,6 +339,7 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
           subtitle="Refreshing bottlenecks, recovery stats, and active queues"
           className="space-y-6"
         >
+          {tab === 'incidents' && (<>
           {/* Section 1 — Active Incident Clusters */}
       {activeIncidents.length === 0 ? (
         <div className="rounded-[20px] border border-[#CEEAD6] dark:border-[#1E4620] bg-[#E6F4EA]/70 dark:bg-[#132E1C]/60 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -343,6 +423,16 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
 
                   <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF2F7] dark:border-[#2C2F33]">
                     <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('queue');
+                          setQueuePreset({ errorCode: inc.errorCode, nonce: Date.now() });
+                        }}
+                        className="rounded-full bg-[#1A73E8] hover:bg-[#1967D2] px-3 py-1 text-xs font-semibold text-white transition"
+                      >
+                        Show fallouts
+                      </button>
                       {inc.sampleEntityKeys.slice(0, 3).map((ek) => (
                         <button
                           key={ek}
@@ -385,6 +475,8 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
         </section>
       )}
 
+          </>)}
+          {tab === 'trends' && (<>
       {/* Section 2 — Fallout Resolution & Forward-Progress Tracker */}
       <section className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] space-y-5">
         <div>
@@ -796,8 +888,9 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
           </div>
         </div>
       </div>
+          </>)}
         </RefreshingOverlay>
-      )}
+      ))}
     </div>
   );
 };
