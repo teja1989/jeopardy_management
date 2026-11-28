@@ -197,6 +197,8 @@ public class BatchedClickHouseSink<T> extends RichSinkFunction<T> implements Che
                     row.put("account_type", safe(m.getAccountType()));
                     row.put("channel", safe(m.getChannel()));
                     row.put("region", safe(m.getRegion()));
+                    row.put("journey_role", nonBlank(m.getJourneyRole(), "CUSTOMER"));
+                    row.put("anchor_order_id", safe(m.getAnchorOrderId()));
                     row.put("domain", nonBlank(m.getDomain(), "GENERAL"));
                     row.put("template_id", nonBlank(m.getTemplateId(), m.getMilestoneId()));
                     row.put("milestone_id", safe(m.getMilestoneId()));
@@ -240,6 +242,8 @@ public class BatchedClickHouseSink<T> extends RichSinkFunction<T> implements Che
                     row.put("milestone_id", safe(m.getMilestoneId()));
                     row.put("error_code", safe(m.getLastErrorCode()));
                     row.put("assigned_queue", nonBlank(m.getAssignedQueue(), "UNASSIGNED"));
+                    row.put("journey_role", nonBlank(m.getJourneyRole(), "CUSTOMER"));
+                    row.put("anchor_order_id", safe(m.getAnchorOrderId()));
                     row.put("fallout_status", nonBlank(m.getFalloutStatus(), "OPEN"));
                     row.put("mttr_ms", Math.max(0L, m.getFalloutMttrMs()));
                     row.put("dimensions", m.getAttributes() != null ? m.getAttributes() : Collections.emptyMap());

@@ -42,6 +42,11 @@ public class CompiledBlueprintRegistry implements Serializable {
     private final Map<String, BlueprintSpec> blueprintsById;
     private final Map<String, BlueprintSpec> versionedBlueprints;
     private final List<BlueprintSpec> activeBlueprints;
+    /**
+     * linkedOrderConfig.workflowRole per blueprint id, from the current bundle. Kept outside BlueprintSpec on
+     * purpose: BlueprintSpec is stored in keyed state, so adding fields to it would break savepoint restore.
+     */
+    private final Map<String, String> workflowRolesByBlueprintId = new java.util.HashMap<>();
 
     public CompiledBlueprintRegistry(
             int bundleVersion,
@@ -131,12 +136,17 @@ public class CompiledBlueprintRegistry implements Serializable {
                 versioned.putAll(previous.versionedBlueprints);
             }
             List<BlueprintSpec> active = new ArrayList<>();
+            Map<String, String> roles = new LinkedHashMap<>();
 
             JsonNode blueprintsNode = root.get("blueprints");
             if (blueprintsNode != null && blueprintsNode.isArray()) {
                 for (JsonNode wrapper : blueprintsNode) {
                     BlueprintSpec bp = parseBlueprint(wrapper, templates, families);
                     if (bp != null && bp.getBlueprintId() != null) {
+                        String role = workflowRoleOf(wrapper);
+                        if (role != null) {
+                            roles.put(bp.getBlueprintId(), role);
+                        }
                         byId.put(bp.getBlueprintId(), bp);
                         versioned.put(versionKey(bp.getBlueprintId(), bp.getVersion()), bp);
                         if (bp.isActive()) {
@@ -146,7 +156,10 @@ public class CompiledBlueprintRegistry implements Serializable {
                 }
             }
 
-            return new CompiledBlueprintRegistry(bundleVersion, families, templates, byId, versioned, active);
+            CompiledBlueprintRegistry registry =
+                    new CompiledBlueprintRegistry(bundleVersion, families, templates, byId, versioned, active);
+            registry.workflowRolesByBlueprintId.putAll(roles);
+            return registry;
         } catch (Exception ex) {
             LOG.warn("Failed to parse config bundle JSON; keeping previous registry: {}", ex.getMessage());
             return previous != null ? previous : empty();
@@ -244,6 +257,23 @@ public class CompiledBlueprintRegistry implements Serializable {
                     predValues));
         }
         return result;
+    }
+
+    private static String workflowRoleOf(JsonNode wrapper) {
+        JsonNode def = wrapper.has("definition") && wrapper.get("definition").isObject()
+                ? wrapper.get("definition")
+                : wrapper;
+        JsonNode linked = def.get("linkedOrderConfig");
+        if (linked == null || !linked.isObject()) {
+            return null;
+        }
+        String role = text(linked, "workflowRole");
+        return role == null || role.isBlank() ? null : role;
+    }
+
+    /** Workflow Studio role (PRIMARY_CUSTOMER / LINKED_COMPANION / CHANGE_SUPPLEMENTAL), or null if not configured. */
+    public String getWorkflowRole(String blueprintId) {
+        return blueprintId == null ? null : workflowRolesByBlueprintId.get(blueprintId);
     }
 
     private static BlueprintSpec parseBlueprint(

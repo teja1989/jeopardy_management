@@ -97,6 +97,28 @@ public class AnalyticsService {
             String region,
             String status,
             Map<String, String> allQueryParams) {
+        return getExecSummary(hours, from, to, orderFamily, orderType, itemType, accountType, channel, region,
+                status, allQueryParams, JourneyScope.CUSTOMER);
+    }
+
+    /**
+     * Executive summary for one side of the customer-journey split (ADR-013). Customer orders are the default:
+     * companion orders are business-created work and would otherwise inflate order volume and order SLA.
+     */
+    public ExecSummaryResponse getExecSummary(
+            int hours,
+            Instant from,
+            Instant to,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            String status,
+            Map<String, String> allQueryParams,
+            JourneyScope scope) {
+        JourneyScope safeScope = scope != null ? scope : JourneyScope.CUSTOMER;
         int safeHours = queryBuilder.validateHours(hours);
         Instant safeFrom = from;
         Instant safeTo = to;
@@ -110,7 +132,7 @@ public class AnalyticsService {
         long nowMs = System.currentTimeMillis();
         String cacheKey = buildExecCacheKey(
                 safeHours, safeFrom, safeTo, orderFamily, orderType, itemType,
-                accountType, channel, region, status, dimensions);
+                accountType, channel, region, status, dimensions) + "|scope=" + safeScope;
         CachedValue<ExecSummaryResponse> cached = execSummaryCache.get(cacheKey);
         if (cached != null && cached.expiresAtMs() > nowMs) {
             return cached.value();
@@ -119,18 +141,33 @@ public class AnalyticsService {
         // ADR-007 Part 1: Exact Live Open Counts from PostgreSQL partial index (<5ms ACID)
         AnalyticsQueryBuilder.SqlWithParams liveQuery = queryBuilder.buildPostgresLiveOpenQuery(
                 safeFrom, safeTo, orderFamily, orderType, itemType,
-                accountType, channel, region, status, dimensions);
+                accountType, channel, region, status, dimensions, safeScope);
+        boolean wantCompanionWorkload = safeScope != JourneyScope.COMPANION;
+        AnalyticsQueryBuilder.SqlWithParams companionLiveQuery = wantCompanionWorkload
+                ? queryBuilder.buildPostgresLiveOpenQuery(safeFrom, safeTo, orderFamily, orderType, itemType,
+                        accountType, channel, region, status, dimensions, JourneyScope.COMPANION)
+                : null;
 
         // ADR-007 Part 2: Historical Trends, SLA Compliance & Percentiles from ClickHouse MVs (<30ms)
         AnalyticsQueryBuilder.SqlWithParams histSliceQuery = queryBuilder.buildClickHouseExecSlicesQuery(
                 safeHours, safeFrom, safeTo, orderFamily, orderType, itemType,
-                accountType, channel, region, dimensions);
+                accountType, channel, region, dimensions, safeScope);
         AnalyticsQueryBuilder.SqlWithParams histTrendQuery = queryBuilder.buildClickHouseExecTrendQuery(
                 safeHours, safeFrom, safeTo, orderFamily, orderType, itemType,
-                accountType, channel, region, dimensions);
+                accountType, channel, region, dimensions, safeScope);
+        AnalyticsQueryBuilder.SqlWithParams companionSliceQuery = wantCompanionWorkload
+                ? queryBuilder.buildClickHouseExecSlicesQuery(safeHours, safeFrom, safeTo, orderFamily, orderType,
+                        itemType, accountType, channel, region, dimensions, JourneyScope.COMPANION)
+                : null;
 
         CompletableFuture<List<AnalyticsQueryBuilder.LiveSliceRow>> liveFuture =
                 CompletableFuture.supplyAsync(() -> repository.queryPostgresLiveOpenSlices(liveQuery), queryExecutor);
+        CompletableFuture<List<AnalyticsQueryBuilder.LiveSliceRow>> companionLiveFuture = wantCompanionWorkload
+                ? CompletableFuture.supplyAsync(
+                        () -> repository.queryPostgresLiveOpenSlices(companionLiveQuery), queryExecutor)
+                : CompletableFuture.completedFuture(List.of());
+        List<AnalyticsQueryBuilder.HistoricalSliceRow> companionHistoricalRows = List.of();
+        CompletableFuture<List<AnalyticsQueryBuilder.HistoricalSliceRow>> companionHistFuture = null;
 
         List<AnalyticsQueryBuilder.HistoricalSliceRow> historicalRows = List.of();
         List<ExecSummaryResponse.HourlyTrendPoint> hourlyTrend = List.of();
@@ -147,6 +184,11 @@ public class AnalyticsService {
             histTrendFuture = CompletableFuture.supplyAsync(
                             () -> repository.queryClickHouseExecTrend(histTrendQuery), queryExecutor)
                     .orTimeout(CH_QUERY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (wantCompanionWorkload) {
+                companionHistFuture = CompletableFuture.supplyAsync(
+                                () -> repository.queryClickHouseExecSlices(companionSliceQuery), queryExecutor)
+                        .orTimeout(CH_QUERY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            }
         }
 
         List<AnalyticsQueryBuilder.LiveSliceRow> liveRows = joinUnwrapping(liveFuture);
@@ -158,9 +200,13 @@ public class AnalyticsService {
             try {
                 historicalRows = histSliceFuture.join();
                 hourlyTrend = histTrendFuture.join();
+                if (companionHistFuture != null) {
+                    companionHistoricalRows = companionHistFuture.join();
+                }
             } catch (Exception ex) {
                 if (histSliceFuture != null) histSliceFuture.cancel(true);
                 if (histTrendFuture != null) histTrendFuture.cancel(true);
+                if (companionHistFuture != null) companionHistFuture.cancel(true);
                 Throwable cause = unwrapCause(ex);
                 clickHouseCircuitBreaker.trip();
                 clickhouseAvailable = false;
@@ -213,10 +259,31 @@ public class AnalyticsService {
                         overallSla
                 ),
                 mergedSlices,
-                hourlyTrend
+                hourlyTrend,
+                safeScope.name(),
+                wantCompanionWorkload
+                        ? totalsOf(queryBuilder.mergeLiveAndHistoricalSlices(
+                                joinUnwrapping(companionLiveFuture), companionHistoricalRows))
+                        : null
         );
         putBounded(execSummaryCache, cacheKey, response, System.currentTimeMillis());
         return response;
+    }
+
+    private ExecSummaryResponse.Totals totalsOf(List<ExecSummaryResponse.SliceMetric> slices) {
+        long open = 0, jeopardy = 0, fallout = 0, breachedLive = 0, events = 0, completed = 0, breached = 0, fallouts = 0;
+        for (ExecSummaryResponse.SliceMetric m : slices) {
+            open += m.liveOpenCount();
+            jeopardy += m.liveJeopardyCount();
+            fallout += m.liveFalloutCount();
+            breachedLive += m.liveBreachedCount();
+            events += m.historicalEventCount();
+            completed += m.completedCount();
+            breached += m.breachedCount();
+            fallouts += m.falloutCount();
+        }
+        return new ExecSummaryResponse.Totals(open, jeopardy, fallout, breachedLive, events, completed, breached,
+                fallouts, queryBuilder.computeSlaCompliancePct(events, completed, breached));
     }
 
     public DevOpsBottlenecksResponse getDevOpsBottlenecks(

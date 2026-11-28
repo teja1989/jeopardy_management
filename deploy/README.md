@@ -128,6 +128,9 @@ kubectl -n jeopardy rollout status statefulset/chk-chk-jeopardy-chk-jeopardy-0 -
 
 kubectl apply -f deploy/k8s/clickhouse/clickhouse-installation.yaml
 kubectl -n jeopardy wait --for=condition=Ready pod -l clickhouse.altinity.com/chi=jeopardy --timeout=5m
+# init.sql is idempotent. When upgrading an existing cluster, stop the Flink job first: section 5
+# (journey_role, ADR-013) backfills exec_summary_hourly_agg_v2 before creating its materialized view.
+# Upgrade order: jeopardy-api (Flyway V2) -> ClickHouse init.sql -> Flink job.
 kubectl -n jeopardy exec -i chi-jeopardy-jeopardy-olap-0-0-0 -- \
   clickhouse-client --multiquery < db/clickhouse/init.sql
 kubectl apply -f deploy/k8s/clickhouse/backup-cronjob.yaml

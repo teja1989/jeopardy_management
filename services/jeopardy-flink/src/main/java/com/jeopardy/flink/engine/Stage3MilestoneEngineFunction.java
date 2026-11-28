@@ -10,6 +10,7 @@ import com.jeopardy.flink.engine.OnnxEtaPredictor.EtaPrediction;
 import com.jeopardy.flink.model.CanonicalEvent;
 import com.jeopardy.flink.model.CrossOrderSignal;
 import com.jeopardy.flink.model.EntityMutation;
+import com.jeopardy.flink.model.JourneyRoles;
 import com.jeopardy.flink.model.FlinkTags;
 import com.jeopardy.flink.model.RelatedLink;
 import org.apache.flink.api.common.functions.OpenContext;
@@ -168,6 +169,7 @@ public class Stage3MilestoneEngineFunction
                 ? event.getEventTimeMs()
                 : (event.getIngestTimeMs() > 0 ? event.getIngestTimeMs() : nowProcTime);
         out = new PagingPolicyCollector(out, eventTimeMs, nowProcTime, staleAlertThresholdMs);
+        out = new JourneyRoleCollector(out, registry);
 
         // 1. Handle incoming Cross-Order SLA Clock Signals first
         if (isCrossOrderEvent(event.getEventType())) {
@@ -368,6 +370,7 @@ public class Stage3MilestoneEngineFunction
         // `timestamp` is the event-time SLA deadline; page only if we are detecting it reasonably close to real time.
         out = new PagingPolicyCollector(
                 out, timestamp, ctx.timerService().currentProcessingTime(), staleAlertThresholdMs);
+        out = new JourneyRoleCollector(out, currentRegistry(ctx));
         String rawEntries = activeTimersState.get(timestamp);
         if (rawEntries == null || rawEntries.isBlank()) {
             return;
@@ -1744,6 +1747,38 @@ public class Stage3MilestoneEngineFunction
                 }
                 m.getAttributes().put(ATTR_ALERT_PAGING_SUPPRESSED,
                         "STALE_LATE_DETECTION:" + Math.max(0L, (nowMs - alertMomentMs) / 1000L) + "s");
+            }
+            delegate.collect(m);
+        }
+
+        @Override
+        public void close() {
+            delegate.close();
+        }
+    }
+
+    /**
+     * Stamps journey role and anchor order on every emitted mutation so PostgreSQL and ClickHouse can split
+     * customer orders from companion workload (ADR-013). Derived from the entity's journey id and the current
+     * workflow config, so no keyed-state schema change is needed.
+     */
+    static final class JourneyRoleCollector implements Collector<EntityMutation> {
+        private final Collector<EntityMutation> delegate;
+        private final CompiledBlueprintRegistry registry;
+
+        JourneyRoleCollector(Collector<EntityMutation> delegate, CompiledBlueprintRegistry registry) {
+            this.delegate = delegate;
+            this.registry = registry;
+        }
+
+        @Override
+        public void collect(EntityMutation m) {
+            if (m != null && m.getJourneyRole() == null) {
+                String workflowRole = registry != null ? registry.getWorkflowRole(m.getBlueprintId()) : null;
+                JourneyRoles.Classification c =
+                        JourneyRoles.classify(m.getEntityKey(), m.getJourneyId(), workflowRole);
+                m.setJourneyRole(c.role());
+                m.setAnchorOrderId(c.anchorOrderId());
             }
             delegate.collect(m);
         }

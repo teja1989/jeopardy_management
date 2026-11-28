@@ -159,8 +159,22 @@ public class TrackerService {
             String region,
             java.time.Instant from,
             java.time.Instant to) {
+        return getTimelineHistogram(orderFamily, orderType, itemType, accountType, channel, region, from, to,
+                com.jeopardy.api.analytics.JourneyScope.ALL);
+    }
+
+    public TimelineHistogramResponse getTimelineHistogram(
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            java.time.Instant from,
+            java.time.Instant to,
+            com.jeopardy.api.analytics.JourneyScope scope) {
         return repository.queryTimelineHistogram(
-                orderFamily, orderType, itemType, accountType, channel, region, from, to);
+                orderFamily, orderType, itemType, accountType, channel, region, from, to, scope);
     }
 
     public CustomerJourneyResponse getCustomerJourneys(String customerId) {

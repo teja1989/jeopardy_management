@@ -88,6 +88,10 @@ public class EntityMutation implements Serializable {
      * backlog catch-up or replay). Consumers of {@code jeopardy.alerts.out} only receive unsuppressed alerts.
      */
     private boolean alertPagingSuppressed;
+    /** CUSTOMER (customer-submitted order or its item) or COMPANION (business-created order). See JourneyRoles. */
+    private String journeyRole;
+    /** Customer order this entity belongs to; null for a companion whose parent is not known. */
+    private String anchorOrderId;
     private String caseId;
     private String alertReasonCode;
     private String alertMessage;
@@ -227,6 +231,10 @@ public class EntityMutation implements Serializable {
     public void setTotalEntityFalloutDurationMs(long totalEntityFalloutDurationMs) { this.totalEntityFalloutDurationMs = totalEntityFalloutDurationMs; }
     public boolean isHasJeopardyAlert() { return hasJeopardyAlert; }
     public void setHasJeopardyAlert(boolean hasJeopardyAlert) { this.hasJeopardyAlert = hasJeopardyAlert; }
+    public String getJourneyRole() { return journeyRole; }
+    public void setJourneyRole(String journeyRole) { this.journeyRole = journeyRole; }
+    public String getAnchorOrderId() { return anchorOrderId; }
+    public void setAnchorOrderId(String anchorOrderId) { this.anchorOrderId = anchorOrderId; }
     public boolean isAlertPagingSuppressed() { return alertPagingSuppressed; }
     public void setAlertPagingSuppressed(boolean alertPagingSuppressed) { this.alertPagingSuppressed = alertPagingSuppressed; }
     /** Whether this mutation should be delivered to the paging topic ({@code jeopardy.alerts.out}). */

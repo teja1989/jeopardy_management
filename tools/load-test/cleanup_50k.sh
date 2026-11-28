@@ -54,10 +54,10 @@ done
 
 echo "  -> Rebuilding ClickHouse MV rollup tables cleanly from remaining baseline telemetry..."
 for q in \
-  "TRUNCATE TABLE jeopardy.exec_summary_hourly_agg" \
+  "TRUNCATE TABLE jeopardy.exec_summary_hourly_agg_v2" \
   "TRUNCATE TABLE jeopardy.devops_bottlenecks_5m_agg" \
   "TRUNCATE TABLE jeopardy.fallout_queue_hourly_agg" \
-  "INSERT INTO jeopardy.exec_summary_hourly_agg SELECT toStartOfHour(event_time) AS hour, order_family, order_type, account_type, channel, countState() AS event_count, sumState(is_completed) AS completed_count, sumState(is_breached) AS breached_count, sumState(has_fallout) AS fallout_count, quantileState(0.50)(duration_ms) AS p50_duration_ms, quantileState(0.90)(duration_ms) AS p90_duration_ms FROM jeopardy.milestone_telemetry GROUP BY hour, order_family, order_type, account_type, channel" \
+  "INSERT INTO jeopardy.exec_summary_hourly_agg_v2 SELECT toStartOfHour(event_time) AS hour, journey_role, order_family, order_type, account_type, channel, countState() AS event_count, sumState(is_completed) AS completed_count, sumState(is_breached) AS breached_count, sumState(has_fallout) AS fallout_count, quantileState(0.50)(duration_ms) AS p50_duration_ms, quantileState(0.90)(duration_ms) AS p90_duration_ms FROM jeopardy.milestone_telemetry GROUP BY hour, journey_role, order_family, order_type, account_type, channel" \
   "INSERT INTO jeopardy.devops_bottlenecks_5m_agg SELECT toStartOfFiveMinutes(event_time) AS bucket_5m, domain, template_id, error_code, order_type, countState() AS event_count, sumState(is_breached) AS breached_count, avgState(retry_count) AS avg_retry_count, quantileState(0.90)(duration_ms) AS p90_duration_ms, uniqState(entity_key) AS unique_entities FROM jeopardy.milestone_telemetry GROUP BY bucket_5m, domain, template_id, error_code, order_type" \
   "INSERT INTO jeopardy.fallout_queue_hourly_agg SELECT toStartOfHour(event_time) AS hour, assigned_queue, error_code, order_type, account_type, countState() AS event_count, avgStateIf(mttr_ms, mttr_ms > 0) AS avg_mttr_ms, quantileStateIf(0.90)(mttr_ms, mttr_ms > 0) AS p90_mttr_ms FROM jeopardy.fallout_events GROUP BY hour, assigned_queue, error_code, order_type, account_type"
 do

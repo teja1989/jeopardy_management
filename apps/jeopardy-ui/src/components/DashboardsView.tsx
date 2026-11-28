@@ -24,6 +24,7 @@ import type {
   AnalyticsFacetsResponse,
   DimensionDescriptor,
   ExecSummaryResponse,
+  JourneyScopeParam,
   SliceBreakdownResponse,
   TimelineHistogramResponse,
 } from '../api/types';
@@ -84,6 +85,23 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
   const windowHours = timeRange.hours ?? 168;
 
   const [sliceBy, setSliceBy] = useState<string>('item_type');
+  // Customer orders vs companion workload (ADR-013). Remembered per viewer; customer orders by default.
+  const [journeyScope, setJourneyScopeState] = useState<JourneyScopeParam>(() => {
+    try {
+      const saved = window.localStorage.getItem('jeopardy-overview-scope');
+      return saved === 'COMPANION' || saved === 'ALL' ? saved : 'CUSTOMER';
+    } catch {
+      return 'CUSTOMER';
+    }
+  });
+  const setJourneyScope = useCallback((scope: JourneyScopeParam) => {
+    setJourneyScopeState(scope);
+    try {
+      window.localStorage.setItem('jeopardy-overview-scope', scope);
+    } catch {
+      // storage unavailable (private mode): keep in-memory choice only
+    }
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Collapsible data-driven filters (populated live from /api/v1/analytics/facets)
@@ -215,6 +233,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
       try {
         const [summaryRes, sliceRes, histRes] = await Promise.all([
           getExecSummary({
+            journeyRole: journeyScope,
             hours: windowHours,
             from: timeRange.from,
             to: timeRange.to,
@@ -229,6 +248,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
             dimVal,
           }),
           getSliceBreakdown({
+            journeyRole: journeyScope,
             groupBy: sliceBy,
             from: timeRange.from,
             to: timeRange.to,
@@ -245,6 +265,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
             limit: 50,
           }),
           getTimelineHistogram({
+            journeyRole: journeyScope,
             orderFamily: orderFamily === 'ALL' ? undefined : orderFamily,
             orderType: orderTypeFilter === 'ALL' ? undefined : orderTypeFilter,
             itemType: itemTypeFilter === 'ALL' ? undefined : itemTypeFilter,
@@ -278,6 +299,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
       }
     },
     [
+      journeyScope,
       windowHours,
       timeRange.from,
       timeRange.to,
@@ -361,7 +383,11 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
             Overview
           </h1>
           <p className="mt-0.5 text-sm text-[#5F6368] dark:text-[#9AA0A6]">
-            Real-time order volume, SLA attainment, and health breakdown
+            {journeyScope === 'CUSTOMER'
+              ? 'Orders customers submitted: volume, SLA attainment, and health'
+              : journeyScope === 'COMPANION'
+                ? 'Companion orders the business created for customer orders, on their own SLA'
+                : 'All tracked work: customer orders and companion orders combined'}
             {lastRefreshed ? (
               <span className="text-xs text-[#80868B] dark:text-[#80868B]">
                 {' '}
@@ -371,7 +397,36 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="radiogroup"
+            aria-label="Which orders to measure"
+            className="inline-flex rounded-full border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-0.5"
+          >
+            {(
+              [
+                ['CUSTOMER', 'Customer orders', 'Orders customers submitted (and their line items)'],
+                ['COMPANION', 'Companion orders', 'Orders the business created for customer orders: promos, trade-ins, change orders'],
+                ['ALL', 'All', 'Customer and companion orders combined'],
+              ] as const
+            ).map(([value, label, help]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={journeyScope === value}
+                title={help}
+                onClick={() => setJourneyScope(value)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  journeyScope === value
+                    ? 'bg-[#D3E3FD] text-[#041E49] dark:bg-[#004A77] dark:text-[#D3E3FD]'
+                    : 'text-[#444746] hover:bg-[#F0F4F9] dark:text-[#C4C7C5] dark:hover:bg-[#282A2C]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <DateRangePicker
             value={timeRange}
             onChange={setTimeRange}
@@ -669,7 +724,11 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
         <div className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-              In-Flight Orders
+              {journeyScope === 'CUSTOMER'
+                ? 'In-Flight Customer Orders'
+                : journeyScope === 'COMPANION'
+                  ? 'In-Flight Companion Orders'
+                  : 'In-Flight (All Work)'}
             </span>
             <span className="w-10 h-10 rounded-full bg-[#E8F0FE] dark:bg-[#004A77]/70 text-[#1A73E8] dark:text-[#8AB4F8] flex items-center justify-center shrink-0">
               <Layers className="w-[18px] h-[18px]" />
@@ -772,6 +831,31 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Companion workload: shown beside customer KPIs, never added into them (ADR-013) */}
+      {journeyScope === 'CUSTOMER' && summaryData?.companionWorkload && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E0E6F0] dark:border-[#333639] bg-[#F8FAFD] dark:bg-[#1E1F20] px-5 py-3 text-sm">
+          <div className="text-[#3C4043] dark:text-[#C4C7C5]">
+            <span className="font-semibold text-[#1F1F1F] dark:text-white">Companion workload</span>{' '}
+            <span className="text-[#5F6368] dark:text-[#9AA0A6]">(not counted above):</span>{' '}
+            {summaryData.companionWorkload.liveOpenCount.toLocaleString()} in flight ·{' '}
+            <span className={summaryData.companionWorkload.liveJeopardyCount > 0 ? 'text-[#B06000] dark:text-[#FDD663] font-medium' : ''}>
+              {summaryData.companionWorkload.liveJeopardyCount.toLocaleString()} at risk
+            </span>{' '}
+            ·{' '}
+            <span className={summaryData.companionWorkload.liveFalloutCount > 0 ? 'text-[#C5221F] dark:text-[#F28B82] font-medium' : ''}>
+              {summaryData.companionWorkload.liveFalloutCount.toLocaleString()} in fallout
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setJourneyScope('COMPANION')}
+            className="text-xs font-semibold text-[#1967D2] dark:text-[#8AB4F8] hover:underline"
+          >
+            View companion orders →
+          </button>
+        </div>
+      )}
 
       {/* Section 3: Main 2-Card Grid (Order Breakdown + Order Volume & Fallout Trend) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">

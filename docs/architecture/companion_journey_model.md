@@ -62,11 +62,26 @@ team) and its **critical path** (the open member expected to finish last).
   *Customer order*, *Companion orders affecting this journey*, *Tracked separately*, on one time axis.
 - Orders list: companion rows show **"↳ Companion of ORD-…"** linking to the journey.
 
+## Analytics split (implemented)
+
+Every row carries `journey_role` (`CUSTOMER` / `COMPANION`) and `anchor_order_id` (the customer
+order; NULL for a companion whose parent is not known yet):
+
+| Layer | Where |
+|---|---|
+| Engine | `Stage3MilestoneEngineFunction.JourneyRoleCollector` stamps each mutation using `JourneyRoles.classify` (journey id + workflow `linkedOrderConfig.workflowRole`); no keyed-state schema change. |
+| PostgreSQL | `tracked_entities.journey_role / anchor_order_id` (Flyway `V2__journey_role.sql`, with backfill and an open-by-role partial index). |
+| ClickHouse | `milestone_telemetry` / `fallout_events` columns; `exec_summary_hourly_agg_v2` + `mv_exec_summary_hourly_v2` keyed by `journey_role` (v1 MV dropped; one-time guarded backfill). Apply `db/clickhouse/init.sql` with the Flink job stopped. |
+| API | `journeyRole=CUSTOMER|COMPANION|ALL` on `/analytics/exec-summary` and `/analytics/slice-breakdown` (default `CUSTOMER`) and `/tracker/timeline-histogram` (default `ALL`, it also backs the Orders page). Exec summary always returns `companionWorkload` totals next to customer totals. |
+| UI | Overview toggle *Customer orders / Companion orders / All* (default customer) and a *Companion workload (not counted above)* strip. |
+
+DevOps bottlenecks, incident clustering and fallout queues intentionally stay unsplit: they measure
+operational load, where companion work is real work.
+
 ## Not done yet (next steps)
 
-1. **Analytics**: Overview/ClickHouse still count companions as orders. Emit `journey_role` and
-   `anchor_order_id` on `milestone_telemetry` / `tracked_entities` and split volume into
-   customer orders vs companion workload; add a journey SLA % metric.
+1. **Journey SLA % metric**: report the share of customer journeys (anchor + blocking companions)
+   that completed within the journey SLA, per anchor order type.
 2. **Engine-side journey state**: journey status is computed on read. For journey-level alerts
    ("customer journey will miss its SLA because of INS-77301") Stage 3 should maintain a journey
    aggregate keyed by `journey_id`.

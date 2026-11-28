@@ -13,6 +13,7 @@ import type {
   CustomerJourneyResponse,
   CustomerOrdersResponse,
   JourneyResponse,
+  JourneyScopeParam,
   DevOpsBottlenecksResponse,
   DryRunRequest,
   DryRunResponse,
@@ -42,6 +43,7 @@ import type {
 const API_BASE = '/api/v1';
 
 export interface ExecSummaryQuery {
+  journeyRole?: JourneyScopeParam;
   hours?: number;
   from?: string;
   to?: string;
@@ -92,6 +94,7 @@ export interface TrackerQueueQuery {
 }
 
 export interface SliceBreakdownQuery {
+  journeyRole?: JourneyScopeParam;
   groupBy: string;
   from?: string;
   to?: string;
@@ -315,6 +318,7 @@ export function getExecSummary(query: ExecSummaryQuery = {}): Promise<ExecSummar
     channel: query.channel,
     region: query.region,
     status: query.status,
+    journeyRole: query.journeyRole,
   };
   if (query.dimKey && query.dimKey.trim() && query.dimVal && query.dimVal.trim()) {
     params[`dim.${query.dimKey.trim()}`] = query.dimVal.trim();
@@ -391,6 +395,7 @@ export function searchTrackerQueue(query: TrackerQueueQuery = {}): Promise<Queue
 }
 
 export function getTimelineHistogram(query: {
+  journeyRole?: JourneyScopeParam;
   orderFamily?: string;
   orderType?: string;
   itemType?: string;
@@ -431,6 +436,7 @@ export function getSliceBreakdown(query: SliceBreakdownQuery): Promise<SliceBrea
     region: query.region,
     status: query.status,
     limit: query.limit ?? 50,
+    journeyRole: query.journeyRole,
   };
   if (query.dimKey && query.dimKey.trim() && query.dimVal && query.dimVal.trim()) {
     params[`dim.${query.dimKey.trim()}`] = query.dimVal.trim();

@@ -133,6 +133,21 @@ public class AnalyticsQueryBuilder {
             String region,
             String status,
             Map<String, String> dimensions) {
+        return buildPostgresLiveOpenQuery(from, to, orderFamily, orderType, itemType, accountType, channel, region, status, dimensions, JourneyScope.ALL);
+    }
+
+    public SqlWithParams buildPostgresLiveOpenQuery(
+            Instant from,
+            Instant to,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            String status,
+            Map<String, String> dimensions,
+            JourneyScope scope) {
         Instant safeFrom = from;
         Instant safeTo = to;
         if (safeFrom != null && safeTo != null && safeFrom.isAfter(safeTo)) {
@@ -203,6 +218,7 @@ public class AnalyticsQueryBuilder {
         appendEq(sql, params, "account_type", "accountType", accountType);
         appendEq(sql, params, "channel", "channel", channel);
         appendEq(sql, params, "region", "region", region);
+        appendEq(sql, params, "journey_role", "journeyRole", scope != null ? scope.filterValue() : null);
 
         if (dimensions != null && !dimensions.isEmpty()) {
             int idx = 0;
@@ -242,11 +258,26 @@ public class AnalyticsQueryBuilder {
             String channel,
             String region,
             Map<String, String> dimensions) {
+        return buildClickHouseExecSlicesQuery(hours, from, to, orderFamily, orderType, itemType, accountType, channel, region, dimensions, JourneyScope.ALL);
+    }
+
+    public SqlWithParams buildClickHouseExecSlicesQuery(
+            int hours,
+            Instant from,
+            Instant to,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            Map<String, String> dimensions,
+            JourneyScope scope) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         boolean hasDims = dimensions != null && !dimensions.isEmpty();
         boolean hasItemType = isNonBlankFilter(itemType);
         boolean hasRegion = isNonBlankFilter(region);
-        // exec_summary_hourly_agg does not carry item_type, region, or dynamic Map dimensions
+        // exec_summary_hourly_agg_v2 does not carry item_type, region, or dynamic Map dimensions
         boolean useTelemetry = hasDims || hasItemType || hasRegion;
 
         StringBuilder sql = new StringBuilder();
@@ -259,7 +290,7 @@ public class AnalyticsQueryBuilder {
                            sumMerge(fallout_count) AS fallout_count,
                            quantileMerge(0.50)(p50_duration_ms) AS p50_duration_ms,
                            quantileMerge(0.90)(p90_duration_ms) AS p90_duration_ms
-                    FROM jeopardy.exec_summary_hourly_agg
+                    FROM jeopardy.exec_summary_hourly_agg_v2
                     """);
             sql.append("WHERE ");
             appendClickHouseTimeFilter(sql, params, "hour", hours, from, to);
@@ -282,6 +313,8 @@ public class AnalyticsQueryBuilder {
         appendEq(sql, params, "order_type", "orderType", orderType);
         appendEq(sql, params, "account_type", "accountType", accountType);
         appendEq(sql, params, "channel", "channel", channel);
+        // Both the v2 rollup and raw telemetry carry journey_role (ADR-013).
+        appendEq(sql, params, "journey_role", "journeyRole", scope != null ? scope.filterValue() : null);
         if (useTelemetry) {
             appendEq(sql, params, "item_type", "itemType", itemType);
             appendEq(sql, params, "region", "region", region);
@@ -319,11 +352,26 @@ public class AnalyticsQueryBuilder {
             String channel,
             String region,
             Map<String, String> dimensions) {
+        return buildClickHouseExecTrendQuery(hours, from, to, orderFamily, orderType, itemType, accountType, channel, region, dimensions, JourneyScope.ALL);
+    }
+
+    public SqlWithParams buildClickHouseExecTrendQuery(
+            int hours,
+            Instant from,
+            Instant to,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            Map<String, String> dimensions,
+            JourneyScope scope) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         boolean hasDims = dimensions != null && !dimensions.isEmpty();
         boolean hasItemType = isNonBlankFilter(itemType);
         boolean hasRegion = isNonBlankFilter(region);
-        // exec_summary_hourly_agg does not carry item_type, region, or dynamic Map dimensions
+        // exec_summary_hourly_agg_v2 does not carry item_type, region, or dynamic Map dimensions
         boolean useTelemetry = hasDims || hasItemType || hasRegion;
 
         StringBuilder sql = new StringBuilder();
@@ -336,7 +384,7 @@ public class AnalyticsQueryBuilder {
                            sumMerge(fallout_count) AS fallout_count,
                            quantileMerge(0.50)(p50_duration_ms) AS p50_duration_ms,
                            quantileMerge(0.90)(p90_duration_ms) AS p90_duration_ms
-                    FROM jeopardy.exec_summary_hourly_agg
+                    FROM jeopardy.exec_summary_hourly_agg_v2
                     """);
             sql.append("WHERE ");
             appendClickHouseTimeFilter(sql, params, "hour", hours, from, to);
@@ -359,6 +407,8 @@ public class AnalyticsQueryBuilder {
         appendEq(sql, params, "order_type", "orderType", orderType);
         appendEq(sql, params, "account_type", "accountType", accountType);
         appendEq(sql, params, "channel", "channel", channel);
+        // Both the v2 rollup and raw telemetry carry journey_role (ADR-013).
+        appendEq(sql, params, "journey_role", "journeyRole", scope != null ? scope.filterValue() : null);
         if (useTelemetry) {
             appendEq(sql, params, "item_type", "itemType", itemType);
             appendEq(sql, params, "region", "region", region);

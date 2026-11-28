@@ -50,7 +50,14 @@ export interface ExecSummaryResponse {
   totals: ExecSummaryTotals;
   slices: ExecSliceMetric[];
   hourlyTrend: HourlyTrendPoint[];
+  /** CUSTOMER | COMPANION | ALL: which side of the customer-journey split the totals cover. */
+  journeyScope?: JourneyScopeParam;
+  /** Business-created companion orders, reported separately from customer orders (null when scope is COMPANION). */
+  companionWorkload?: ExecSummaryTotals | null;
 }
+
+/** Customer orders vs companion workload split (ADR-013). */
+export type JourneyScopeParam = 'CUSTOMER' | 'COMPANION' | 'ALL';
 
 export interface BottleneckItem {
   domain: string;

@@ -54,9 +54,12 @@ public class BatchedPostgresSink extends RichSinkFunction<EntityMutation> implem
                     + "parent_entity_key, customer_id, subscriber_id, account_type, channel, region, "
                     + "journey_id, blueprint_id, blueprint_version, status, jeopardy_severity, "
                     + "has_active_fallout, predicted_p50_at, predicted_p90_at, breach_probability, "
-                    + "attributes_jsonb, last_event_time, updated_at, closed_at"
-                    + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, NOW(), ?) "
+                    + "attributes_jsonb, last_event_time, updated_at, closed_at, journey_role, anchor_order_id"
+                    + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, NOW(), ?, ?, ?) "
                     + "ON CONFLICT (entity_key, created_at) DO UPDATE SET "
+                    // A companion's parent link can be discovered after its first event, so role/anchor may change.
+                    + "journey_role = EXCLUDED.journey_role, "
+                    + "anchor_order_id = COALESCE(EXCLUDED.anchor_order_id, tracked_entities.anchor_order_id), "
                     + "order_family = COALESCE(NULLIF(EXCLUDED.order_family, 'UNKNOWN'), tracked_entities.order_family), "
                     + "order_type = COALESCE(NULLIF(EXCLUDED.order_type, 'UNKNOWN'), tracked_entities.order_type), "
                     + "item_type = COALESCE(EXCLUDED.item_type, tracked_entities.item_type), "
@@ -361,6 +364,8 @@ public class BatchedPostgresSink extends RichSinkFunction<EntityMutation> implem
                 ps.setString(22, toJson(m.getAttributes()));
                 ps.setTimestamp(23, new Timestamp(lastEvMs));
                 setNullableTimestamp(ps, 24, m.getClosedAtMs());
+                ps.setString(25, nonBlank(m.getJourneyRole(), "CUSTOMER"));
+                setNullableString(ps, 26, m.getAnchorOrderId());
                 ps.addBatch();
             }
             ps.executeBatch();

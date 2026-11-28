@@ -390,6 +390,15 @@ class Stage3EngineTest {
         assertNotNull(completedPayment);
         assertEquals(60_000L, completedPayment.getPausedDurationMs());
         assertEquals(30_000L, completedPayment.getDurationMs());
+
+        // Journey role stamping for the analytics split (ADR-013)
+        assertEquals("CUSTOMER", completedPayment.getJourneyRole());
+        assertEquals("ORD-88412", completedPayment.getAnchorOrderId());
+        EntityMutation chg = res.mutations.stream()
+                .filter(m -> "CHG-10294".equals(m.getEntityKey()))
+                .findFirst().orElseThrow();
+        assertEquals("COMPANION", chg.getJourneyRole(), "Change order linked to ORD-88412 is companion workload");
+        assertEquals("ORD-88412", chg.getAnchorOrderId());
     }
 
     // =========================================================================

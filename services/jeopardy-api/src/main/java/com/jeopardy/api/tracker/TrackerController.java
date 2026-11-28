@@ -85,10 +85,14 @@ public class TrackerController {
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
+            @RequestParam(required = false) String to,
+            @RequestParam(defaultValue = "ALL") String journeyRole) {
+        // ALL by default: this also backs the Orders page, which lists companions (linked to their parent).
+        // The Overview passes journeyRole=CUSTOMER so companions do not inflate order volume (ADR-013).
         return trackerService.getTimelineHistogram(
                 orderFamily, orderType, itemType, accountType, channel, region,
-                parseInstant(from), parseInstant(to));
+                parseInstant(from), parseInstant(to),
+                com.jeopardy.api.analytics.JourneyScope.parse(journeyRole, com.jeopardy.api.analytics.JourneyScope.ALL));
     }
 
     private static java.time.Instant parseInstant(String raw) {
