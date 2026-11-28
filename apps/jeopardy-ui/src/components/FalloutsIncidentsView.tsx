@@ -30,6 +30,8 @@ import { RefreshingOverlay } from './RefreshingOverlay';
 export interface FalloutsIncidentsViewProps {
   onInspectOrders: (target: DashboardDrilldownTarget) => void;
   isAdminAuthenticated?: boolean;
+  /** Signed-in admin/operator: may move fallouts between teams. */
+  canMoveFallouts?: boolean;
 }
 
 function prettifyLabel(raw: string): string {
@@ -44,6 +46,7 @@ function prettifyLabel(raw: string): string {
 export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
   onInspectOrders,
   isAdminAuthenticated = false,
+  canMoveFallouts = false,
 }) => {
   const [timeRange, setTimeRange] = useState<TimeRangeValue>(() => createPresetRange('7d'));
   const windowHours = timeRange.hours ?? 168;
@@ -285,6 +288,7 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
         <FalloutWorkQueue
           refreshToken={queueRefresh}
           preset={queuePreset}
+          canMove={canMoveFallouts}
           onOpenFallout={(it) => onInspectOrders({ entityKey: it.entityKey, falloutId: it.falloutId, returnTo: 'fallouts' })}
         />
       )}

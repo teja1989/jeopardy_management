@@ -86,6 +86,8 @@ interface TrackerViewProps {
   onActiveEntityChange?: (entityKey: string | null) => void;
   /** When set, "Back" returns to the screen the user came from (e.g. the fallout work queue). */
   returnTo?: { label: string; onReturn: () => void } | null;
+  /** Signed-in admin/operator: may move a fallout to another team from its focus card. */
+  canMoveFallouts?: boolean;
 }
 
 type StatusQuickFilter = 'ALL' | 'ACTIVE' | 'FALLOUT' | 'ATTENTION' | 'COMPLETED';
@@ -517,6 +519,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   onClearInitialFilter,
   onActiveEntityChange,
   returnTo,
+  canMoveFallouts = false,
 }) => {
   const initialStatusMapped = mapIncomingStatus(initialFilter?.status);
 
@@ -3246,6 +3249,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 {focusFalloutId && (
                   <FalloutFocusCard
                     falloutId={focusFalloutId}
+                    canMove={canMoveFallouts}
                     onDismiss={() => setFocusFalloutId(null)}
                     onShowHistory={() =>
                       document.getElementById('fallout-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' })

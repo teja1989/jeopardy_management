@@ -263,7 +263,8 @@ public class TrackerRepository {
             params.addValue("errorCode", errorCode.trim());
         }
         if (assignedQueue != null && !assignedQueue.isBlank()) {
-            where.append(" AND EXISTS (SELECT 1 FROM entity_fallouts ef WHERE ef.entity_key = tracked_entities.entity_key AND ef.assigned_group = :assignedQueue)");
+            where.append(" AND EXISTS (SELECT 1 FROM entity_fallouts ef WHERE ef.entity_key = tracked_entities.entity_key"
+                    + " AND fallout_effective_team(ef.fallout_id, ef.template_id, ef.error_code, ef.assigned_group) = :assignedQueue)");
             params.addValue("assignedQueue", assignedQueue.trim());
         }
         if (customerId != null && !customerId.isBlank()) {
@@ -749,7 +750,8 @@ public class TrackerRepository {
         String sql = """
                 SELECT fallout_id, created_at, entity_key, entity_level, milestone_id, template_id,
                        process_instance_id, parent_process_instance_id, failed_activity_id,
-                       error_code, fallout_status, assigned_group, resolution_action,
+                       error_code, fallout_status,
+                       fallout_effective_team(fallout_id, template_id, error_code, assigned_group) AS assigned_group, resolution_action,
                        opened_at, resolved_at, mttr_ms, details_jsonb, updated_at
                 FROM entity_fallouts
                 WHERE entity_key IN (:entityKeys)
@@ -765,7 +767,8 @@ public class TrackerRepository {
         String sql = """
                 SELECT fallout_id, created_at, entity_key, entity_level, milestone_id, template_id,
                        process_instance_id, parent_process_instance_id, failed_activity_id,
-                       error_code, fallout_status, assigned_group, resolution_action,
+                       error_code, fallout_status,
+                       fallout_effective_team(fallout_id, template_id, error_code, assigned_group) AS assigned_group, resolution_action,
                        opened_at, resolved_at, mttr_ms, details_jsonb, updated_at
                 FROM entity_fallouts
                 WHERE entity_key = :entityKey

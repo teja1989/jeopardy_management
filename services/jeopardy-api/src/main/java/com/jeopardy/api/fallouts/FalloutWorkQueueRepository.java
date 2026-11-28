@@ -22,15 +22,24 @@ public class FalloutWorkQueueRepository {
 
     static final String NOT_COALESCED = "COALESCE(f.resolution_action, '') NOT LIKE 'COALESCED_TO_BPMN:%'";
 
-    /** Latest row per fallout, joined to the entity's latest row, its milestone name and any open incident. */
+    /**
+     * Latest row per fallout with its owning team resolved by {@code fallout_effective_team} (Flyway V4: manual move,
+     * then routing rule, then the event's queue), joined to the entity's latest row.
+     */
     private static final String BASE_CTE = """
-            WITH f AS (
+            WITH f0 AS (
                 SELECT DISTINCT ON (fallout_id)
                        fallout_id, created_at, entity_key, entity_level, milestone_id, template_id, error_code,
                        fallout_status, assigned_group, resolution_action, opened_at, resolved_at, mttr_ms,
                        details_jsonb, updated_at
                 FROM entity_fallouts
                 ORDER BY fallout_id, updated_at DESC
+            ),
+            f AS (
+                SELECT f0.*,
+                       fallout_effective_team(f0.fallout_id, f0.template_id, f0.error_code, f0.assigned_group) AS team,
+                       fallout_assignment_source(f0.fallout_id, f0.template_id, f0.error_code, f0.assigned_group) AS team_source
+                FROM f0
             ),
             e AS (
                 SELECT DISTINCT ON (entity_key)
@@ -71,9 +80,11 @@ public class FalloutWorkQueueRepository {
         String sql = BASE_CTE + """
                 SELECT f.*, e.order_type, e.item_type, e.status AS entity_status, e.customer_id, e.journey_role,
                        e.anchor_order_id, m.display_name AS milestone_name,
-                       inc.incident_id, inc.title AS incident_title, inc.severity AS incident_severity
+                       inc.incident_id, inc.title AS incident_title, inc.severity AS incident_severity,
+                       ft.display_name AS team_name
                 FROM f
                 LEFT JOIN e ON e.entity_key = f.entity_key
+                LEFT JOIN fallout_teams ft ON ft.team_id = f.team
                 LEFT JOIN LATERAL (
                     SELECT display_name FROM entity_milestones em
                     WHERE em.entity_key = f.entity_key AND em.milestone_id = f.milestone_id
@@ -107,18 +118,21 @@ public class FalloutWorkQueueRepository {
                 "error_code".equals(column) ? null : q.errorCode(),
                 q.journeyRole(), q.orderType(), q.search(), q.oldestFirst(), q.limit(), q.offset());
         MapSqlParameterSource params = new MapSqlParameterSource();
-        String sql = BASE_CTE + "SELECT COALESCE(f." + column + ", 'UNASSIGNED') AS v, COUNT(*) AS n "
-                + "FROM f LEFT JOIN e ON e.entity_key = f.entity_key"
+        String value = "assigned_group".equals(column) ? "f.team" : "COALESCE(f.error_code, 'UNASSIGNED')";
+        String sql = BASE_CTE + "SELECT " + value + " AS v, COUNT(*) AS n, MAX(ft.display_name) AS label "
+                + "FROM f LEFT JOIN e ON e.entity_key = f.entity_key "
+                + "LEFT JOIN fallout_teams ft ON ft.team_id = f.team AND " + ("assigned_group".equals(column) ? "TRUE" : "FALSE")
                 + whereClause(open, params, true, true)
                 + " GROUP BY 1 ORDER BY n DESC, v LIMIT 50";
-        return jdbc.query(sql, params, (rs, i) -> new FalloutWorkQueueResponse.Facet(rs.getString("v"), rs.getLong("n")));
+        return jdbc.query(sql, params, (rs, i) -> new FalloutWorkQueueResponse.Facet(
+                rs.getString("v"), rs.getString("label"), rs.getLong("n")));
     }
 
     /** Per-queue open load and MTTR of fallouts resolved since {@code since}. */
     public List<FalloutWorkQueueResponse.QueueStats> queueStats(Instant since) {
         MapSqlParameterSource params = new MapSqlParameterSource("since", Timestamp.from(since));
         String sql = BASE_CTE + """
-                SELECT COALESCE(f.assigned_group, 'UNASSIGNED') AS q,
+                SELECT f.team AS q,
                        COUNT(*) FILTER (WHERE f.fallout_status IN ('OPEN', 'IN_QUEUE', 'RETRYING')) AS open_count,
                        MIN(f.opened_at) FILTER (WHERE f.fallout_status IN ('OPEN', 'IN_QUEUE', 'RETRYING')) AS oldest_open,
                        COUNT(*) FILTER (WHERE f.fallout_status = 'RESOLVED' AND f.resolved_at >= :since) AS resolved_count,
@@ -134,8 +148,17 @@ public class FalloutWorkQueueRepository {
                     OR COUNT(*) FILTER (WHERE f.fallout_status = 'RESOLVED' AND f.resolved_at >= :since) > 0
                 ORDER BY open_count DESC, q
                 """;
+        // Every active configured team gets a tile even with nothing open, so a new team is visible on day one.
+        sql = "SELECT COALESCE(s.q, at.team_id) AS q,"
+                + " COALESCE(at.display_name, (SELECT t.display_name FROM fallout_teams t WHERE t.team_id = s.q)) AS team_name,"
+                + " COALESCE(s.open_count, 0) AS open_count, s.oldest_open, COALESCE(s.resolved_count, 0) AS resolved_count,"
+                + " s.avg_mttr, s.p90_mttr"
+                + " FROM (" + sql + ") s"
+                + " FULL OUTER JOIN (SELECT team_id, display_name FROM fallout_teams WHERE active) at ON at.team_id = s.q"
+                + " ORDER BY open_count DESC, q";
         return jdbc.query(sql, params, (rs, i) -> new FalloutWorkQueueResponse.QueueStats(
                 rs.getString("q"),
+                rs.getString("team_name"),
                 rs.getLong("open_count"),
                 instant(rs, "oldest_open"),
                 rs.getLong("resolved_count"),
@@ -154,7 +177,7 @@ public class FalloutWorkQueueRepository {
         }
         if (withFilters) {
             if (q.queue() != null) {
-                w.append(" AND COALESCE(f.assigned_group, 'UNASSIGNED') = :queue");
+                w.append(" AND f.team = :queue");
                 params.addValue("queue", q.queue());
             }
             if (q.errorCode() != null) {
@@ -199,6 +222,9 @@ public class FalloutWorkQueueRepository {
                 rs.getString("template_id"),
                 rs.getString("error_code"),
                 rs.getString("fallout_status"),
+                rs.getString("team"),
+                rs.getString("team_name"),
+                rs.getString("team_source"),
                 rs.getString("assigned_group"),
                 rs.getString("resolution_action"),
                 d.get("source") instanceof String s ? s : null,

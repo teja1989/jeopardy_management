@@ -32,7 +32,14 @@ public record FalloutWorkQueueResponse(
             String templateId,
             String errorCode,
             String falloutStatus,
+            /** Owning team after routing (manual move, then rule, then the event's queue). */
             String assignedQueue,
+            /** Display name when the owner is a configured team, else null. */
+            String assignedQueueName,
+            /** MANUAL | FROZEN | RULE | EVENT | NONE: how the owner was decided. */
+            String assignmentSource,
+            /** Queue carried by the event itself (Flowable assignedQueue or the engine default). */
+            String eventQueue,
             String resolutionAction,
             String source,
             String message,
@@ -49,12 +56,13 @@ public record FalloutWorkQueueResponse(
     }
 
     /** Count of open fallouts per value (queue or error code), for filter menus. */
-    public record Facet(String value, long openCount) {
+    public record Facet(String value, String label, long openCount) {
     }
 
     /** Per-queue load and resolution speed, computed from PostgreSQL (no ClickHouse dependency). */
     public record QueueStats(
             String assignedQueue,
+            String displayName,
             long openCount,
             Instant oldestOpenAt,
             long resolvedCount,

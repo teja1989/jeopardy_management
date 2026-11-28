@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ChevronRight, Repeat, Search } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, ChevronRight, Hand, Repeat, Search } from 'lucide-react';
 import { getFalloutWorkQueue } from '../../api/client';
 import type { FalloutWorkItem, FalloutWorkQueueResponse, JourneyScopeParam } from '../../api/types';
 import { formatDurationMs } from '../../utils/format';
 import { ActiveFilterChips, type ActiveFilter } from '../filters/ActiveFilterChips';
 import { ScopeToggle, scopeLabel } from '../filters/ScopeToggle';
+import { MoveFalloutDialog } from './MoveFalloutDialog';
 
 /**
  * Fallout work queue: the list ops agents work from. One row per fallout, oldest open first, with what failed,
@@ -60,9 +61,12 @@ interface FalloutWorkQueueProps {
   refreshToken?: number;
   /** Opens the queue pre-filtered (e.g. from an incident card). A new nonce re-applies the same code. */
   preset?: { errorCode: string; nonce: number } | null;
+  /** Signed-in admin/operator: may move a fallout to another team. */
+  canMove?: boolean;
 }
 
-export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallout, refreshToken, preset }) => {
+export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallout, refreshToken, preset, canMove = false }) => {
+  const [moveTarget, setMoveTarget] = useState<FalloutWorkItem | null>(null);
   const [status, setStatus] = useState<StatusGroup>('OPEN');
   const [queue, setQueueState] = useState<string>(() => readStored(QUEUE_KEY));
   const [errorCode, setErrorCode] = useState('');
@@ -137,15 +141,24 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
     setLimit(PAGE);
   };
 
+  /** Configured team display name when known, else a prettified queue code. */
+  const teamName = useCallback(
+    (code: string | null | undefined): string =>
+      (code &&
+        ((data?.queueStats ?? []).find((q) => q.assignedQueue === code)?.displayName ??
+          (data?.queues ?? []).find((f) => f.value === code)?.label)) ||
+      pretty(code),
+    [data],
+  );
   const activeFilters: ActiveFilter[] = [
     status !== 'OPEN' && { key: 'status', label: 'Status', value: pretty(status), onRemove: () => setStatus('OPEN') },
-    queue && { key: 'queue', label: 'Queue', value: pretty(queue), onRemove: () => setQueue('') },
+    queue && { key: 'queue', label: 'Team', value: teamName(queue), onRemove: () => setQueue('') },
     errorCode && { key: 'error', label: 'Error code', value: errorCode, onRemove: () => setErrorCode('') },
     scope !== 'ALL' && { key: 'scope', label: 'Orders', value: scopeLabel(scope), onRemove: () => setScope('ALL') },
     search && { key: 'search', label: 'Search', value: search, onRemove: () => { setSearchDraft(''); setSearch(''); } },
   ].filter((f): f is ActiveFilter => Boolean(f));
 
-  const queueStats = useMemo(() => (data?.queueStats ?? []).slice(0, 8), [data]);
+  const queueStats = useMemo(() => (data?.queueStats ?? []).slice(0, 12), [data]);
   const selectCls =
     'rounded-full border border-[#DDE3EA] dark:border-[#3C4043] bg-white dark:bg-[#131314] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/30';
 
@@ -170,7 +183,7 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-sm font-semibold text-[#1F1F1F] dark:text-white truncate">{pretty(qs.assignedQueue)}</span>
+                  <span className="text-sm font-semibold text-[#1F1F1F] dark:text-white truncate">{qs.displayName ?? pretty(qs.assignedQueue)}</span>
                   <span className={`text-lg font-bold tabular-nums ${qs.openCount > 0 ? 'text-[#C5221F] dark:text-[#F28B82]' : 'text-[#5F6368]'}`}>
                     {qs.openCount}
                   </span>
@@ -200,14 +213,14 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
                 className="w-full rounded-full border border-[#DDE3EA] dark:border-[#3C4043] bg-[#F8FAFD] dark:bg-[#131314] pl-9 pr-3 py-2 text-sm"
               />
             </label>
-            <select aria-label="Queue" value={queue} onChange={(e) => setQueue(e.target.value)} className={selectCls}>
-              <option value="">All queues</option>
+            <select aria-label="Team" value={queue} onChange={(e) => setQueue(e.target.value)} className={selectCls}>
+              <option value="">All teams</option>
               {(data?.queues ?? []).map((f) => (
                 <option key={f.value} value={f.value}>
-                  {pretty(f.value)} ({f.openCount})
+                  {f.label ?? pretty(f.value)} ({f.openCount})
                 </option>
               ))}
-              {queue && !(data?.queues ?? []).some((f) => f.value === queue) && <option value={queue}>{pretty(queue)}</option>}
+              {queue && !(data?.queues ?? []).some((f) => f.value === queue) && <option value={queue}>{teamName(queue)}</option>}
             </select>
             <select aria-label="Error code" value={errorCode} onChange={(e) => setErrorCode(e.target.value)} className={selectCls}>
               <option value="">All error codes</option>
@@ -273,7 +286,7 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
                   <th className="py-2.5 pl-5 pr-3 font-semibold">{status === 'RESOLVED' ? 'Took' : 'Open for'}</th>
                   <th className="py-2.5 px-3 font-semibold">Order</th>
                   <th className="py-2.5 px-3 font-semibold">What failed</th>
-                  <th className="py-2.5 px-3 font-semibold">Queue</th>
+                  <th className="py-2.5 px-3 font-semibold">Team</th>
                   <th className="py-2.5 px-3 font-semibold">Flags</th>
                   <th className="py-2.5 pr-5 pl-3" aria-label="Open" />
                 </tr>
@@ -308,7 +321,19 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
                           {it.milestoneName ?? pretty(it.templateId)}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-xs whitespace-nowrap">{pretty(it.assignedQueue)}</td>
+                      <td className="py-3 px-3 text-xs whitespace-nowrap">
+                        <div>{it.assignedQueueName ?? pretty(it.assignedQueue)}</div>
+                        {it.assignmentSource === 'MANUAL' && (
+                          <div className="inline-flex items-center gap-1 text-[11px] text-[#7627BB] dark:text-[#D7AEFB]">
+                            <Hand className="w-3 h-3" aria-hidden="true" /> Moved by hand
+                          </div>
+                        )}
+                        {it.assignmentSource === 'RULE' && it.eventQueue && it.eventQueue !== it.assignedQueue && (
+                          <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]" title={`The event said ${it.eventQueue}`}>
+                            By routing rule
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-3">
                         <div className="flex flex-wrap gap-1.5">
                           {it.repeat && (
@@ -329,7 +354,20 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
                           )}
                         </div>
                       </td>
-                      <td className="py-3 pr-5 pl-3 text-right">
+                      <td className="py-3 pr-5 pl-3 text-right whitespace-nowrap">
+                        {canMove && open && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMoveTarget(it);
+                            }}
+                            aria-label={`Move fallout ${it.falloutId} to another team`}
+                            className="mr-3 inline-flex items-center gap-1 rounded text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1967D2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1A73E8]"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" /> Move
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -360,6 +398,19 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
           </div>
         )}
       </div>
+      {moveTarget && (
+        <MoveFalloutDialog
+          falloutId={moveTarget.falloutId}
+          entityKey={moveTarget.entityKey}
+          currentTeam={moveTarget.assignedQueue}
+          movedByHand={moveTarget.assignmentSource === 'MANUAL'}
+          onClose={() => setMoveTarget(null)}
+          onMoved={() => {
+            setMoveTarget(null);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 };

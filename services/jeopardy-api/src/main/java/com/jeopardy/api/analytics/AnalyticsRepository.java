@@ -166,7 +166,7 @@ public class AnalyticsRepository {
                     SELECT f.fallout_id,
                            f.entity_key,
                            COALESCE(f.error_code, 'UNCLASSIFIED') AS error_code,
-                           COALESCE(f.assigned_group, 'UNASSIGNED') AS assigned_queue,
+                           fallout_effective_team(f.fallout_id, f.template_id, f.error_code, f.assigned_group) AS assigned_queue,
                            f.resolution_action,
                            f.fallout_status,
                            f.opened_at,

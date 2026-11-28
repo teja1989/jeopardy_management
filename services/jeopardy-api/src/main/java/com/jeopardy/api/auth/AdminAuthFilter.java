@@ -27,7 +27,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Enforces Admin authentication and CSRF defense-in-depth on all Workflow Studio configuration
- * endpoints ({@code /api/v1/admin/**}). Read-only Order Tracker, Overview Analytics, Consumer
+ * endpoints ({@code /api/v1/admin/**}), and signed-in admin-or-operator access with the same CSRF checks on
+ * operational writes ({@code /api/v1/ops/**}, e.g. moving a fallout to another team). Read-only Order Tracker, Overview Analytics, Consumer
  * Status API, and SSE streams remain accessible without admin credentials.
  */
 @Component
@@ -65,7 +66,10 @@ public class AdminAuthFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
 
         String path = request.getRequestURI();
-        if (path == null || (!path.startsWith("/api/v1/admin/") && !"/api/v1/admin".equals(path))) {
+        boolean adminPath = path != null && (path.startsWith("/api/v1/admin/") || "/api/v1/admin".equals(path));
+        // Operational writes (e.g. moving a fallout to another team): any signed-in admin or operator.
+        boolean opsPath = path != null && (path.startsWith("/api/v1/ops/") || "/api/v1/ops".equals(path));
+        if (!adminPath && !opsPath) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -86,13 +90,24 @@ public class AdminAuthFilter extends OncePerRequestFilter {
                     response,
                     HttpServletResponse.SC_UNAUTHORIZED,
                     "UNAUTHORIZED",
-                    "Admin sign-in is required to view or edit Workflow Studio configurations.");
+                    adminPath
+                            ? "Admin sign-in is required to view or edit Workflow Studio configurations."
+                            : "Sign-in is required to change fallout ownership.");
             return;
         }
 
         AuthService.ResolvedAuth resolved = resolvedOpt.get();
         AuthUser user = resolved.user();
-        if (!user.isAdmin()) {
+        if (opsPath && !adminPath) {
+            if (!user.isAdmin() && !user.isOperator(authService.getProperties().getAzureAd().getOperatorRole())) {
+                writeError(
+                        response,
+                        HttpServletResponse.SC_FORBIDDEN,
+                        "FORBIDDEN",
+                        "Your account needs the operator or admin role to change fallout ownership.");
+                return;
+            }
+        } else if (!user.isAdmin()) {
             writeError(
                     response,
                     HttpServletResponse.SC_FORBIDDEN,

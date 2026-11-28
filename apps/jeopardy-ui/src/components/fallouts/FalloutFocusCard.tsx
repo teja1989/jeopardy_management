@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowDown, Copy, Repeat, ShieldAlert, X } from 'lucide-react';
-import { getFalloutWorkQueue } from '../../api/client';
-import type { FalloutWorkItem } from '../../api/types';
+import { AlertTriangle, ArrowDown, ArrowRightLeft, Copy, Repeat, ShieldAlert, X } from 'lucide-react';
+import { getFalloutAssignment, getFalloutWorkQueue } from '../../api/client';
+import type { FalloutAssignment, FalloutAssignmentSource, FalloutWorkItem } from '../../api/types';
+import { MoveFalloutDialog } from './MoveFalloutDialog';
 import { formatDurationMs } from '../../utils/format';
 
 /**
@@ -18,14 +19,34 @@ function pretty(code: string | null | undefined): string {
     .join(' ');
 }
 
+function ownerSourceText(source: FalloutAssignmentSource | undefined, item: FalloutWorkItem): string {
+  switch (source) {
+    case 'MANUAL':
+      return 'Moved here by hand';
+    case 'RULE':
+      return 'Routed by milestone rule';
+    case 'FROZEN':
+      return 'Owner when it was resolved';
+    case 'EVENT':
+      return item.source === 'DOMAIN_EXCEPTION' ? 'Queue from the domain event' : 'Queue set by Fallout BPMN';
+    default:
+      return 'No team yet';
+  }
+}
+
 interface FalloutFocusCardProps {
   falloutId: string;
   onDismiss: () => void;
   onShowHistory: () => void;
+  /** Signed-in admin/operator: may move the fallout to another team. */
+  canMove?: boolean;
 }
 
-export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, onDismiss, onShowHistory }) => {
+export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, onDismiss, onShowHistory, canMove = false }) => {
   const [item, setItem] = useState<FalloutWorkItem | null>(null);
+  const [assignment, setAssignment] = useState<FalloutAssignment | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [copied, setCopied] = useState(false);
 
@@ -40,10 +61,13 @@ export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, o
         setState(found ? 'ready' : 'missing');
       })
       .catch(() => !cancelled && setState('missing'));
+    getFalloutAssignment(falloutId)
+      .then((a) => !cancelled && setAssignment(a))
+      .catch(() => !cancelled && setAssignment(null));
     return () => {
       cancelled = true;
     };
-  }, [falloutId]);
+  }, [falloutId, reloadKey]);
 
   if (state === 'loading') {
     return <div className="h-28 rounded-2xl border border-[#F6AEA9] bg-[#FCE8E6]/40 animate-pulse" aria-busy="true" aria-label="Loading fallout" />;
@@ -59,7 +83,7 @@ export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, o
   const summary = [
     `Fallout ${item.falloutId} on ${item.entityKey}${item.anchorOrderId && item.anchorOrderId !== item.entityKey ? ` (companion of ${item.anchorOrderId})` : ''}`,
     `${item.errorCode ?? 'UNCLASSIFIED'} at ${item.milestoneName ?? pretty(item.templateId)}`,
-    `${open ? 'Open' : 'Resolved'}${age !== null ? ` ${formatDurationMs(age)}` : ''} · queue ${pretty(item.assignedQueue)}`,
+    `${open ? 'Open' : 'Resolved'}${age !== null ? ` ${formatDurationMs(age)}` : ''} · team ${item.assignedQueueName ?? pretty(item.assignedQueue)}`,
     item.repeat ? `Repeat #${item.occurrenceCount}${item.previousFalloutId ? ` (after ${item.previousFalloutId})` : ''}` : null,
     item.incidentId ? `Part of incident ${item.incidentId}${item.incidentTitle ? `: ${item.incidentTitle}` : ''}` : null,
   ]
@@ -100,7 +124,15 @@ export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, o
         </div>
         <div>
           <dt className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">Owner</dt>
-          <dd className="font-semibold text-[#1F1F1F] dark:text-white">{pretty(item.assignedQueue)}</dd>
+          <dd className="font-semibold text-[#1F1F1F] dark:text-white">
+            {assignment?.teamName ?? item.assignedQueueName ?? pretty(assignment?.teamId ?? item.assignedQueue)}
+          </dd>
+          <dd className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+            {ownerSourceText(assignment?.source ?? item.assignmentSource, item)}
+            {assignment?.source === 'MANUAL' && assignment.history[0]?.source === 'MANUAL'
+              ? ` by ${assignment.history[0].actor}: “${assignment.history[0].reason ?? ''}”`
+              : ''}
+          </dd>
           <dd className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
             {item.source === 'DOMAIN_EXCEPTION' ? 'Detected from a domain event' : 'Raised by Fallout BPMN'}
           </dd>
@@ -132,6 +164,15 @@ export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, o
         >
           <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" /> Full fallout history
         </button>
+        {canMove && open && (
+          <button
+            type="button"
+            onClick={() => setMoving(true)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#1967D2] dark:text-[#8AB4F8] hover:underline"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" /> Move to another team
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -145,6 +186,38 @@ export const FalloutFocusCard: React.FC<FalloutFocusCardProps> = ({ falloutId, o
           <Copy className="w-3.5 h-3.5" aria-hidden="true" /> {copied ? 'Copied' : 'Copy for ticket'}
         </button>
       </div>
+
+      {assignment && assignment.history.length > 0 && (
+        <details className="text-xs text-[#3C4043] dark:text-[#C4C7C5]">
+          <summary className="cursor-pointer font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+            Team changes ({assignment.history.length})
+          </summary>
+          <ol className="mt-2 space-y-1">
+            {assignment.history.slice(0, 5).map((h, i) => (
+              <li key={`${h.occurredAt}-${i}`}>
+                <span className="text-[#5F6368] dark:text-[#9AA0A6]">{new Date(h.occurredAt).toLocaleString()}</span> ·{' '}
+                {pretty(h.fromTeam)} → <strong>{pretty(h.toTeam)}</strong> ·{' '}
+                {h.source === 'RULE_CHANGE' ? 'routing rule changed' : h.source === 'MANUAL_CLEAR' ? 'returned to rules' : 'moved by hand'} by {h.actor}
+                {h.reason && h.source !== 'RULE_CHANGE' ? `: “${h.reason}”` : ''}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+
+      {moving && (
+        <MoveFalloutDialog
+          falloutId={item.falloutId}
+          entityKey={item.entityKey}
+          currentTeam={assignment?.teamId ?? item.assignedQueue}
+          movedByHand={(assignment?.source ?? item.assignmentSource) === 'MANUAL'}
+          onClose={() => setMoving(false)}
+          onMoved={() => {
+            setMoving(false);
+            setReloadKey((k) => k + 1);
+          }}
+        />
+      )}
     </section>
   );
 };
