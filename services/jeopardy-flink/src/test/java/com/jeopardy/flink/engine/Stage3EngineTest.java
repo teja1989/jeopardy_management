@@ -729,6 +729,199 @@ class Stage3EngineTest {
                 "Parent order must share the exact same JRN-ORD-99001 journeyId");
     }
 
+    @Test
+    void zeroConfigDomainExceptionAutoCapturesDedupsAutoResolvesAndDetectsBoomerang() throws Exception {
+        // Strip all failTriggers from the test bundle to prove zero per-milestone failure config is needed!
+        String zeroFailConfigBundle = buildTestBundle(1, "Identity & Device Fraud Check", "5m", "10m", "30m", "5m", "10m", "1h")
+                .replaceAll("\"failTriggers\":\\s*\\[[^\\]]*\\]", "\"failTriggers\": []");
+        long t0 = 1_760_000_500_000L;
+
+        CanonicalEvent fraudFail1 = domainEvent("ORD-AUTO:ITM-1", "domain.fraud.events", "FRAUD_PROVIDER_FAILED",
+                "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 2_000);
+        fraudFail1.setDomain("FRAUD");
+        fraudFail1.setDomainException(true);
+        fraudFail1.setExceptionSource("DOMAIN_EXCEPTION");
+        fraudFail1.setErrorCode("ERR_FRAUD_503");
+
+        // Duplicate while active -> must dedup in place (no duplicate falloutId, no second alert)
+        CanonicalEvent fraudFailDup = domainEvent("ORD-AUTO:ITM-1", "domain.fraud.events", "FRAUD_PROVIDER_FAILED",
+                "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 3_000);
+        fraudFailDup.setDomain("FRAUD");
+        fraudFailDup.setDomainException(true);
+        fraudFailDup.setExceptionSource("DOMAIN_EXCEPTION");
+        fraudFailDup.setErrorCode("ERR_FRAUD_503");
+
+        // Workflow advances to S3 -> S2 domain exception auto-resolves with exact MTTR
+        CanonicalEvent payStart = domainEvent("ORD-AUTO:ITM-1", "domain.payment.events", "PAYMENT_AUTH_STARTED",
+                "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 12_000);
+        payStart.setDomain("PAYMENT");
+
+        // Same Fraud failure recurs AFTER auto-recovery -> must trigger Case A Boomerang!
+        CanonicalEvent fraudFailBoomerang = domainEvent("ORD-AUTO:ITM-1", "domain.fraud.events", "FRAUD_PROVIDER_FAILED",
+                "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 20_000);
+        fraudFailBoomerang.setDomain("FRAUD");
+        fraudFailBoomerang.setDomainException(true);
+        fraudFailBoomerang.setExceptionSource("DOMAIN_EXCEPTION");
+        fraudFailBoomerang.setErrorCode("ERR_FRAUD_503");
+
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-AUTO:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-AUTO:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 1_000)),
+                new TimedEvent(0, fraudFail1),
+                new TimedEvent(0, fraudFailDup),
+                new TimedEvent(0, payStart),
+                new TimedEvent(0, fraudFailBoomerang)
+        );
+
+        RunResult res = runMiniCluster(zeroFailConfigBundle, Collections.emptyList(), events);
+
+        List<EntityMutation> falloutUpdates = res.mutations.stream()
+                .filter(EntityMutation::isHasFalloutUpdate)
+                .toList();
+        // 1) open EXC-ORD-AUTO:ITM-1-1, 2) deduped update (same id, no alert), 3) auto-resolved, 4) boomerang EXC-ORD-AUTO:ITM-1-2
+        assertEquals(4, falloutUpdates.size());
+
+        EntityMutation firstOpen = falloutUpdates.get(0);
+        assertEquals("EXC-ORD-AUTO:ITM-1-1", firstOpen.getFalloutId());
+        assertEquals("S2", firstOpen.getMilestoneId(), "Domain-aware attribution must pin FRAUD failure to S2");
+        assertEquals("DOMAIN_EXCEPTION", firstOpen.getFalloutSource());
+        assertEquals("OPEN", firstOpen.getFalloutStatus());
+        assertTrue(firstOpen.isHasJeopardyAlert());
+        assertFalse(firstOpen.isRepeatFallout());
+
+        EntityMutation deduped = falloutUpdates.get(1);
+        assertEquals("EXC-ORD-AUTO:ITM-1-1", deduped.getFalloutId(), "Duplicate active domain exception must dedup to same falloutId");
+        assertFalse(deduped.isHasJeopardyAlert(), "Deduped duplicate must not fire a second alert");
+
+        EntityMutation autoResolved = falloutUpdates.get(2);
+        assertEquals("EXC-ORD-AUTO:ITM-1-1", autoResolved.getFalloutId());
+        assertEquals("RESOLVED", autoResolved.getFalloutStatus());
+        assertEquals("AUTO_RECOVERED", autoResolved.getResolutionAction());
+        assertEquals(10_000L, autoResolved.getFalloutMttrMs());
+
+        EntityMutation boomerang = falloutUpdates.get(3);
+        assertEquals("EXC-ORD-AUTO:ITM-1-2", boomerang.getFalloutId());
+        assertTrue(boomerang.isRepeatFallout(), "Recurrence after auto-recovery must be flagged as Repeat/Boomerang");
+        assertEquals(2, boomerang.getFalloutOccurrenceCount());
+        assertEquals("EXC-ORD-AUTO:ITM-1-1", boomerang.getPreviousFalloutId());
+        assertEquals("REPEAT_FALLOUT_BOOMERANG", boomerang.getAlertReasonCode());
+        assertTrue(boomerang.isHasJeopardyAlert());
+    }
+
+    @Test
+    void domainExceptionCoalescesIntoFlowableFalloutBpmnWithoutDoubleCountOrFalseBoomerang() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "5m", "10m", "30m", "5m", "10m", "1h");
+        long t0 = 1_760_000_600_000L;
+
+        CanonicalEvent payDomainFail = domainEvent("ORD-COAL:ITM-1", "domain.payment.events", "PAYMENT_AUTH_DECLINED",
+                "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 2_000);
+        payDomainFail.setDomain("PAYMENT");
+        payDomainFail.setDomainException(true);
+        payDomainFail.setExceptionSource("DOMAIN_EXCEPTION");
+        payDomainFail.setErrorCode("ERR_PAY_GATEWAY_503");
+
+        CanonicalEvent bpmnFalloutOpen = new CanonicalEvent();
+        bpmnFalloutOpen.setEventId("ev-flt-coal-open");
+        bpmnFalloutOpen.setEntityKey("ORD-COAL:ITM-1");
+        bpmnFalloutOpen.setEntityLevel("ORDER_ITEM");
+        bpmnFalloutOpen.setSourceTopic("flowable.fallout.events");
+        bpmnFalloutOpen.setDomain("FALLOUT");
+        bpmnFalloutOpen.setEventType("FALLOUT_OPENED");
+        bpmnFalloutOpen.setFalloutOverlay(true);
+        bpmnFalloutOpen.setExceptionSource("FALLOUT_BPMN");
+        bpmnFalloutOpen.setFalloutId("F-COAL-9950");
+        bpmnFalloutOpen.setFalloutStatus("OPEN");
+        bpmnFalloutOpen.setFailedTemplateId("TMPL_PAYMENT_AUTH");
+        bpmnFalloutOpen.setErrorCode("ERR_PAY_GATEWAY_503");
+        bpmnFalloutOpen.setAssignedQueue("PAYMENT_OPS");
+        bpmnFalloutOpen.setEventTimeMs(t0 + 5_000);
+
+        CanonicalEvent bpmnFalloutResolve = new CanonicalEvent();
+        bpmnFalloutResolve.setEventId("ev-flt-coal-res");
+        bpmnFalloutResolve.setEntityKey("ORD-COAL:ITM-1");
+        bpmnFalloutResolve.setEntityLevel("ORDER_ITEM");
+        bpmnFalloutResolve.setSourceTopic("flowable.fallout.events");
+        bpmnFalloutResolve.setDomain("FALLOUT");
+        bpmnFalloutResolve.setEventType("FALLOUT_RESOLVED");
+        bpmnFalloutResolve.setFalloutOverlay(true);
+        bpmnFalloutResolve.setExceptionSource("FALLOUT_BPMN");
+        bpmnFalloutResolve.setFalloutId("F-COAL-9950");
+        bpmnFalloutResolve.setFalloutStatus("RESOLVED");
+        bpmnFalloutResolve.setFailedTemplateId("TMPL_PAYMENT_AUTH");
+        bpmnFalloutResolve.setErrorCode("ERR_PAY_GATEWAY_503");
+        bpmnFalloutResolve.setResolutionAction("RETRY_SUCCESS");
+        bpmnFalloutResolve.setEventTimeMs(t0 + 12_000);
+
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-COAL:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-COAL:ITM-1", "domain.payment.events", "PAYMENT_AUTH_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 1_000)),
+                new TimedEvent(0, payDomainFail),
+                new TimedEvent(0, bpmnFalloutOpen),
+                new TimedEvent(0, bpmnFalloutResolve)
+        );
+
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+
+        List<EntityMutation> falloutUpdates = res.mutations.stream()
+                .filter(EntityMutation::isHasFalloutUpdate)
+                .toList();
+
+        // 1) EXC-ORD-COAL:ITM-1-1 OPEN, 2) EXC-ORD-COAL:ITM-1-1 CANCELLED (COALESCED_TO_BPMN:F-COAL-9950),
+        // 3) F-COAL-9950 OPEN (no duplicate alert, no false boomerang, openedAt=t0+2s), 4) F-COAL-9950 RESOLVED (MTTR=10s)
+        assertEquals(4, falloutUpdates.size());
+
+        EntityMutation coalescedClose = falloutUpdates.get(1);
+        assertEquals("EXC-ORD-COAL:ITM-1-1", coalescedClose.getFalloutId());
+        assertEquals("CANCELLED", coalescedClose.getFalloutStatus());
+        assertEquals("COALESCED_TO_BPMN:F-COAL-9950", coalescedClose.getResolutionAction());
+        assertEquals("FALLOUT_COALESCED", coalescedClose.getDeltaEventType());
+        assertFalse(coalescedClose.isHasJeopardyAlert());
+
+        EntityMutation promotedBpmn = falloutUpdates.get(2);
+        assertEquals("F-COAL-9950", promotedBpmn.getFalloutId());
+        assertEquals("FALLOUT_BPMN", promotedBpmn.getFalloutSource());
+        assertEquals(Long.valueOf(t0 + 2_000), promotedBpmn.getFalloutOpenedAtMs(),
+                "Promoted BPMN fallout must inherit earlier domain failure timestamp for true MTTR");
+        assertFalse(promotedBpmn.isRepeatFallout(), "Coalescing must NEVER trigger a false boomerang");
+        assertEquals(1, promotedBpmn.getFalloutOccurrenceCount());
+        assertFalse(promotedBpmn.isHasJeopardyAlert(), "Coalesced BPMN must not double-page");
+        assertEquals("1", promotedBpmn.getAttributes().get("total_fallout_count"),
+                "Coalesced pair must count as 1 total fallout, not 2");
+
+        EntityMutation resolvedBpmn = falloutUpdates.get(3);
+        assertEquals("F-COAL-9950", resolvedBpmn.getFalloutId());
+        assertEquals("RESOLVED", resolvedBpmn.getFalloutStatus());
+        assertEquals(10_000L, resolvedBpmn.getFalloutMttrMs(),
+                "True MTTR must span from initial domain exception (t0+2s) to BPMN resolve (t0+12s)");
+    }
+
+    @Test
+    void lifecycleCancelClosesEntityCleanlyWithoutCreatingOperationalFallout() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "5m", "10m", "30m", "5m", "10m", "1h");
+        long t0 = 1_760_000_700_000L;
+
+        CanonicalEvent cancelEv = domainEvent("ORD-CXL:ITM-1", "domain.order.events", "ORDER_CANCELLED",
+                "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 5_000);
+        cancelEv.setLifecycleCancel(true);
+
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-CXL:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-CXL:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 1_000)),
+                new TimedEvent(0, cancelEv),
+                TimedEvent.watermark(t0 + 60 * 60_000L)
+        );
+
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+
+        EntityMutation last = res.mutations.get(res.mutations.size() - 1);
+        assertEquals("CANCELLED", last.getEntityStatus());
+        assertFalse(last.isHasActiveFallout());
+        assertTrue(res.mutations.stream().noneMatch(EntityMutation::isHasFalloutUpdate),
+                "Entity cancellation must never create an operational fallout");
+        assertTrue(res.mutations.stream().noneMatch(EntityMutation::isHasJeopardyAlert),
+                "Cancelled entity must cancel all pending SLA timers and raise zero alerts");
+    }
+
     // =========================================================================
     // Helpers & MiniCluster Runner
     // =========================================================================

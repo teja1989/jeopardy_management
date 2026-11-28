@@ -290,4 +290,61 @@ class ConfigDryRunServiceTest {
         assertThat(resp.warnings()).anyMatch(w -> w.contains("missingField"));
         assertThat(resp.warnings()).anyMatch(w -> w.contains("Unsupported milestone predicate operator"));
     }
+
+    @Test
+    void adapterDryRunSurfacesAutoDetectedDomainExceptionAndLifecycleCancel() throws Exception {
+        JsonNode adapterDef = objectMapper.readTree("""
+                {
+                  "adapterId": "adapter-domain-billing",
+                  "sourceTopic": "domain.billing.events",
+                  "domain": "BILLING",
+                  "failureDetection": {
+                    "mode": "AUTO",
+                    "errorCodePresent": true,
+                    "ignoreErrorCodes": ["0", "OK"],
+                    "lifecycleCancelEvents": ["ORDER_CANCELLED"]
+                  },
+                  "commonFields": {
+                    "eventTypePath": "$.eventType"
+                  },
+                  "emitRules": [
+                    {
+                      "ruleId": "emit-billing",
+                      "entityLevel": "ORDER_ITEM",
+                      "entityKeyTemplate": "{$.billing.orderId}:{$.billing.lineItemId}",
+                      "errorCodePath": "$.billing.errorCode"
+                    }
+                  ]
+                }
+                """);
+
+        String failPayload = """
+                {
+                  "eventId": "bil-fail-1",
+                  "eventType": "BILLING_SYNC_FAILED",
+                  "billing": { "orderId": "ORD-90125", "lineItemId": "ITM-1", "errorCode": "ERR_BILL_EIP_500" }
+                }
+                """;
+        DryRunResponse failResp = dryRunService.evaluate(
+                new DryRunRequest(null, failPayload, null, null, null, null, adapterDef));
+        assertThat(failResp.canonicalEvents()).hasSize(1);
+        assertThat(failResp.canonicalEvents().getFirst())
+                .containsEntry("errorCode", "ERR_BILL_EIP_500")
+                .containsEntry("domainException", true)
+                .containsEntry("exceptionSource", "DOMAIN_EXCEPTION");
+
+        String cancelPayload = """
+                {
+                  "eventId": "bil-cxl-1",
+                  "eventType": "ORDER_CANCELLED",
+                  "billing": { "orderId": "ORD-90125", "lineItemId": "ITM-1" }
+                }
+                """;
+        DryRunResponse cancelResp = dryRunService.evaluate(
+                new DryRunRequest(null, cancelPayload, null, null, null, null, adapterDef));
+        assertThat(cancelResp.canonicalEvents()).hasSize(1);
+        assertThat(cancelResp.canonicalEvents().getFirst())
+                .containsEntry("lifecycleCancel", true)
+                .doesNotContainKey("domainException");
+    }
 }

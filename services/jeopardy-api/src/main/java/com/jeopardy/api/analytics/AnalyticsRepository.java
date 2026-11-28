@@ -151,8 +151,9 @@ public class AnalyticsRepository {
                                ORDER BY f.opened_at ASC, f.fallout_id ASC
                            ) AS prev_fallout_id
                     FROM entity_fallouts f
-                    WHERE f.fallout_status IN ('OPEN', 'IN_QUEUE', 'RETRYING', 'ESCALATED')
-                       OR f.opened_at >= NOW() - INTERVAL '30 days'
+                    WHERE (f.fallout_status IN ('OPEN', 'IN_QUEUE', 'RETRYING', 'ESCALATED')
+                           OR f.opened_at >= NOW() - INTERVAL '30 days')
+                      AND COALESCE(f.resolution_action, '') NOT LIKE 'COALESCED_TO_BPMN:%'
                 ),
                 latest_entities AS (
                     SELECT DISTINCT ON (entity_key)

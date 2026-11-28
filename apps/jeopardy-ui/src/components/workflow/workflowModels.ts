@@ -126,6 +126,72 @@ export function buildReportingGroupOptions(
   return Array.from(byCode.values());
 }
 
+export type FailureDetectionMode = 'AUTO' | 'EXPLICIT_ONLY' | 'DISABLED';
+
+export interface AdapterFailureDetectionConfig {
+  mode: FailureDetectionMode;
+  errorCodePresent: boolean;
+  ignoreErrorCodes: string[];
+  nonBlockingEventTypes: string[];
+  lifecycleCancelEvents: string[];
+  /** Preserves unmodelled fields (failureStatusValues, failureEventSuffixes, explicitFailureEvents, etc.). */
+  extra?: Record<string, unknown>;
+}
+
+const MANAGED_FAILURE_DETECTION_KEYS = new Set([
+  'mode',
+  'errorCodePresent',
+  'ignoreErrorCodes',
+  'nonBlockingEventTypes',
+  'lifecycleCancelEvents',
+]);
+
+export function parseFailureDetection(raw: unknown): AdapterFailureDetectionConfig {
+  const obj = (raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw
+    : {}) as Record<string, unknown>;
+  const rawMode = typeof obj.mode === 'string' ? obj.mode.trim().toUpperCase() : 'AUTO';
+  const mode: FailureDetectionMode =
+    rawMode === 'EXPLICIT_ONLY' || rawMode === 'DISABLED' ? rawMode : 'AUTO';
+  const toStrList = (val: unknown, fallback: string[]): string[] =>
+    Array.isArray(val) ? val.map((v) => String(v).trim()).filter(Boolean) : fallback;
+
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!MANAGED_FAILURE_DETECTION_KEYS.has(k)) {
+      extra[k] = v;
+    }
+  }
+
+  return {
+    mode,
+    errorCodePresent: obj.errorCodePresent !== false,
+    ignoreErrorCodes: toStrList(obj.ignoreErrorCodes, ['0', 'OK', 'NONE', 'SUCCESS']),
+    nonBlockingEventTypes: toStrList(obj.nonBlockingEventTypes, []),
+    lifecycleCancelEvents: toStrList(obj.lifecycleCancelEvents, ['ORDER_CANCELLED']),
+    extra,
+  };
+}
+
+export function serializeFailureDetection(
+  cfg: AdapterFailureDetectionConfig,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    ...(cfg.extra ?? {}),
+    mode: cfg.mode,
+    errorCodePresent: cfg.errorCodePresent,
+    ignoreErrorCodes: cfg.ignoreErrorCodes.map((s) => s.trim()).filter(Boolean),
+    lifecycleCancelEvents: cfg.lifecycleCancelEvents.map((s) => s.trim()).filter(Boolean),
+  };
+  const nonBlocking = cfg.nonBlockingEventTypes.map((s) => s.trim()).filter(Boolean);
+  if (nonBlocking.length > 0 || (cfg.extra && 'nonBlockingEventTypes' in cfg.extra)) {
+    out.nonBlockingEventTypes = nonBlocking;
+  } else {
+    delete out.nonBlockingEventTypes;
+  }
+  return out;
+}
+
 export interface EditableMilestoneNode {
   stepId: string;
   templateId: string;

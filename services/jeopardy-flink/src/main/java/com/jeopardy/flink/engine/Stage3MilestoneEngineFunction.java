@@ -186,9 +186,25 @@ public class Stage3MilestoneEngineFunction
             enrichExistingEntity(state, event, registry, eventTimeMs);
         }
 
+        // 2.5 Branch 0: Adapter-classified Entity Lifecycle Cancellation (never an operational fallout)
+        if (event.isLifecycleCancel()) {
+            handleLifecycleCancel(state, event, eventTimeMs, ctx.timerService(), out);
+            entityState.update(state);
+            return;
+        }
+
         // 3. Branch A: First-Class Fallout Management BPMN Overlay
         if (event.isFalloutOverlay()) {
-            handleFalloutOverlay(state, event, registry, eventTimeMs, ctx.timerService(), out);
+            handleFalloutOverlay(state, event, registry, null, "FALLOUT_BPMN", eventTimeMs, ctx.timerService(), out);
+            entityState.update(state);
+            return;
+        }
+
+        // 3.5 Branch A2: Adapter Auto-Detected Domain Exception (Unified Fallout & Boomerang Pipeline - ADR-014)
+        if (event.isDomainException()) {
+            MilestoneState explicitTarget = findExplicitFailTriggerMilestone(state, event, registry);
+            String source = firstNonBlank(event.getExceptionSource(), "DOMAIN_EXCEPTION");
+            handleFalloutOverlay(state, event, registry, explicitTarget, source, eventTimeMs, ctx.timerService(), out);
             entityState.update(state);
             return;
         }
@@ -196,6 +212,7 @@ public class Stage3MilestoneEngineFunction
         // 4. Branch B: Blueprint Milestone DAG Evaluation
         BlueprintSpec pinnedBp = state.getPinnedBlueprint();
         List<EntityMutation> emitted = new ArrayList<>();
+        boolean handledFailureOverride = false;
 
         if (pinnedBp != null) {
             for (StepSpec step : pinnedBp.getSteps()) {
@@ -217,31 +234,18 @@ public class Stage3MilestoneEngineFunction
                     continue;
                 }
 
+                // Optional per-milestone failTrigger override -> routes through the SAME unified Fallout/Boomerang engine!
+                if (matchedFail && !"COMPLETED".equals(ms.getStatus())) {
+                    handleFalloutOverlay(
+                            state, event, registry, ms, "MILESTONE_OVERRIDE", eventTimeMs, ctx.timerService(), out);
+                    handledFailureOverride = true;
+                    if (!matchedStart && !matchedComplete) {
+                        continue;
+                    }
+                }
+
                 boolean changed = false;
                 boolean emitTelemetry = false;
-                boolean emitAlert = false;
-                String alertReason = null;
-                String alertMessage = null;
-
-                // Fail trigger -> immediate JEOPARDY escalation (unless already COMPLETED)
-                if (matchedFail && !"COMPLETED".equals(ms.getStatus())) {
-                    if (ms.getStartedAtMs() == null) {
-                        ms.setStartedAtMs(eventTimeMs);
-                    }
-                    ms.setStatus("JEOPARDY");
-                    ms.setRetryCount(Math.max(ms.getRetryCount() + 1, event.getRetryCount()));
-                    ms.setLastErrorCode(firstNonBlank(event.getErrorCode(), event.getEventType()));
-                    ms.setBreachProbability(Math.max(0.90, ms.getBreachProbability()));
-                    ms.setLastEventTimeMs(Math.max(ms.getLastEventTimeMs(), eventTimeMs));
-                    ensureCaseId(state, ms, eventTimeMs);
-                    changed = true;
-                    emitTelemetry = true;
-                    emitAlert = true;
-                    alertReason = firstNonBlank(event.getErrorCode(), "MILESTONE_FAILED");
-                    alertMessage = firstNonBlank(
-                            event.getErrorMessage(),
-                            "Milestone '" + ms.getDisplayName() + "' triggered failure event " + event.getEventType());
-                }
 
                 // Start trigger -> PENDING -> IN_PROGRESS (idempotent: never regress COMPLETED)
                 if (matchedStart && "PENDING".equals(ms.getStatus())) {
@@ -272,6 +276,7 @@ public class Stage3MilestoneEngineFunction
                         setDeadlines(ms, eventTimeMs, prediction);
                     }
                     markForwardProgressAfterFallout(state, eventTimeMs, ctx.timerService());
+                    autoResolveDomainExceptions(state, ms, false, eventTimeMs, out);
                     changed = true;
                 } else if (matchedStart
                         && ms.getStartedAtMs() != null
@@ -305,6 +310,7 @@ public class Stage3MilestoneEngineFunction
 
                     cancelMilestoneTimers(ms, ctx.timerService());
                     markForwardProgressAfterFallout(state, eventTimeMs, ctx.timerService());
+                    autoResolveDomainExceptions(state, ms, true, eventTimeMs, out);
 
                     if (ms.isTerminalMilestone()) {
                         state.setEntityStatus("COMPLETED");
@@ -321,10 +327,10 @@ public class Stage3MilestoneEngineFunction
                             state,
                             ms,
                             emitTelemetry,
-                            emitAlert,
-                            alertReason,
-                            alertMessage,
-                            emitAlert ? "JEOPARDY_ALERT" : "MILESTONE_UPDATED",
+                            false,
+                            null,
+                            null,
+                            "MILESTONE_UPDATED",
                             event.getRelatedLinks());
                     emitted.add(mutation);
                 }
@@ -335,7 +341,7 @@ public class Stage3MilestoneEngineFunction
         CrossOrderSignal emittedSignal = evaluateCrossOrderPolicies(state, eventTimeMs, ctx);
 
         // 6. Emit mutations (or baseline entity snapshot if new/updated without matching step)
-        if (emitted.isEmpty()) {
+        if (emitted.isEmpty() && !handledFailureOverride) {
             recomputeEntityRollup(state);
             EntityMutation snapshot = buildMutation(
                     state,
@@ -350,7 +356,7 @@ public class Stage3MilestoneEngineFunction
                 snapshot.setCrossOrderSignal(emittedSignal);
             }
             out.collect(snapshot);
-        } else {
+        } else if (!emitted.isEmpty()) {
             if (emittedSignal != null) {
                 emitted.get(emitted.size() - 1).setCrossOrderSignal(emittedSignal);
             }
@@ -634,23 +640,125 @@ public class Stage3MilestoneEngineFunction
     }
 
     // =========================================================================
-    // Fallout Management BPMN Overlay
+    // Entity Lifecycle Cancellation & Unified Fallout / Domain Exception Engine (ADR-014)
     // =========================================================================
+
+    private void handleLifecycleCancel(
+            EntityState state,
+            CanonicalEvent event,
+            long eventTimeMs,
+            TimerService timerService,
+            Collector<EntityMutation> out) throws Exception {
+        cancelAllEntityTimers(state, timerService);
+        for (MilestoneState ms : state.getMilestones().values()) {
+            if (!"COMPLETED".equals(ms.getStatus())) {
+                ms.setStatus("CANCELLED");
+                ms.setLastEventTimeMs(Math.max(ms.getLastEventTimeMs(), eventTimeMs));
+            }
+        }
+        // Close any open domain-synthesized exceptions so active fallout counts stay clean
+        for (FalloutState flt : state.getFallouts().values()) {
+            if (flt.isActive() && flt.isDomainSynthesized()) {
+                flt.setFalloutStatus("CANCELLED");
+                flt.setResolutionAction("ENTITY_CANCELLED");
+                flt.setResolvedAtMs(eventTimeMs);
+                flt.setMttrMs(0L);
+                flt.setLastEventTimeMs(Math.max(flt.getLastEventTimeMs(), eventTimeMs));
+                out.collect(buildFalloutMutation(
+                        state, null, flt, false, null, null, "FALLOUT_UPDATED", null));
+            }
+        }
+        boolean anyActiveFallout = false;
+        for (FalloutState f : state.getFallouts().values()) {
+            if (f.isActive()) {
+                anyActiveFallout = true;
+                break;
+            }
+        }
+        state.setHasActiveFallout(anyActiveFallout);
+        state.setEntityStatus("CANCELLED");
+        state.setClosedAtMs(eventTimeMs);
+        recomputeEntityRollup(state);
+        out.collect(buildMutation(
+                state, null, false, false, null, null, "ENTITY_CANCELLED", event.getRelatedLinks()));
+    }
+
+    private MilestoneState findExplicitFailTriggerMilestone(
+            EntityState state,
+            CanonicalEvent event,
+            CompiledBlueprintRegistry registry) {
+        BlueprintSpec pinnedBp = state.getPinnedBlueprint();
+        if (pinnedBp == null || registry == null) {
+            return null;
+        }
+        for (StepSpec step : pinnedBp.getSteps()) {
+            TemplateSpec tmpl = registry.getTemplate(step.getTemplateId());
+            if (tmpl == null || tmpl.getFailTriggers().isEmpty()) {
+                continue;
+            }
+            if (CompiledBlueprintRegistry.matchesAnyTrigger(tmpl.getFailTriggers(), event)) {
+                MilestoneState ms = state.getMilestones().get(step.getStepId());
+                if (ms == null) {
+                    ms = createPendingMilestone(step);
+                    state.getMilestones().put(step.getStepId(), ms);
+                }
+                return ms;
+            }
+        }
+        return null;
+    }
 
     private void handleFalloutOverlay(
             EntityState state,
             CanonicalEvent event,
             CompiledBlueprintRegistry registry,
+            MilestoneState explicitTargetMs,
+            String source,
             long eventTimeMs,
             TimerService timerService,
             Collector<EntityMutation> out) throws Exception {
-        String falloutId = firstNonBlank(
-                event.getFalloutId(),
-                event.getProcessInstanceId(),
-                "FLT-" + firstNonBlank(event.getEventId(), String.valueOf(eventTimeMs)));
+        String effectiveSource = firstNonBlank(source, "FALLOUT_BPMN");
+        boolean isDomainOrigin = !"FALLOUT_BPMN".equalsIgnoreCase(effectiveSource);
 
-        MilestoneState targetMs = findFalloutTargetMilestone(state, event);
-        String normalizedStatus = normalizeFalloutStatus(event.getFalloutStatus(), event.getEventType());
+        MilestoneState targetMs = explicitTargetMs != null
+                ? explicitTargetMs
+                : findFalloutTargetMilestone(state, event, registry);
+        String effectiveErrorCode = firstNonBlank(
+                event.getErrorCode(),
+                isDomainOrigin ? event.getEventType() : null);
+        String sig = computeFalloutSignature(targetMs, event, null, effectiveErrorCode);
+
+        // Dedup for Domain Exceptions / Milestone Overrides:
+        // If an active fallout (BPMN or domain) with the same signature already exists,
+        // merge in place without double-counting, duplicating alerts, or triggering false boomerangs.
+        if (isDomainOrigin) {
+            FalloutState activeMatch = findActiveMatchingFallout(state, sig, targetMs, effectiveErrorCode, false, eventTimeMs);
+            if (activeMatch != null) {
+                activeMatch.setLastEventTimeMs(Math.max(activeMatch.getLastEventTimeMs(), eventTimeMs));
+                if (targetMs != null) {
+                    targetMs.setLastEventTimeMs(Math.max(targetMs.getLastEventTimeMs(), eventTimeMs));
+                    targetMs.setRetryCount(Math.max(targetMs.getRetryCount() + 1, event.getRetryCount()));
+                    if (!isBlank(effectiveErrorCode)) {
+                        targetMs.setLastErrorCode(effectiveErrorCode);
+                    }
+                }
+                recomputeEntityRollup(state);
+                out.collect(buildFalloutMutation(
+                        state, targetMs, activeMatch, false, null, null, "FALLOUT_UPDATED", event.getRelatedLinks()));
+                return;
+            }
+        }
+
+        String falloutId = isDomainOrigin
+                ? "EXC-" + state.getEntityKey() + "-" + (state.getTotalFalloutCount() + 1)
+                : firstNonBlank(
+                        event.getFalloutId(),
+                        event.getProcessInstanceId(),
+                        "FLT-" + firstNonBlank(event.getEventId(), String.valueOf(eventTimeMs)));
+
+        String normalizedStatus = isDomainOrigin
+                ? "OPEN"
+                : normalizeFalloutStatus(event.getFalloutStatus(), event.getEventType());
         boolean incomingResolved = "RESOLVED".equals(normalizedStatus) || "CANCELLED".equals(normalizedStatus);
 
         FalloutState flt = state.getFallouts().get(falloutId);
@@ -658,64 +766,93 @@ public class Stage3MilestoneEngineFunction
         boolean wasActive;
         boolean isBoomerangReopen = false;
         boolean staleAfterResolve = false;
+        boolean coalescedFromDomain = false;
 
         if (isNewFallout) {
-            String sig = computeFalloutSignature(targetMs, event, null);
+            // Coalesce/Promote: when Flowable BPMN fallout arrives while a matching-signature
+            // DOMAIN_EXCEPTION is already open, promote it into the authoritative BPMN falloutId
+            // (preserving earlier openedAtMs for true-impact MTTR and avoiding double-counting).
+            FalloutState coalescedExc = (!isDomainOrigin && !incomingResolved)
+                    ? findActiveMatchingFallout(state, sig, targetMs, effectiveErrorCode, true, eventTimeMs)
+                    : null;
+
             flt = new FalloutState();
             flt.setFalloutId(falloutId);
-            flt.setOpenedAtMs(eventTimeMs);
+            flt.setExceptionSource(effectiveSource);
             flt.setSignature(sig);
 
-            // Case A: New Fallout BPMN instance matching prior resolved signature (or same errorCode + milestoneId)
-            FalloutState latestPrior = null;
-            int maxOccurrence = 0;
-            for (FalloutState prior : state.getFallouts().values()) {
-                if (!"RESOLVED".equalsIgnoreCase(prior.getFalloutStatus())) {
-                    continue;
-                }
-                boolean sigMatch = !isBlank(sig) && sig.equalsIgnoreCase(prior.getSignature());
-                boolean errMsMatch = !isBlank(event.getErrorCode())
-                        && event.getErrorCode().equalsIgnoreCase(prior.getErrorCode())
-                        && targetMs != null
-                        && targetMs.getMilestoneId() != null
-                        && targetMs.getMilestoneId().equalsIgnoreCase(prior.getMilestoneId());
-                if (!sigMatch && !errMsMatch) {
-                    continue;
-                }
-                if (prior.getOccurrenceCount() > maxOccurrence) {
-                    maxOccurrence = prior.getOccurrenceCount();
-                }
-                if (latestPrior == null) {
-                    latestPrior = prior;
-                } else {
-                    long priorResolved = prior.getResolvedAtMs() != null
-                            ? prior.getResolvedAtMs()
-                            : prior.getLastEventTimeMs();
-                    long bestResolved = latestPrior.getResolvedAtMs() != null
-                            ? latestPrior.getResolvedAtMs()
-                            : latestPrior.getLastEventTimeMs();
-                    if (priorResolved > bestResolved
-                            || (priorResolved == bestResolved
-                                && prior.getOccurrenceCount() > latestPrior.getOccurrenceCount())) {
+            if (coalescedExc != null) {
+                coalescedFromDomain = true;
+                flt.setOpenedAtMs(Math.min(coalescedExc.getOpenedAtMs(), eventTimeMs));
+                flt.setOccurrenceCount(coalescedExc.getOccurrenceCount());
+                flt.setRepeatFallout(coalescedExc.isRepeatFallout());
+                flt.setPreviousFalloutId(coalescedExc.getPreviousFalloutId());
+                flt.setTimeSinceLastResolveMs(coalescedExc.getTimeSinceLastResolveMs());
+
+                // Close the temporary domain exception row in PostgreSQL so idx_entity_fallouts_active
+                // never double-counts it alongside the authoritative BPMN falloutId.
+                coalescedExc.setFalloutStatus("CANCELLED");
+                coalescedExc.setResolutionAction("COALESCED_TO_BPMN:" + falloutId);
+                coalescedExc.setResolvedAtMs(eventTimeMs);
+                coalescedExc.setMttrMs(0L);
+                coalescedExc.setLastEventTimeMs(Math.max(coalescedExc.getLastEventTimeMs(), eventTimeMs));
+                out.collect(buildFalloutMutation(
+                        state, targetMs, coalescedExc, false, null, null, "FALLOUT_COALESCED", null));
+            } else {
+                flt.setOpenedAtMs(eventTimeMs);
+
+                // Case A: New Fallout / Domain Exception matching prior resolved signature (or same errorCode + milestoneId)
+                FalloutState latestPrior = null;
+                int maxOccurrence = 0;
+                for (FalloutState prior : state.getFallouts().values()) {
+                    if (!"RESOLVED".equalsIgnoreCase(prior.getFalloutStatus())) {
+                        continue;
+                    }
+                    boolean sigMatch = !isBlank(sig) && sig.equalsIgnoreCase(prior.getSignature());
+                    boolean errMsMatch = !isBlank(effectiveErrorCode)
+                            && effectiveErrorCode.equalsIgnoreCase(prior.getErrorCode())
+                            && targetMs != null
+                            && targetMs.getMilestoneId() != null
+                            && targetMs.getMilestoneId().equalsIgnoreCase(prior.getMilestoneId());
+                    if (!sigMatch && !errMsMatch) {
+                        continue;
+                    }
+                    if (prior.getOccurrenceCount() > maxOccurrence) {
+                        maxOccurrence = prior.getOccurrenceCount();
+                    }
+                    if (latestPrior == null) {
                         latestPrior = prior;
+                    } else {
+                        long priorResolved = prior.getResolvedAtMs() != null
+                                ? prior.getResolvedAtMs()
+                                : prior.getLastEventTimeMs();
+                        long bestResolved = latestPrior.getResolvedAtMs() != null
+                                ? latestPrior.getResolvedAtMs()
+                                : latestPrior.getLastEventTimeMs();
+                        if (priorResolved > bestResolved
+                                || (priorResolved == bestResolved
+                                    && prior.getOccurrenceCount() > latestPrior.getOccurrenceCount())) {
+                            latestPrior = prior;
+                        }
                     }
                 }
+
+                if (latestPrior != null) {
+                    flt.setOccurrenceCount(Math.max(1, maxOccurrence) + 1);
+                    flt.setRepeatFallout(true);
+                    flt.setPreviousFalloutId(latestPrior.getFalloutId());
+                    if (latestPrior.getResolvedAtMs() != null) {
+                        flt.setTimeSinceLastResolveMs(Math.max(0L, eventTimeMs - latestPrior.getResolvedAtMs()));
+                    }
+                    state.setRepeatFalloutCount(state.getRepeatFalloutCount() + 1);
+                    if (!incomingResolved) {
+                        isBoomerangReopen = true;
+                    }
+                }
+
+                state.setTotalFalloutCount(state.getTotalFalloutCount() + 1);
             }
 
-            if (latestPrior != null) {
-                flt.setOccurrenceCount(Math.max(1, maxOccurrence) + 1);
-                flt.setRepeatFallout(true);
-                flt.setPreviousFalloutId(latestPrior.getFalloutId());
-                if (latestPrior.getResolvedAtMs() != null) {
-                    flt.setTimeSinceLastResolveMs(Math.max(0L, eventTimeMs - latestPrior.getResolvedAtMs()));
-                }
-                state.setRepeatFalloutCount(state.getRepeatFalloutCount() + 1);
-                if (!incomingResolved) {
-                    isBoomerangReopen = true;
-                }
-            }
-
-            state.setTotalFalloutCount(state.getTotalFalloutCount() + 1);
             state.getFallouts().put(falloutId, flt);
             wasActive = !incomingResolved;
         } else {
@@ -735,20 +872,23 @@ public class Stage3MilestoneEngineFunction
         if (!isBlank(event.getParentProcessInstanceId())) {
             flt.setParentProcessInstanceId(event.getParentProcessInstanceId());
         }
-        if (!isBlank(event.getFailedActivityId())) {
-            flt.setFailedActivityId(event.getFailedActivityId());
+        String effectiveFailedActivity = firstNonBlank(event.getFailedActivityId(), event.getActivityId());
+        if (!isBlank(effectiveFailedActivity)) {
+            flt.setFailedActivityId(effectiveFailedActivity);
         }
-        if (!isBlank(event.getErrorCode())) {
-            flt.setErrorCode(event.getErrorCode());
+        if (!isBlank(effectiveErrorCode)) {
+            flt.setErrorCode(effectiveErrorCode);
         }
         if (!isBlank(event.getAssignedQueue())) {
             flt.setAssignedQueue(event.getAssignedQueue());
+        } else if (isDomainOrigin && isBlank(flt.getAssignedQueue()) && !isBlank(event.getDomain())) {
+            flt.setAssignedQueue(event.getDomain().trim().toUpperCase(Locale.ROOT) + "_OPS");
         }
         if (!isBlank(event.getResolutionAction())) {
             flt.setResolutionAction(event.getResolutionAction());
         }
         if (isBlank(flt.getSignature()) || flt.getSignature().endsWith("::UNKNOWN")) {
-            flt.setSignature(computeFalloutSignature(targetMs, event, flt));
+            flt.setSignature(computeFalloutSignature(targetMs, event, flt, effectiveErrorCode));
         }
 
         // Out-of-order monotonic guard & Case B (same BPMN instance loops/reopens)
@@ -846,6 +986,10 @@ public class Stage3MilestoneEngineFunction
             if (!effectiveResolved) {
                 state.getAttributes().put("fallout_recovery_state", "OPEN");
                 if (targetMs != null) {
+                    if (targetMs.getStartedAtMs() == null) {
+                        // Anchor startedAt so a late out-of-order START event still rebases & re-anchors SLA timers
+                        targetMs.setStartedAtMs(eventTimeMs);
+                    }
                     if (targetMs.getPostFalloutWatchdogTs() != null) {
                         removeSingleTimer(
                                 targetMs.getPostFalloutWatchdogTs(),
@@ -857,7 +1001,9 @@ public class Stage3MilestoneEngineFunction
                     if (!isBlank(flt.getErrorCode())) {
                         targetMs.setLastErrorCode(flt.getErrorCode());
                     }
-                    if (event.getRetryCount() > targetMs.getRetryCount()) {
+                    if (isDomainOrigin) {
+                        targetMs.setRetryCount(Math.max(targetMs.getRetryCount() + 1, event.getRetryCount()));
+                    } else if (event.getRetryCount() > targetMs.getRetryCount()) {
                         targetMs.setRetryCount(event.getRetryCount());
                     }
                     if (!"COMPLETED".equals(targetMs.getStatus()) && !"BREACHED".equals(targetMs.getStatus())) {
@@ -944,7 +1090,8 @@ public class Stage3MilestoneEngineFunction
         boolean raiseAlert;
         String alertReason = null;
         String alertMessage = null;
-        if (staleAfterResolve) {
+        if (staleAfterResolve || coalescedFromDomain) {
+            // Suppress duplicate alert when promoting an already-alerted domain exception into Flowable BPMN
             raiseAlert = false;
         } else if (isBoomerangReopen) {
             raiseAlert = true;
@@ -955,12 +1102,34 @@ public class Stage3MilestoneEngineFunction
                     + (flt.getPreviousFalloutId() != null ? " after resolving " + flt.getPreviousFalloutId() : "");
         } else if (!effectiveResolved && "OPEN".equals(flt.getFalloutStatus())) {
             raiseAlert = true;
-            alertReason = firstNonBlank(flt.getErrorCode(), "FALLOUT_OPENED");
-            alertMessage = "Fallout " + falloutId + " opened on " + state.getEntityKey();
+            alertReason = firstNonBlank(flt.getErrorCode(), isDomainOrigin ? "DOMAIN_EXCEPTION" : "FALLOUT_OPENED");
+            alertMessage = firstNonBlank(
+                    event.getErrorMessage(),
+                    (isDomainOrigin ? "Exception " : "Fallout ") + falloutId + " opened on " + state.getEntityKey());
         } else {
             raiseAlert = false;
         }
 
+        out.collect(buildFalloutMutation(
+                state,
+                targetMs,
+                flt,
+                raiseAlert,
+                alertReason,
+                alertMessage,
+                "FALLOUT_UPDATED",
+                event.getRelatedLinks()));
+    }
+
+    private EntityMutation buildFalloutMutation(
+            EntityState state,
+            MilestoneState targetMs,
+            FalloutState flt,
+            boolean raiseAlert,
+            String alertReason,
+            String alertMessage,
+            String deltaEventType,
+            List<RelatedLink> relatedLinks) {
         EntityMutation mutation = buildMutation(
                 state,
                 targetMs,
@@ -968,8 +1137,8 @@ public class Stage3MilestoneEngineFunction
                 raiseAlert,
                 alertReason,
                 alertMessage,
-                "FALLOUT_UPDATED",
-                event.getRelatedLinks());
+                deltaEventType,
+                relatedLinks);
 
         mutation.setHasFalloutUpdate(true);
         mutation.setFalloutId(flt.getFalloutId());
@@ -988,6 +1157,7 @@ public class Stage3MilestoneEngineFunction
         mutation.setPreviousFalloutId(flt.getPreviousFalloutId());
         mutation.setTimeSinceLastResolveMs(flt.getTimeSinceLastResolveMs());
         mutation.setFalloutSignature(flt.getSignature());
+        mutation.setFalloutSource(firstNonBlank(flt.getExceptionSource(), "FALLOUT_BPMN"));
         mutation.setTotalEntityFalloutDurationMs(state.getTotalFalloutDurationMs());
         if (isBlank(mutation.getTemplateId()) && !isBlank(flt.getTemplateId())) {
             mutation.setTemplateId(flt.getTemplateId());
@@ -995,10 +1165,146 @@ public class Stage3MilestoneEngineFunction
         if (isBlank(mutation.getLastErrorCode()) && !isBlank(flt.getErrorCode())) {
             mutation.setLastErrorCode(flt.getErrorCode());
         }
-        out.collect(mutation);
+        return mutation;
     }
 
-    private MilestoneState findFalloutTargetMilestone(EntityState state, CanonicalEvent event) {
+    /**
+     * Finds an active fallout on {@code state} matching the incoming signature/milestone/errorCode
+     * (used for domain-exception dedup and Domain-to-BPMN coalescing).
+     */
+    private static FalloutState findActiveMatchingFallout(
+            EntityState state,
+            String incomingSig,
+            MilestoneState targetMs,
+            String incomingErrorCode,
+            boolean domainSynthesizedOnly,
+            long eventTimeMs) {
+        for (FalloutState existing : state.getFallouts().values()) {
+            if (!existing.isActive()) {
+                continue;
+            }
+            if (domainSynthesizedOnly && !existing.isDomainSynthesized()) {
+                continue;
+            }
+            if (!isBlank(incomingSig) && incomingSig.equalsIgnoreCase(existing.getSignature())) {
+                return existing;
+            }
+            boolean sameMilestone = targetMs != null
+                    && targetMs.getMilestoneId() != null
+                    && targetMs.getMilestoneId().equalsIgnoreCase(existing.getMilestoneId());
+            boolean sameTemplate = targetMs != null
+                    && targetMs.getTemplateId() != null
+                    && targetMs.getTemplateId().equalsIgnoreCase(existing.getTemplateId());
+            boolean sameError = !isBlank(incomingErrorCode)
+                    && incomingErrorCode.equalsIgnoreCase(existing.getErrorCode());
+
+            if (sameError && (sameMilestone || sameTemplate || existing.getMilestoneId() == null || targetMs == null)) {
+                return existing;
+            }
+            // When promoting a domain exception to Flowable BPMN within 60s on the exact same step,
+            // coalesce even if the domain event used its eventType as fallback errorCode while BPMN carries a richer code.
+            if (domainSynthesizedOnly
+                    && (sameMilestone || sameTemplate)
+                    && Math.abs(eventTimeMs - existing.getOpenedAtMs()) <= 60_000L) {
+                return existing;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Auto-resolves open domain-synthesized exceptions when the impacted milestone completes
+     * or the workflow advances past it in event time (so MTTR is captured accurately and future
+     * recurrences trigger Boomerang detection automatically).
+     */
+    private void autoResolveDomainExceptions(
+            EntityState state,
+            MilestoneState progressedMs,
+            boolean isCompletion,
+            long eventTimeMs,
+            Collector<EntityMutation> out) {
+        if (state.getFallouts().isEmpty() || progressedMs == null) {
+            return;
+        }
+        List<FalloutState> resolvedList = new ArrayList<>();
+        for (FalloutState flt : state.getFallouts().values()) {
+            if (!flt.isActive() || !flt.isDomainSynthesized()) {
+                continue;
+            }
+            // Event-time guard: an out-of-order earlier START event must NEVER resolve a later failure!
+            if (eventTimeMs < flt.getOpenedAtMs()) {
+                continue;
+            }
+            boolean sameStep = progressedMs.getMilestoneId().equals(flt.getMilestoneId());
+            boolean entityLevel = flt.getMilestoneId() == null;
+            int failedSeq = milestoneSeqOf(state, flt.getMilestoneId());
+            boolean passedFailedStep = failedSeq > 0 && progressedMs.getSequenceNo() > failedSeq;
+            boolean shouldResolve = (isCompletion && (sameStep || entityLevel || progressedMs.isTerminalMilestone()))
+                    || passedFailedStep;
+            if (!shouldResolve) {
+                continue;
+            }
+            flt.setFalloutStatus("RESOLVED");
+            flt.setResolutionAction("AUTO_RECOVERED");
+            flt.setResolvedAtMs(eventTimeMs);
+            long episodeMttr = Math.max(0L, eventTimeMs - flt.getOpenedAtMs());
+            flt.setMttrMs(episodeMttr);
+            flt.setLastEventTimeMs(Math.max(flt.getLastEventTimeMs(), eventTimeMs));
+            state.setTotalFalloutDurationMs(state.getTotalFalloutDurationMs() + episodeMttr);
+            MilestoneState failedMs = flt.getMilestoneId() != null
+                    ? state.getMilestones().get(flt.getMilestoneId())
+                    : null;
+            if (failedMs != null && "IN_FALLOUT".equals(failedMs.getStatus())) {
+                failedMs.setStatus("IN_PROGRESS");
+            }
+            resolvedList.add(flt);
+        }
+        if (resolvedList.isEmpty()) {
+            return;
+        }
+        boolean anyActiveFallout = false;
+        for (FalloutState f : state.getFallouts().values()) {
+            if (f.isActive()) {
+                anyActiveFallout = true;
+                break;
+            }
+        }
+        state.setHasActiveFallout(anyActiveFallout);
+        if (!anyActiveFallout) {
+            state.getAttributes().put("fallout_recovery_state", "RECOVERED");
+            state.getAttributes().put("fallout_recovered_at", java.time.Instant.ofEpochMilli(eventTimeMs).toString());
+        }
+        state.getAttributes().put("total_fallout_duration_ms", String.valueOf(state.getTotalFalloutDurationMs()));
+        recomputeEntityRollup(state);
+        for (FalloutState flt : resolvedList) {
+            MilestoneState targetMs = flt.getMilestoneId() != null
+                    ? state.getMilestones().get(flt.getMilestoneId())
+                    : progressedMs;
+            out.collect(buildFalloutMutation(
+                    state, targetMs, flt, false, null, null, "FALLOUT_UPDATED", null));
+        }
+    }
+
+    private static int milestoneSeqOf(EntityState state, String milestoneId) {
+        if (isBlank(milestoneId)) {
+            return -1;
+        }
+        MilestoneState ms = state.getMilestones().get(milestoneId);
+        return ms != null ? ms.getSequenceNo() : -1;
+    }
+
+    /**
+     * 5-step deterministic milestone attribution cascade (ADR-014):
+     * 1) Explicit failedTemplateId
+     * 2) failedActivityId / activityId -> pre-compiled templateId index
+     * 3) Source domain match (active steps first, then non-completed steps in same domain)
+     * 4) Any active/at-risk milestone
+     * 5) First non-completed milestone (or null for entity-level fallout)
+     */
+    private MilestoneState findFalloutTargetMilestone(
+            EntityState state,
+            CanonicalEvent event,
+            CompiledBlueprintRegistry registry) {
         // 1. Exact match by failedTemplateId
         if (!isBlank(event.getFailedTemplateId())) {
             for (MilestoneState ms : state.getMilestones().values()) {
@@ -1007,7 +1313,44 @@ public class Stage3MilestoneEngineFunction
                 }
             }
         }
-        // 2. Match currently failing/in-fallout/jeopardy/in-progress milestone
+        // 2. Match failedActivityId or activityId via pre-compiled template trigger index
+        String actId = firstNonBlank(event.getFailedActivityId(), event.getActivityId());
+        if (!isBlank(actId) && registry != null) {
+            String resolvedTemplateId = registry.resolveTemplateIdByActivity(actId);
+            if (!isBlank(resolvedTemplateId)) {
+                for (MilestoneState ms : state.getMilestones().values()) {
+                    if (resolvedTemplateId.equalsIgnoreCase(ms.getTemplateId())) {
+                        return ms;
+                    }
+                }
+            }
+        }
+        // 3. Domain-aware attribution (critical for parallel Fulfillment / Provisioning / Billing tracks)
+        String eventDomain = event.getDomain();
+        if (!isBlank(eventDomain)
+                && !"FALLOUT".equalsIgnoreCase(eventDomain)
+                && !"GENERAL".equalsIgnoreCase(eventDomain)) {
+            for (MilestoneState ms : state.getMilestones().values()) {
+                if (eventDomain.equalsIgnoreCase(ms.getDomain())
+                        && ("IN_FALLOUT".equals(ms.getStatus())
+                            || "JEOPARDY".equals(ms.getStatus())
+                            || "WARNING".equals(ms.getStatus())
+                            || "BREACHED".equals(ms.getStatus())
+                            || "IN_PROGRESS".equals(ms.getStatus())
+                            || "PAUSED".equals(ms.getStatus()))) {
+                    return ms;
+                }
+            }
+            for (MilestoneState ms : state.getMilestones().values()) {
+                if (eventDomain.equalsIgnoreCase(ms.getDomain())
+                        && !"COMPLETED".equals(ms.getStatus())
+                        && !"CANCELLED".equals(ms.getStatus())
+                        && !"SKIPPED".equals(ms.getStatus())) {
+                    return ms;
+                }
+            }
+        }
+        // 4. Match currently failing/in-fallout/jeopardy/in-progress milestone across any domain
         for (MilestoneState ms : state.getMilestones().values()) {
             if ("IN_FALLOUT".equals(ms.getStatus())
                     || "JEOPARDY".equals(ms.getStatus())
@@ -1021,9 +1364,9 @@ public class Stage3MilestoneEngineFunction
                 return ms;
             }
         }
-        // 3. Fallback to first non-completed milestone
+        // 5. Fallback to first non-completed milestone (or null for entity-level fallout)
         for (MilestoneState ms : state.getMilestones().values()) {
-            if (!"COMPLETED".equals(ms.getStatus())) {
+            if (!"COMPLETED".equals(ms.getStatus()) && !"CANCELLED".equals(ms.getStatus())) {
                 return ms;
             }
         }
@@ -1634,7 +1977,8 @@ public class Stage3MilestoneEngineFunction
     private static String computeFalloutSignature(
             MilestoneState targetMs,
             CanonicalEvent event,
-            FalloutState existing) {
+            FalloutState existing,
+            String effectiveErrorCode) {
         String stepKey = firstNonBlank(
                 targetMs != null ? targetMs.getTemplateId() : null,
                 targetMs != null ? targetMs.getMilestoneId() : null,
@@ -1645,6 +1989,7 @@ public class Stage3MilestoneEngineFunction
                 existing != null ? existing.getFailedActivityId() : null,
                 "ANY");
         String errKey = firstNonBlank(
+                effectiveErrorCode,
                 event != null ? event.getErrorCode() : null,
                 existing != null ? existing.getErrorCode() : null,
                 "UNKNOWN");

@@ -80,6 +80,8 @@ public class EntityMutation implements Serializable {
     private Long timeSinceLastResolveMs;
     private String falloutSignature;
     private long totalEntityFalloutDurationMs;
+    /** Canonical origin of fallout record: FALLOUT_BPMN, DOMAIN_EXCEPTION, or MILESTONE_OVERRIDE. */
+    private String falloutSource;
 
     // Optional Jeopardy Case (jeopardy_cases + jeopardy.alerts.out)
     private boolean hasJeopardyAlert;
@@ -229,6 +231,8 @@ public class EntityMutation implements Serializable {
     public void setFalloutSignature(String falloutSignature) { this.falloutSignature = falloutSignature; }
     public long getTotalEntityFalloutDurationMs() { return totalEntityFalloutDurationMs; }
     public void setTotalEntityFalloutDurationMs(long totalEntityFalloutDurationMs) { this.totalEntityFalloutDurationMs = totalEntityFalloutDurationMs; }
+    public String getFalloutSource() { return falloutSource; }
+    public void setFalloutSource(String falloutSource) { this.falloutSource = falloutSource; }
     public boolean isHasJeopardyAlert() { return hasJeopardyAlert; }
     public void setHasJeopardyAlert(boolean hasJeopardyAlert) { this.hasJeopardyAlert = hasJeopardyAlert; }
     public String getJourneyRole() { return journeyRole; }

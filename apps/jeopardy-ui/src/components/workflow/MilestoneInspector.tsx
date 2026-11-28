@@ -2,10 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   Plus,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Zap,
@@ -44,6 +47,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
 }) => {
   const [tab, setTab] = useState<'events' | 'sla' | 'settings'>('events');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [showAdvancedFailOverrides, setShowAdvancedFailOverrides] = useState(false);
 
   const accent = domainAccentClasses(node.domain);
 
@@ -378,7 +382,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                   Select or Add Events From JSON
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                  Paste any Kafka JSON, search nested fields, and bind Start / Complete / Fail triggers in 1 click.
+                  Paste any Kafka JSON, search nested fields, and bind Start &amp; Complete triggers in 1 click.
                 </p>
               </div>
               <span className="rounded-lg bg-blue-600 text-white px-2.5 py-1 text-[11px] font-medium shrink-0 group-hover:bg-blue-700">
@@ -406,15 +410,63 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
               node.completeTriggers,
             )}
 
-            {renderTriggerSection(
-              'fail',
-              'Fail / Exception Events',
-              'Triggers immediate Jeopardy alert or Fallout',
-              'Listens for explicit failure or exception payloads on the configured topic and JSONPath without waiting for a timeout.',
-              'Immediately marks this step Delayed/Blocked on the Order Tracker, opens a Jeopardy case, and streams a live SSE alert to Operations.',
-              'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
-              node.failTriggers,
-            )}
+            {/* Platform-Default Automatic Failure & Fallout Capture (ADR-014) */}
+            <div className="rounded-2xl border border-[#C4EED0] dark:border-[#1E4620] bg-[#E6F4EA]/60 dark:bg-[#0F2918]/50 p-3.5 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#137333] dark:text-[#81C995]" />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold text-[#0D5325] dark:text-[#A8DAB5]">
+                        Exceptions &amp; Fallouts
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-[#CEEAD6] dark:bg-[#1E4620] px-2 py-0.5 text-[10px] font-semibold text-[#0D5325] dark:text-[#A8DAB5]">
+                        Captured Automatically
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#1E4620]/90 dark:text-[#C4EED0]/80 mt-0.5 leading-relaxed">
+                      Flowable Fallout BPMNs and domain error events for this order or item attach,
+                      deduplicate, coalesce, and track repeat boomerangs automatically — no per-step
+                      failure rules needed. Configure source-level policies once under{' '}
+                      <strong>Integrations → Event Adapters</strong>.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-1 border-t border-[#C4EED0]/80 dark:border-[#1E4620]">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedFailOverrides((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#137333] dark:text-[#81C995] hover:underline"
+                >
+                  {showAdvancedFailOverrides ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                  Custom Exception Overrides (Optional)
+                  {node.failTriggers.length > 0 && (
+                    <span className="rounded-full bg-white/80 dark:bg-[#1E1F20] px-1.5 py-0.2 text-[10px] font-mono text-slate-700 dark:text-slate-300">
+                      {node.failTriggers.length}
+                    </span>
+                  )}
+                </button>
+                {showAdvancedFailOverrides && (
+                  <div className="mt-3 pt-2 border-t border-[#C4EED0]/60 dark:border-[#1E4620]/80">
+                    {renderTriggerSection(
+                      'fail',
+                      'Custom Exception Overrides',
+                      'Only needed for non-standard events without an errorCode or *_FAILED suffix',
+                      'Optional per-step escape hatch. Matched events still flow through the unified Fallout dedup, coalescing, and boomerang engine.',
+                      'Routes a non-standard business payload into the unified Fallout & Boomerang tracker on this milestone.',
+                      'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+                      node.failTriggers,
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </>
         )}
 
@@ -890,30 +942,22 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
             </div>
 
             {/* Behavioral Flags */}
-            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <label className="flex items-center justify-between text-xs cursor-pointer">
-                <span className="inline-flex items-center">
-                  Allow Fallout Management Overlay
+            <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-between rounded-xl bg-[#E6F4EA]/70 dark:bg-[#0F2918]/50 border border-[#C4EED0] dark:border-[#1E4620] px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-[#0D5325] dark:text-[#A8DAB5] font-medium">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  Fallout &amp; Exception Overlay
                   <InfoTooltip
-                    title="Fallout Management Overlay"
-                    definition="When enabled, Flowable falloutManagementBpmn exceptions occurring during this step correlate directly onto this milestone."
-                    impact="Shows the red 'Action Required' banner and 4-stage resolution track (Issue Detected -> Assigned to Ops -> Retrying -> Resolved) directly inside the Order Tracker."
+                    title="Automatic Fallout Management Overlay (ADR-014)"
+                    definition="Flowable falloutManagementBpmn and domain error events automatically correlate onto every tracked order, line item, and active milestone with built-in dedup, coalescing, and boomerang detection."
+                    impact="Eliminates per-step fallout configuration across 60+ workflows so no production fallout is ever silently dropped."
                     align="left"
                   />
                 </span>
-                <input
-                  type="checkbox"
-                  checked={node.falloutAttachable}
-                  onChange={(e) =>
-                    onChange({
-                      ...node,
-                      falloutAttachable: e.target.checked,
-                      templateModified: true,
-                    })
-                  }
-                  className="rounded border-slate-300 text-blue-600"
-                />
-              </label>
+                <span className="rounded-full bg-[#CEEAD6] dark:bg-[#1E4620] px-2 py-0.5 text-[10px] font-semibold text-[#0D5325] dark:text-[#A8DAB5]">
+                  Always On
+                </span>
+              </div>
               <label className="flex items-center justify-between text-xs cursor-pointer">
                 <span className="inline-flex items-center">
                   Pausable by Supplemental Change Order

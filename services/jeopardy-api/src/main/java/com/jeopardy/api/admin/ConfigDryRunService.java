@@ -299,7 +299,7 @@ public class ConfigDryRunService {
         // Standard 1-to-N emitRules (Order, Fraud, Payment, Fulfillment, Provisioning, Billing)
         if (adapterDef.has("emitRules") && adapterDef.get("emitRules").isArray()) {
             for (JsonNode rule : adapterDef.get("emitRules")) {
-                evaluateAdapterEmitRule(rootDoc, rule, canonicalEvents, relatedLinks, warnings);
+                evaluateAdapterEmitRule(rootDoc, adapterDef, rule, extractedFields, canonicalEvents, relatedLinks, warnings);
             }
         }
 
@@ -330,9 +330,20 @@ public class ConfigDryRunService {
         }
     }
 
+    private static final Set<String> DEFAULT_IGNORE_ERROR_CODES =
+            Set.of("0", "OK", "NONE", "SUCCESS", "NULL", "N/A");
+    private static final Set<String> DEFAULT_FAILURE_STATUSES =
+            Set.of("FAILED", "ERROR", "REJECTED", "DECLINED", "EXCEPTION", "FAULTED");
+    private static final List<String> DEFAULT_FAILURE_SUFFIXES =
+            List.of("_FAILED", "_REJECTED", "_DECLINED", "_EXCEPTION", "_ERROR", "_FAILURE");
+    private static final Set<String> DEFAULT_LIFECYCLE_CANCEL_EVENTS =
+            Set.of("ORDER_CANCELLED", "ENTITY_CANCELLED");
+
     private void evaluateAdapterEmitRule(
             Object rootDoc,
+            JsonNode adapterDef,
             JsonNode rule,
+            Map<String, Object> extractedFields,
             List<Map<String, Object>> canonicalEvents,
             List<Map<String, Object>> relatedLinks,
             List<String> warnings) {
@@ -399,6 +410,16 @@ public class ConfigDryRunService {
                 event.put("status", status);
             }
 
+            String errorCode = stringifyScalar(readItemOrRoot(rootDoc, item, rule.path("errorCodePath").asText(null), warnings));
+            if (isNotBlank(errorCode)) {
+                event.put("errorCode", errorCode);
+            }
+
+            String eventType = extractedFields.get("eventTypePath") != null
+                    ? String.valueOf(extractedFields.get("eventTypePath"))
+                    : stringifyScalar(readSingleSafe(rootDoc, "$.eventType", warnings, "eventType"));
+            applyDryRunFailureClassification(adapterDef, eventType, status, errorCode, event);
+
             Map<String, Object> dims = extractDimensionsFromNode(rootDoc, item, rule.get("dimensions"), warnings);
             if (!dims.isEmpty()) {
                 event.put("dimensions", dims);
@@ -410,6 +431,71 @@ public class ConfigDryRunService {
             event.put("relatedLinks", eventLinks);
             canonicalEvents.add(event);
         }
+    }
+
+    private void applyDryRunFailureClassification(
+            JsonNode adapterDef,
+            String eventType,
+            String status,
+            String errorCode,
+            Map<String, Object> event) {
+        JsonNode fd = adapterDef != null && adapterDef.has("failureDetection") && adapterDef.get("failureDetection").isObject()
+                ? adapterDef.get("failureDetection")
+                : null;
+        String mode = fd != null ? fd.path("mode").asText("AUTO").trim().toUpperCase(Locale.ROOT) : "AUTO";
+        String evTypeUpper = isNotBlank(eventType) ? eventType.trim().toUpperCase(Locale.ROOT) : "";
+
+        Set<String> cancelEvents = readUpperSetOrDefault(fd, "lifecycleCancelEvents", DEFAULT_LIFECYCLE_CANCEL_EVENTS);
+        if (!evTypeUpper.isEmpty() && cancelEvents.contains(evTypeUpper)) {
+            event.put("lifecycleCancel", true);
+            return;
+        }
+        if ("DISABLED".equals(mode)) {
+            return;
+        }
+        Set<String> nonBlocking = readUpperSetOrDefault(fd, "nonBlockingEventTypes", Collections.emptySet());
+        if (!evTypeUpper.isEmpty() && nonBlocking.contains(evTypeUpper)) {
+            return;
+        }
+        Set<String> explicitEvents = readUpperSetOrDefault(fd, "explicitFailureEvents", Collections.emptySet());
+        boolean matched = !evTypeUpper.isEmpty() && explicitEvents.contains(evTypeUpper);
+        if (!matched && "AUTO".equals(mode)) {
+            boolean errorCodePresent = fd == null || fd.path("errorCodePresent").asBoolean(true);
+            Set<String> ignoreCodes = readUpperSetOrDefault(fd, "ignoreErrorCodes", DEFAULT_IGNORE_ERROR_CODES);
+            Set<String> failStatuses = readUpperSetOrDefault(fd, "failureStatusValues", DEFAULT_FAILURE_STATUSES);
+            if (errorCodePresent && isNotBlank(errorCode) && !ignoreCodes.contains(errorCode.trim().toUpperCase(Locale.ROOT))) {
+                matched = true;
+            } else if (isNotBlank(status) && failStatuses.contains(status.trim().toUpperCase(Locale.ROOT))) {
+                matched = true;
+            } else if (!evTypeUpper.isEmpty()) {
+                List<String> suffixes = fd != null && fd.has("failureEventSuffixes") && fd.get("failureEventSuffixes").isArray()
+                        ? new ArrayList<>(readUpperSetOrDefault(fd, "failureEventSuffixes", Collections.emptySet()))
+                        : DEFAULT_FAILURE_SUFFIXES;
+                for (String suffix : suffixes) {
+                    if (evTypeUpper.endsWith(suffix)) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (matched) {
+            event.put("domainException", true);
+            event.put("exceptionSource", "DOMAIN_EXCEPTION");
+        }
+    }
+
+    private static Set<String> readUpperSetOrDefault(JsonNode parent, String field, Set<String> defaults) {
+        if (parent == null || !parent.has(field) || !parent.get(field).isArray()) {
+            return defaults;
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (JsonNode n : parent.get(field)) {
+            if (n != null && n.isTextual() && !n.asText().isBlank()) {
+                out.add(n.asText().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+        return out;
     }
 
     private void evaluateFlowableRule(

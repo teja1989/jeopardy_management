@@ -27,6 +27,15 @@ includeFilter:
     - "CHANGE_ORDER_COMPLETED"
     - "PROMO_ORDER_TRIGGERED"
 
+# Automatic adapter-level failure & lifecycle cancellation policy (ADR-014)
+# Keeps ORDER_CANCELLED as an entity lifecycle close instead of an operational fallout.
+failureDetection:
+  mode: "AUTO"
+  errorCodePresent: true
+  ignoreErrorCodes: ["0", "OK", "NONE", "SUCCESS"]
+  lifecycleCancelEvents:
+    - "ORDER_CANCELLED"
+
 # Declarative PII/PCI redaction applied before writing raw_events to ClickHouse
 redactPaths:
   - "$.order.customer.ssn"

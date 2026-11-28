@@ -279,12 +279,19 @@ public class EntityState implements Serializable {
         private String previousFalloutId;
         private Long timeSinceLastResolveMs;
         private long cumulativeMttrMs = 0L;
+        /** Origin of fallout: FALLOUT_BPMN (null/default for backward compat), DOMAIN_EXCEPTION, or MILESTONE_OVERRIDE. */
+        private String exceptionSource;
 
         public FalloutState() {}
 
         public boolean isActive() {
             return !"RESOLVED".equalsIgnoreCase(falloutStatus)
                     && !"CANCELLED".equalsIgnoreCase(falloutStatus);
+        }
+
+        public boolean isDomainSynthesized() {
+            return "DOMAIN_EXCEPTION".equalsIgnoreCase(exceptionSource)
+                    || "MILESTONE_OVERRIDE".equalsIgnoreCase(exceptionSource);
         }
 
         public String getFalloutId() { return falloutId; }
@@ -329,5 +336,7 @@ public class EntityState implements Serializable {
         public void setTimeSinceLastResolveMs(Long timeSinceLastResolveMs) { this.timeSinceLastResolveMs = timeSinceLastResolveMs; }
         public long getCumulativeMttrMs() { return cumulativeMttrMs; }
         public void setCumulativeMttrMs(long cumulativeMttrMs) { this.cumulativeMttrMs = cumulativeMttrMs; }
+        public String getExceptionSource() { return exceptionSource; }
+        public void setExceptionSource(String exceptionSource) { this.exceptionSource = exceptionSource; }
     }
 }

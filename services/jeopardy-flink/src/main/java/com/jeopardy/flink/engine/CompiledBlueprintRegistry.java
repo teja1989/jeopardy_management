@@ -47,6 +47,11 @@ public class CompiledBlueprintRegistry implements Serializable {
      * purpose: BlueprintSpec is stored in keyed state, so adding fields to it would break savepoint restore.
      */
     private final Map<String, String> workflowRolesByBlueprintId = new java.util.HashMap<>();
+    /**
+     * O(1) lookup from Flowable activityId (lowercased) -> canonical templateId, built from active templates.
+     * Kept outside BlueprintSpec so RocksDB savepoint restore stays 100% backward-compatible (ADR-014).
+     */
+    private final Map<String, String> templateIdByActivityId = new java.util.HashMap<>();
 
     public CompiledBlueprintRegistry(
             int bundleVersion,
@@ -159,6 +164,7 @@ public class CompiledBlueprintRegistry implements Serializable {
             CompiledBlueprintRegistry registry =
                     new CompiledBlueprintRegistry(bundleVersion, families, templates, byId, versioned, active);
             registry.workflowRolesByBlueprintId.putAll(roles);
+            registry.indexTemplateActivities(templates);
             return registry;
         } catch (Exception ex) {
             LOG.warn("Failed to parse config bundle JSON; keeping previous registry: {}", ex.getMessage());
@@ -274,6 +280,49 @@ public class CompiledBlueprintRegistry implements Serializable {
     /** Workflow Studio role (PRIMARY_CUSTOMER / LINKED_COMPANION / CHANGE_SUPPLEMENTAL), or null if not configured. */
     public String getWorkflowRole(String blueprintId) {
         return blueprintId == null ? null : workflowRolesByBlueprintId.get(blueprintId);
+    }
+
+    /** Resolves a Flowable activityId to its canonical milestone templateId in O(1) (ADR-014). */
+    public String resolveTemplateIdByActivity(String activityId) {
+        if (activityId == null || activityId.isBlank()) {
+            return null;
+        }
+        return templateIdByActivityId.get(activityId.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private void indexTemplateActivities(Map<String, TemplateSpec> templatesMap) {
+        if (templatesMap == null || templatesMap.isEmpty()) {
+            return;
+        }
+        for (TemplateSpec tmpl : templatesMap.values()) {
+            if (tmpl == null || tmpl.getTemplateId() == null) {
+                continue;
+            }
+            indexTriggerActivities(tmpl.getStartTriggers(), tmpl.getTemplateId());
+            indexTriggerActivities(tmpl.getCompleteTriggers(), tmpl.getTemplateId());
+            indexTriggerActivities(tmpl.getFailTriggers(), tmpl.getTemplateId());
+        }
+    }
+
+    private void indexTriggerActivities(List<TriggerSpec> triggers, String templateId) {
+        if (triggers == null || triggers.isEmpty()) {
+            return;
+        }
+        for (TriggerSpec t : triggers) {
+            if (t == null) {
+                continue;
+            }
+            if (t.activityIdDirect != null && !t.activityIdDirect.isBlank()) {
+                templateIdByActivityId.putIfAbsent(t.activityIdDirect.trim().toLowerCase(Locale.ROOT), templateId);
+            }
+            if (t.predicatePath != null && ("$.activityId".equals(t.predicatePath) || "activityId".equals(t.predicatePath))) {
+                for (String val : t.predicateValues) {
+                    if (val != null && !val.isBlank()) {
+                        templateIdByActivityId.putIfAbsent(val.trim().toLowerCase(Locale.ROOT), templateId);
+                    }
+                }
+            }
+        }
     }
 
     private static BlueprintSpec parseBlueprint(

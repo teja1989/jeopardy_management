@@ -489,6 +489,9 @@ public class BatchedPostgresSink extends RichSinkFunction<EntityMutation> implem
                 if (m.getFalloutSignature() != null) {
                     details.put("signature", m.getFalloutSignature());
                 }
+                if (m.getFalloutSource() != null) {
+                    details.put("source", m.getFalloutSource());
+                }
                 details.put("totalEntityFalloutDurationMs", m.getTotalEntityFalloutDurationMs());
 
                 ps.setString(1, m.getFalloutId());

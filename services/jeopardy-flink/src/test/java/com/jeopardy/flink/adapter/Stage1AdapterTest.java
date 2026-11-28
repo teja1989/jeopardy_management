@@ -887,6 +887,149 @@ class Stage1AdapterTest {
         assertEquals("ORD-90125", allThreeLinks.get("PARTNER_VERIFIED_ORDER"));
     }
 
+    @Test
+    void adapterFailureDetectionAutoCapturesDomainFailuresBypassesNoiseAndSeparatesLifecycleCancel() {
+        String bundleJson = """
+            {
+              "bundleVersion": 14,
+              "adapters": [
+                {
+                  "adapterId": "adapter-order-domain",
+                  "sourceTopic": "domain.order.events",
+                  "active": true,
+                  "definition": {
+                    "adapterId": "adapter-order-domain",
+                    "sourceTopic": "domain.order.events",
+                    "domain": "ORDER",
+                    "includeFilter": {
+                      "eventTypePath": "$.eventType",
+                      "allowedValues": ["ORDER_SUBMITTED", "ORDER_COMPLETED"]
+                    },
+                    "failureDetection": {
+                      "mode": "AUTO",
+                      "errorCodePresent": true,
+                      "ignoreErrorCodes": ["0", "OK"],
+                      "lifecycleCancelEvents": ["ORDER_CANCELLED"]
+                    },
+                    "commonFields": {
+                      "eventIdPath": "$.eventId",
+                      "eventTimePath": "$.eventTime",
+                      "eventTypePath": "$.eventType"
+                    },
+                    "emitRules": [
+                      {
+                        "ruleId": "emit-order",
+                        "entityLevel": "ORDER",
+                        "entityKeyTemplate": "{$.order.orderId}",
+                        "orderTypePath": "$.order.orderType",
+                        "errorCodePath": "$.order.errorCode"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "adapterId": "adapter-domain-fraud",
+                  "sourceTopic": "domain.fraud.events",
+                  "active": true,
+                  "definition": {
+                    "adapterId": "adapter-domain-fraud",
+                    "sourceTopic": "domain.fraud.events",
+                    "domain": "FRAUD",
+                    "includeFilter": {
+                      "eventTypePath": "$.eventType",
+                      "allowedValues": ["FRAUD_CHECK_STARTED", "FRAUD_CHECK_APPROVED", "FRAUD_MANUAL_REVIEW"]
+                    },
+                    "failureDetection": {
+                      "mode": "AUTO",
+                      "errorCodePresent": true,
+                      "ignoreErrorCodes": ["0", "OK"],
+                      "nonBlockingEventTypes": ["FRAUD_MANUAL_REVIEW"]
+                    },
+                    "commonFields": {
+                      "eventIdPath": "$.eventId",
+                      "eventTimePath": "$.eventTime",
+                      "eventTypePath": "$.eventType"
+                    },
+                    "emitRules": [
+                      {
+                        "ruleId": "emit-fraud",
+                        "entityLevel": "ORDER",
+                        "entityKeyTemplate": "{$.fraud.orderId}",
+                        "errorCodePath": "$.fraud.reasonCode"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+            """;
+
+        CompiledAdapterRegistry registry = CompiledAdapterRegistry.fromBundleJson(bundleJson);
+
+        // 1. Brand-new unconfigured failure event bypasses includeFilter and is auto-tagged DOMAIN_EXCEPTION
+        String unconfiguredFailJson = """
+            {
+              "eventId": "ev-fail-1",
+              "eventTime": "2026-11-28T10:00:00Z",
+              "eventType": "FRAUD_PROVIDER_TIMEOUT_FAILED",
+              "fraud": { "orderId": "ORD-AUTO-1", "reasonCode": "ERR_FRAUD_TIMEOUT" }
+            }
+            """;
+        AdapterEvaluationResult failRes = registry.evaluate(
+                new RawKafkaMessage("domain.fraud.events", unconfiguredFailJson, BASE_INGEST_MS, 0, 1L));
+        assertFalse(failRes.isNoise(), "Failure suffix event must bypass O(1) noise filter in AUTO mode");
+        assertEquals(1, failRes.getCanonicalEvents().size());
+        CanonicalEvent failEv = failRes.getCanonicalEvents().get(0);
+        assertTrue(failEv.isDomainException());
+        assertFalse(failEv.isLifecycleCancel());
+        assertEquals("DOMAIN_EXCEPTION", failEv.getExceptionSource());
+        assertEquals("ERR_FRAUD_TIMEOUT", failEv.getErrorCode());
+
+        // 2. Non-blocking event (FRAUD_MANUAL_REVIEW) is NOT tagged as domainException
+        String reviewJson = """
+            {
+              "eventId": "ev-rev-1",
+              "eventTime": "2026-11-28T10:01:00Z",
+              "eventType": "FRAUD_MANUAL_REVIEW",
+              "fraud": { "orderId": "ORD-AUTO-1", "reasonCode": "MANUAL_HOLD" }
+            }
+            """;
+        AdapterEvaluationResult revRes = registry.evaluate(
+                new RawKafkaMessage("domain.fraud.events", reviewJson, BASE_INGEST_MS, 0, 2L));
+        assertEquals(1, revRes.getCanonicalEvents().size());
+        assertFalse(revRes.getCanonicalEvents().get(0).isDomainException());
+
+        // 3. Ignored benign errorCode ("OK") is NOT tagged as domainException
+        String okCodeJson = """
+            {
+              "eventId": "ev-ok-1",
+              "eventTime": "2026-11-28T10:02:00Z",
+              "eventType": "FRAUD_CHECK_APPROVED",
+              "fraud": { "orderId": "ORD-AUTO-1", "reasonCode": "OK" }
+            }
+            """;
+        AdapterEvaluationResult okRes = registry.evaluate(
+                new RawKafkaMessage("domain.fraud.events", okCodeJson, BASE_INGEST_MS, 0, 3L));
+        assertEquals(1, okRes.getCanonicalEvents().size());
+        assertFalse(okRes.getCanonicalEvents().get(0).isDomainException());
+
+        // 4. ORDER_CANCELLED bypasses noise filter and is classified as lifecycleCancel (NOT operational fallout)
+        String cancelJson = """
+            {
+              "eventId": "ev-can-1",
+              "eventTime": "2026-11-28T10:03:00Z",
+              "eventType": "ORDER_CANCELLED",
+              "order": { "orderId": "ORD-AUTO-1", "orderType": "SALES" }
+            }
+            """;
+        AdapterEvaluationResult cancelRes = registry.evaluate(
+                new RawKafkaMessage("domain.order.events", cancelJson, BASE_INGEST_MS, 0, 4L));
+        assertFalse(cancelRes.isNoise());
+        assertEquals(1, cancelRes.getCanonicalEvents().size());
+        assertTrue(cancelRes.getCanonicalEvents().get(0).isLifecycleCancel());
+        assertFalse(cancelRes.getCanonicalEvents().get(0).isDomainException());
+    }
+
     private static final Queue<CanonicalEvent> COLLECTED_EVENTS = new ConcurrentLinkedQueue<>();
     private static final Queue<RawAuditRecord> COLLECTED_AUDITS = new ConcurrentLinkedQueue<>();
     private static final Queue<DlqMessage> COLLECTED_DLQS = new ConcurrentLinkedQueue<>();

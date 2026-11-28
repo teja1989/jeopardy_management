@@ -7,12 +7,19 @@ import {
   Rocket,
   Save,
   Shield,
+  ShieldAlert,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { createAdapterVersion, publishConfigs } from '../../api/client';
 import type { EventAdapterRecord, JsonSearchMatch } from '../../api/types';
-import { DOMAINS, buildAvailableTopics } from './workflowModels';
+import {
+  DOMAINS,
+  buildAvailableTopics,
+  parseFailureDetection,
+  serializeFailureDetection,
+  type FailureDetectionMode,
+} from './workflowModels';
 import { InfoTooltip } from '../InfoTooltip';
 import { JsonEventPickerModal } from './JsonEventPickerModal';
 
@@ -72,6 +79,14 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
     { key: 'order_channel', path: '$.order.channel' },
     { key: 'donor_carrier', path: '$.item.portIn.donorCarrier' },
   ]);
+
+  // Adapter-scoped Automatic Failure & Exception Detection policy (ADR-014)
+  const [failDetectMode, setFailDetectMode] = useState<FailureDetectionMode>('AUTO');
+  const [failDetectErrorCodePresent, setFailDetectErrorCodePresent] = useState<boolean>(true);
+  const [failDetectIgnoreCodes, setFailDetectIgnoreCodes] = useState<string>('0, OK, NONE, SUCCESS');
+  const [failDetectNonBlocking, setFailDetectNonBlocking] = useState<string>('');
+  const [failDetectCancelEvents, setFailDetectCancelEvents] = useState<string>('ORDER_CANCELLED');
+  const [failDetectExtra, setFailDetectExtra] = useState<Record<string, unknown>>({});
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -174,6 +189,15 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
     setEmitRulesList(rules);
     setSelectedRuleIndex(0);
     applyRuleFieldsToForm(rules[0]);
+
+    const fd = parseFailureDetection(defClone.failureDetection);
+    setFailDetectMode(fd.mode);
+    setFailDetectErrorCodePresent(fd.errorCodePresent);
+    setFailDetectIgnoreCodes(fd.ignoreErrorCodes.join(', '));
+    setFailDetectNonBlocking(fd.nonBlockingEventTypes.join(', '));
+    setFailDetectCancelEvents(fd.lifecycleCancelEvents.join(', '));
+    setFailDetectExtra(fd.extra ?? {});
+
     setStatusMsg(null);
     setErrorMsg(null);
   };
@@ -206,6 +230,12 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
     setEmitRulesList([starterRule]);
     setSelectedRuleIndex(0);
     applyRuleFieldsToForm(starterRule);
+    setFailDetectMode('AUTO');
+    setFailDetectErrorCodePresent(true);
+    setFailDetectIgnoreCodes('0, OK, NONE, SUCCESS');
+    setFailDetectNonBlocking('');
+    setFailDetectCancelEvents('ORDER_CANCELLED');
+    setFailDetectExtra({});
     setStatusMsg(null);
     setErrorMsg(null);
   };
@@ -338,6 +368,25 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
               : '$.eventType',
           allowedValues,
         };
+      }
+
+      const hasFalloutOverlay =
+        String(baseDef.overlayMode ?? '').toUpperCase() === 'FALLOUT_OVERLAY' ||
+        Boolean(baseDef.falloutExtraction && typeof baseDef.falloutExtraction === 'object');
+      if (!hasFalloutOverlay) {
+        const splitCsv = (raw: string) =>
+          raw
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        definition.failureDetection = serializeFailureDetection({
+          mode: failDetectMode,
+          errorCodePresent: failDetectErrorCodePresent,
+          ignoreErrorCodes: splitCsv(failDetectIgnoreCodes),
+          nonBlockingEventTypes: splitCsv(failDetectNonBlocking),
+          lifecycleCancelEvents: splitCsv(failDetectCancelEvents),
+          extra: failDetectExtra,
+        });
       }
 
       let nextEmitRules = emitRulesList;
@@ -664,6 +713,89 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
             className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-mono"
           />
         </div>
+
+        {/* Adapter-Scoped Automatic Failure & Exception Detection (ADR-014) */}
+        {String(loadedDefinition?.overlayMode ?? '').toUpperCase() !== 'FALLOUT_OVERLAY' &&
+          !loadedDefinition?.falloutExtraction && (
+            <div className="rounded-2xl border border-[#C4EED0] dark:border-[#1E4620] bg-[#E6F4EA]/40 dark:bg-[#0F2918]/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-[#137333] dark:text-[#81C995]" />
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Automatic Failure &amp; Exception Detection (Source-Level)
+                  </span>
+                  <InfoTooltip
+                    title="Zero-Config Exception Capture (ADR-014)"
+                    definition="Configure exception detection once per Kafka topic instead of per workflow or milestone. Detected failures flow through the unified Fallout dedup, BPMN coalescing, auto-resolution, and Boomerang engine."
+                    impact="Every new workflow automatically captures operational failures on Day 1 while lifecycle cancellations (e.g. ORDER_CANCELLED) remain cleanly separated from Fallout KPIs."
+                    align="left"
+                  />
+                </div>
+                <select
+                  value={failDetectMode}
+                  onChange={(e) => setFailDetectMode(e.target.value as FailureDetectionMode)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium"
+                >
+                  <option value="AUTO">AUTO (Recommended — Error Codes + *_FAILED)</option>
+                  <option value="EXPLICIT_ONLY">EXPLICIT_ONLY</option>
+                  <option value="DISABLED">DISABLED</option>
+                </select>
+              </div>
+
+              {failDetectMode !== 'DISABLED' && (
+                <div className="space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={failDetectErrorCodePresent}
+                      onChange={(e) => setFailDetectErrorCodePresent(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    Auto-capture any event carrying a non-blank <code className="font-mono text-[11px]">errorCode</code>
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-medium text-slate-500 mb-1">
+                        Ignore Error Codes
+                      </label>
+                      <input
+                        type="text"
+                        value={failDetectIgnoreCodes}
+                        onChange={(e) => setFailDetectIgnoreCodes(e.target.value)}
+                        placeholder="0, OK, NONE, SUCCESS"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-medium text-slate-500 mb-1">
+                        Non-Blocking Events (Skip Fallout)
+                      </label>
+                      <input
+                        type="text"
+                        value={failDetectNonBlocking}
+                        onChange={(e) => setFailDetectNonBlocking(e.target.value)}
+                        placeholder="e.g. FRAUD_MANUAL_REVIEW"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-medium text-slate-500 mb-1">
+                        Lifecycle Cancel Events (Not Fallout)
+                      </label>
+                      <input
+                        type="text"
+                        value={failDetectCancelEvents}
+                        onChange={(e) => setFailDetectCancelEvents(e.target.value)}
+                        placeholder="ORDER_CANCELLED"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
         {/* Dimensions & PII Redaction */}
         <div

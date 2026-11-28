@@ -23,6 +23,14 @@ adapters:
         - "FRAUD_CHECK_APPROVED"
         - "FRAUD_MANUAL_REVIEW"
         - "FRAUD_CHECK_REJECTED"
+    # Automatic failure detection (ADR-014): FRAUD_CHECK_REJECTED and any event carrying
+    # a non-blank reasonCode are captured automatically; FRAUD_MANUAL_REVIEW is a normal review hold.
+    failureDetection:
+      mode: "AUTO"
+      errorCodePresent: true
+      ignoreErrorCodes: ["0", "OK", "NONE", "SUCCESS"]
+      nonBlockingEventTypes:
+        - "FRAUD_MANUAL_REVIEW"
     redactPaths:
       - "$.fraud.applicantSsn"
       - "$.fraud.deviceFingerprintIp"

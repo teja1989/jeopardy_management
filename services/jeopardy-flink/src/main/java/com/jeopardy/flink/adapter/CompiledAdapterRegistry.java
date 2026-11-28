@@ -286,7 +286,8 @@ public final class CompiledAdapterRegistry {
                 ? stringifyScalar(adapter.commonFields.activityTypePath.read(rootDoc, rootDoc))
                 : stringifyScalar(DEFAULT_ACTIVITY_TYPE_PATH.read(rootDoc, rootDoc));
 
-        if (adapter.includeFilter.isNoise(filterEventType, activityType)) {
+        if (adapter.includeFilter.isNoise(filterEventType, activityType)
+                && !adapter.failureDetection.bypassesNoiseFilter(filterEventType)) {
             RawAuditRecord noiseAudit = buildAuditRecord(
                     adapter, rootDoc, rawJson, sourceTopic, ingestTimeMs,
                     filterEventType, Collections.emptyList(), true);
@@ -388,6 +389,7 @@ public final class CompiledAdapterRegistry {
                 Map<String, String> dims = extractDimensions(rule.dimensions, rootDoc, item);
                 ev.setDimensions(dims);
 
+                adapter.failureDetection.applyTo(ev);
                 out.add(ev);
             }
         }
@@ -457,6 +459,7 @@ public final class CompiledAdapterRegistry {
         Map<String, String> dims = extractDimensions(rule.dimensions, rootDoc, rootDoc);
         ev.setDimensions(dims);
 
+        adapter.failureDetection.applyTo(ev);
         out.add(ev);
     }
 
@@ -488,6 +491,7 @@ public final class CompiledAdapterRegistry {
 
         CanonicalEvent ev = createBaseEvent(adapter, common, sourceTopic, ingestTimeMs);
         ev.setFalloutOverlay(true);
+        ev.setExceptionSource("FALLOUT_BPMN");
         ev.setWalkParentProcessInstanceId(cfg.walkParentProcessInstanceId);
         ev.setOooBufferSeconds(cfg.oooBufferSeconds);
 
@@ -1513,6 +1517,206 @@ public final class CompiledAdapterRegistry {
         }
     }
 
+    /**
+     * Adapter-scoped automatic failure &amp; exception detection policy (ADR-014).
+     *
+     * <p>Moves exception capture from O(Workflows x Milestones) to O(Topics): every adapter
+     * defaults to {@code mode: AUTO}, automatically tagging events with meaningful error codes,
+     * failure statuses, or failure event suffixes as {@code DOMAIN_EXCEPTION} while keeping
+     * lifecycle cancellations (e.g. {@code ORDER_CANCELLED}) separate from operational fallouts.
+     */
+    private static final class CompiledFailureDetection {
+        private static final Set<String> DEFAULT_IGNORE_ERROR_CODES =
+                Set.of("0", "OK", "NONE", "SUCCESS", "NULL", "N/A");
+        private static final Set<String> DEFAULT_FAILURE_STATUSES =
+                Set.of("FAILED", "ERROR", "REJECTED", "DECLINED", "EXCEPTION", "FAULTED");
+        private static final List<String> DEFAULT_FAILURE_SUFFIXES =
+                List.of("_FAILED", "_REJECTED", "_DECLINED", "_EXCEPTION", "_ERROR", "_FAILURE");
+        private static final Set<String> DEFAULT_LIFECYCLE_CANCEL_EVENTS =
+                Set.of("ORDER_CANCELLED", "ENTITY_CANCELLED");
+
+        final String mode; // AUTO | EXPLICIT_ONLY | DISABLED
+        final boolean falloutOverlayAdapter;
+        final boolean errorCodePresent;
+        final boolean bypassNoiseFilterForFailures;
+        final Set<String> ignoreErrorCodes;
+        final Set<String> failureStatusValues;
+        final List<String> failureEventSuffixes;
+        final Set<String> explicitFailureEvents;
+        final Set<String> nonBlockingEventTypes;
+        final Set<String> lifecycleCancelEvents;
+
+        private CompiledFailureDetection(
+                String mode,
+                boolean falloutOverlayAdapter,
+                boolean errorCodePresent,
+                boolean bypassNoiseFilterForFailures,
+                Set<String> ignoreErrorCodes,
+                Set<String> failureStatusValues,
+                List<String> failureEventSuffixes,
+                Set<String> explicitFailureEvents,
+                Set<String> nonBlockingEventTypes,
+                Set<String> lifecycleCancelEvents) {
+            this.mode = mode;
+            this.falloutOverlayAdapter = falloutOverlayAdapter;
+            this.errorCodePresent = errorCodePresent;
+            this.bypassNoiseFilterForFailures = bypassNoiseFilterForFailures;
+            this.ignoreErrorCodes = ignoreErrorCodes;
+            this.failureStatusValues = failureStatusValues;
+            this.failureEventSuffixes = failureEventSuffixes;
+            this.explicitFailureEvents = explicitFailureEvents;
+            this.nonBlockingEventTypes = nonBlockingEventTypes;
+            this.lifecycleCancelEvents = lifecycleCancelEvents;
+        }
+
+        static CompiledFailureDetection compile(JsonNode node, boolean falloutOverlayAdapter) {
+            if (node == null || !node.isObject()) {
+                return new CompiledFailureDetection(
+                        "AUTO",
+                        falloutOverlayAdapter,
+                        true,
+                        !falloutOverlayAdapter,
+                        DEFAULT_IGNORE_ERROR_CODES,
+                        DEFAULT_FAILURE_STATUSES,
+                        DEFAULT_FAILURE_SUFFIXES,
+                        Collections.emptySet(),
+                        Collections.emptySet(),
+                        DEFAULT_LIFECYCLE_CANCEL_EVENTS);
+            }
+            String rawMode = node.path("mode").asText("AUTO").trim().toUpperCase(Locale.ROOT);
+            String mode = ("EXPLICIT_ONLY".equals(rawMode) || "DISABLED".equals(rawMode)) ? rawMode : "AUTO";
+            boolean errorCodePresent = node.path("errorCodePresent").asBoolean(true);
+            boolean bypassNoise = node.path("bypassNoiseFilterForFailures")
+                    .asBoolean(!falloutOverlayAdapter && !"DISABLED".equals(mode));
+
+            Set<String> ignoreCodes = node.has("ignoreErrorCodes")
+                    ? toUpperSet(readStringSet(node.get("ignoreErrorCodes")))
+                    : DEFAULT_IGNORE_ERROR_CODES;
+            Set<String> failStatuses = node.has("failureStatusValues")
+                    ? toUpperSet(readStringSet(node.get("failureStatusValues")))
+                    : DEFAULT_FAILURE_STATUSES;
+            List<String> failSuffixes = node.has("failureEventSuffixes")
+                    ? toUpperList(readStringSet(node.get("failureEventSuffixes")))
+                    : DEFAULT_FAILURE_SUFFIXES;
+            Set<String> explicitEvents = toUpperSet(readStringSet(node.get("explicitFailureEvents")));
+            Set<String> nonBlocking = toUpperSet(readStringSet(node.get("nonBlockingEventTypes")));
+            Set<String> cancelEvents = node.has("lifecycleCancelEvents")
+                    ? toUpperSet(readStringSet(node.get("lifecycleCancelEvents")))
+                    : DEFAULT_LIFECYCLE_CANCEL_EVENTS;
+
+            return new CompiledFailureDetection(
+                    mode,
+                    falloutOverlayAdapter,
+                    errorCodePresent,
+                    bypassNoise,
+                    ignoreCodes,
+                    failStatuses,
+                    failSuffixes,
+                    explicitEvents,
+                    nonBlocking,
+                    cancelEvents);
+        }
+
+        boolean bypassesNoiseFilter(String rawEventType) {
+            if (falloutOverlayAdapter || !bypassNoiseFilterForFailures || !isNotBlank(rawEventType)) {
+                return false;
+            }
+            String upper = rawEventType.trim().toUpperCase(Locale.ROOT);
+            if (lifecycleCancelEvents.contains(upper)) {
+                return true;
+            }
+            if ("DISABLED".equals(mode) || nonBlockingEventTypes.contains(upper)) {
+                return false;
+            }
+            if (explicitFailureEvents.contains(upper)) {
+                return true;
+            }
+            if ("AUTO".equals(mode)) {
+                for (String suffix : failureEventSuffixes) {
+                    if (upper.endsWith(suffix)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        void applyTo(CanonicalEvent ev) {
+            if (ev == null || ev.isFalloutOverlay()) {
+                return;
+            }
+            String evTypeUpper = isNotBlank(ev.getEventType())
+                    ? ev.getEventType().trim().toUpperCase(Locale.ROOT)
+                    : "";
+            if (!evTypeUpper.isEmpty() && lifecycleCancelEvents.contains(evTypeUpper)) {
+                ev.setLifecycleCancel(true);
+                return;
+            }
+            if ("DISABLED".equals(mode)) {
+                return;
+            }
+            if (!evTypeUpper.isEmpty() && nonBlockingEventTypes.contains(evTypeUpper)) {
+                return;
+            }
+            boolean matched = !evTypeUpper.isEmpty() && explicitFailureEvents.contains(evTypeUpper);
+            if (!matched && "AUTO".equals(mode)) {
+                if (errorCodePresent && isMeaningfulErrorCode(ev.getErrorCode())) {
+                    matched = true;
+                } else if (isNotBlank(ev.getStatus())
+                        && failureStatusValues.contains(ev.getStatus().trim().toUpperCase(Locale.ROOT))) {
+                    matched = true;
+                } else if (!evTypeUpper.isEmpty()) {
+                    for (String suffix : failureEventSuffixes) {
+                        if (evTypeUpper.endsWith(suffix)) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (matched) {
+                ev.setDomainException(true);
+                ev.setExceptionSource("DOMAIN_EXCEPTION");
+                if (!isNotBlank(ev.getErrorCode()) && !evTypeUpper.isEmpty()) {
+                    ev.setErrorCode(evTypeUpper);
+                }
+            }
+        }
+
+        private boolean isMeaningfulErrorCode(String raw) {
+            if (!isNotBlank(raw)) {
+                return false;
+            }
+            return !ignoreErrorCodes.contains(raw.trim().toUpperCase(Locale.ROOT));
+        }
+
+        private static Set<String> toUpperSet(Set<String> src) {
+            if (src == null || src.isEmpty()) {
+                return Collections.emptySet();
+            }
+            Set<String> out = new HashSet<>(src.size());
+            for (String s : src) {
+                if (isNotBlank(s)) {
+                    out.add(s.trim().toUpperCase(Locale.ROOT));
+                }
+            }
+            return Collections.unmodifiableSet(out);
+        }
+
+        private static List<String> toUpperList(Set<String> src) {
+            if (src == null || src.isEmpty()) {
+                return Collections.emptyList();
+            }
+            List<String> out = new ArrayList<>(src.size());
+            for (String s : src) {
+                if (isNotBlank(s)) {
+                    out.add(s.trim().toUpperCase(Locale.ROOT));
+                }
+            }
+            return Collections.unmodifiableList(out);
+        }
+    }
+
     private static final class CompiledAdapter {
         final String adapterId;
         final String sourceTopic;
@@ -1525,6 +1729,7 @@ public final class CompiledAdapterRegistry {
         final CompiledProcessRule wildcardProcessRule;
         final boolean falloutMode;
         final CompiledFalloutConfig falloutConfig;
+        final CompiledFailureDetection failureDetection;
 
         private CompiledAdapter(
                 String adapterId,
@@ -1537,7 +1742,8 @@ public final class CompiledAdapterRegistry {
                 Map<String, CompiledProcessRule> processRulesByKey,
                 CompiledProcessRule wildcardProcessRule,
                 boolean falloutMode,
-                CompiledFalloutConfig falloutConfig) {
+                CompiledFalloutConfig falloutConfig,
+                CompiledFailureDetection failureDetection) {
             this.adapterId = adapterId;
             this.sourceTopic = sourceTopic;
             this.domain = domain;
@@ -1549,6 +1755,7 @@ public final class CompiledAdapterRegistry {
             this.wildcardProcessRule = wildcardProcessRule;
             this.falloutMode = falloutMode;
             this.falloutConfig = falloutConfig;
+            this.failureDetection = failureDetection;
         }
 
         static CompiledAdapter compile(String adapterId, String sourceTopic, JsonNode def) {
@@ -1594,6 +1801,7 @@ public final class CompiledAdapterRegistry {
             boolean isFallout = "FALLOUT_OVERLAY".equalsIgnoreCase(def.path("overlayMode").asText(""))
                     || (def.has("falloutExtraction") && def.get("falloutExtraction").isObject());
             CompiledFalloutConfig falloutCfg = isFallout ? new CompiledFalloutConfig(def) : null;
+            CompiledFailureDetection failDet = CompiledFailureDetection.compile(def.get("failureDetection"), isFallout);
 
             return new CompiledAdapter(
                     adapterId,
@@ -1606,7 +1814,8 @@ public final class CompiledAdapterRegistry {
                     procRules,
                     wildcard,
                     isFallout,
-                    falloutCfg);
+                    falloutCfg,
+                    failDet);
         }
     }
 

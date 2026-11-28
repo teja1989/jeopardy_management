@@ -54,6 +54,12 @@ public class CanonicalEvent implements Serializable {
     private String failedTemplateId;
     private String linkedChangeOrderId;
     private String severity;
+    /** True when Stage 1 adapter failureDetection classified this non-overlay event as an operational exception. */
+    private boolean domainException;
+    /** True when Stage 1 adapter failureDetection classified this event as an entity lifecycle cancellation (not a fallout). */
+    private boolean lifecycleCancel;
+    /** Canonical source of exception/fallout: FALLOUT_BPMN, DOMAIN_EXCEPTION, or MILESTONE_OVERRIDE. */
+    private String exceptionSource;
 
     private List<RelatedLink> relatedLinks = new ArrayList<>();
     private Map<String, String> dimensions = new HashMap<>();
@@ -140,6 +146,12 @@ public class CanonicalEvent implements Serializable {
     public void setLinkedChangeOrderId(String linkedChangeOrderId) { this.linkedChangeOrderId = linkedChangeOrderId; }
     public String getSeverity() { return severity; }
     public void setSeverity(String severity) { this.severity = severity; }
+    public boolean isDomainException() { return domainException; }
+    public void setDomainException(boolean domainException) { this.domainException = domainException; }
+    public boolean isLifecycleCancel() { return lifecycleCancel; }
+    public void setLifecycleCancel(boolean lifecycleCancel) { this.lifecycleCancel = lifecycleCancel; }
+    public String getExceptionSource() { return exceptionSource; }
+    public void setExceptionSource(String exceptionSource) { this.exceptionSource = exceptionSource; }
     public List<RelatedLink> getRelatedLinks() { return relatedLinks; }
     public void setRelatedLinks(List<RelatedLink> relatedLinks) { this.relatedLinks = relatedLinks; }
     public Map<String, String> getDimensions() { return dimensions; }
