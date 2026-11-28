@@ -142,28 +142,10 @@ PARTITION BY toYYYYMM(hour)
 ORDER BY (order_family, order_type, account_type, channel, hour)
 SETTINGS index_granularity = 8192;
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS jeopardy.mv_exec_summary_hourly
-TO jeopardy.exec_summary_hourly_agg
-AS
-SELECT
-    toStartOfHour(event_time)           AS hour,
-    order_family,
-    order_type,
-    account_type,
-    channel,
-    countState()                        AS event_count,
-    sumState(is_completed)              AS completed_count,
-    sumState(is_breached)               AS breached_count,
-    sumState(has_fallout)               AS fallout_count,
-    quantileState(0.50)(duration_ms)    AS p50_duration_ms,
-    quantileState(0.90)(duration_ms)    AS p90_duration_ms
-FROM jeopardy.milestone_telemetry
-GROUP BY
-    hour,
-    order_family,
-    order_type,
-    account_type,
-    channel;
+-- Superseded by mv_exec_summary_hourly_v2 (section 5): the v1 rollup has no journey_role, so it
+-- cannot separate customer orders from companion workload. The v1 table is kept for history;
+-- its MV is dropped so nothing writes to it any more.
+DROP VIEW IF EXISTS jeopardy.mv_exec_summary_hourly;
 
 
 -- -----------------------------------------------------------------------------
@@ -248,3 +230,95 @@ GROUP BY
     error_code,
     order_type,
     account_type;
+
+
+-- -----------------------------------------------------------------------------
+-- 5. CUSTOMER JOURNEY ROLE (ADR-013): customer orders vs companion workload
+--    journey_role: CUSTOMER  = order the customer submitted (+ its line items)
+--                  COMPANION = order created by the business for a customer order
+--    anchor_order_id: the customer order a row belongs to.
+--    Rows written before this change default to CUSTOMER.
+--
+--    DEPLOY NOTE: apply with the Flink job stopped (it must be redeployed anyway to
+--    emit the new columns). The one-time backfill below runs before the v2 MV exists,
+--    so telemetry inserted between the two statements would be missing from the
+--    rollup (it stays in milestone_telemetry).
+-- -----------------------------------------------------------------------------
+ALTER TABLE jeopardy.milestone_telemetry
+    ADD COLUMN IF NOT EXISTS journey_role LowCardinality(String) DEFAULT 'CUSTOMER';
+ALTER TABLE jeopardy.milestone_telemetry
+    ADD COLUMN IF NOT EXISTS anchor_order_id String DEFAULT '';
+ALTER TABLE jeopardy.fallout_events
+    ADD COLUMN IF NOT EXISTS journey_role LowCardinality(String) DEFAULT 'CUSTOMER';
+ALTER TABLE jeopardy.fallout_events
+    ADD COLUMN IF NOT EXISTS anchor_order_id String DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS jeopardy.schema_migrations
+(
+    id          String,
+    applied_at  DateTime('UTC') DEFAULT now()
+)
+ENGINE = ReplacingMergeTree
+ORDER BY id;
+
+CREATE TABLE IF NOT EXISTS jeopardy.exec_summary_hourly_agg_v2
+(
+    hour              DateTime('UTC'),
+    journey_role      LowCardinality(String),
+    order_family      LowCardinality(String),
+    order_type        LowCardinality(String),
+    account_type      LowCardinality(String),
+    channel           LowCardinality(String),
+    event_count       AggregateFunction(count),
+    completed_count   AggregateFunction(sum, UInt8),
+    breached_count    AggregateFunction(sum, UInt8),
+    fallout_count     AggregateFunction(sum, UInt8),
+    p50_duration_ms   AggregateFunction(quantile(0.50), UInt64),
+    p90_duration_ms   AggregateFunction(quantile(0.90), UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMM(hour)
+ORDER BY (journey_role, order_family, order_type, account_type, channel, hour)
+SETTINGS index_granularity = 8192;
+
+-- One-time backfill of the v2 rollup from raw telemetry (idempotent via schema_migrations).
+INSERT INTO jeopardy.exec_summary_hourly_agg_v2
+SELECT
+    toStartOfHour(event_time)           AS hour,
+    journey_role,
+    order_family,
+    order_type,
+    account_type,
+    channel,
+    countState()                        AS event_count,
+    sumState(is_completed)              AS completed_count,
+    sumState(is_breached)               AS breached_count,
+    sumState(has_fallout)               AS fallout_count,
+    quantileState(0.50)(duration_ms)    AS p50_duration_ms,
+    quantileState(0.90)(duration_ms)    AS p90_duration_ms
+FROM jeopardy.milestone_telemetry
+WHERE (SELECT count() FROM jeopardy.schema_migrations WHERE id = 'exec_summary_hourly_agg_v2_backfill') = 0
+GROUP BY hour, journey_role, order_family, order_type, account_type, channel;
+
+INSERT INTO jeopardy.schema_migrations (id)
+SELECT 'exec_summary_hourly_agg_v2_backfill'
+WHERE (SELECT count() FROM jeopardy.schema_migrations WHERE id = 'exec_summary_hourly_agg_v2_backfill') = 0;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS jeopardy.mv_exec_summary_hourly_v2
+TO jeopardy.exec_summary_hourly_agg_v2
+AS
+SELECT
+    toStartOfHour(event_time)           AS hour,
+    journey_role,
+    order_family,
+    order_type,
+    account_type,
+    channel,
+    countState()                        AS event_count,
+    sumState(is_completed)              AS completed_count,
+    sumState(is_breached)               AS breached_count,
+    sumState(has_fallout)               AS fallout_count,
+    quantileState(0.50)(duration_ms)    AS p50_duration_ms,
+    quantileState(0.90)(duration_ms)    AS p90_duration_ms
+FROM jeopardy.milestone_telemetry
+GROUP BY hour, journey_role, order_family, order_type, account_type, channel;

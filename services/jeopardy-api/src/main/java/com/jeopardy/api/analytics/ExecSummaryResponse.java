@@ -13,7 +13,14 @@ public record ExecSummaryResponse(
         Map<String, String> appliedFilters,
         Totals totals,
         List<SliceMetric> slices,
-        List<HourlyTrendPoint> hourlyTrend
+        List<HourlyTrendPoint> hourlyTrend,
+        /** CUSTOMER (default), COMPANION or ALL: which side of the journey split totals/slices/trend cover. */
+        String journeyScope,
+        /**
+         * Companion workload (orders the business created for customer orders), reported separately so it never
+         * inflates customer order KPIs. Present when journeyScope is CUSTOMER or ALL; null for COMPANION.
+         */
+        Totals companionWorkload
 ) {
     public record Totals(
             long liveOpenCount,

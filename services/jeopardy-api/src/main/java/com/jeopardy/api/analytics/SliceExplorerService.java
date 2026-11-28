@@ -198,6 +198,27 @@ public class SliceExplorerService {
             String status,
             Map<String, String> allQueryParams,
             int limit) {
+        return getSliceBreakdown(rawGroupBy, from, to, fallbackHours, orderFamily, orderType, itemType,
+                accountType, channel, region, status, allQueryParams, limit, JourneyScope.CUSTOMER);
+    }
+
+    /** Slice breakdown for one side of the customer-journey split (ADR-013); customer orders by default. */
+    public SliceBreakdownResponse getSliceBreakdown(
+            String rawGroupBy,
+            Instant from,
+            Instant to,
+            Integer fallbackHours,
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            String status,
+            Map<String, String> allQueryParams,
+            int limit,
+            JourneyScope scope) {
+        final JourneyScope safeScope = scope != null ? scope : JourneyScope.CUSTOMER;
 
         long startNs = System.nanoTime();
         int safeLimit = Math.max(1, Math.min(limit, 100));
@@ -217,7 +238,7 @@ public class SliceExplorerService {
         long nowMs = System.currentTimeMillis();
         String cacheKey = buildSliceCacheKey(
                 groupBy, from, to, hrs, safeFrom, safeTo, orderFamily, orderType, itemType,
-                accountType, channel, region, status, dims, safeLimit);
+                accountType, channel, region, status, dims, safeLimit) + "|scope=" + safeScope;
         CachedSlice cached = sliceCache.get(cacheKey);
         if (cached != null && cached.expiresAtMs() > nowMs) {
             return cached.value();
@@ -245,6 +266,7 @@ public class SliceExplorerService {
         appendPgEq(pgWhere, pgParams, "account_type", "accountType", accountType);
         appendPgEq(pgWhere, pgParams, "channel", "channel", channel);
         appendPgEq(pgWhere, pgParams, "region", "region", region);
+        appendPgEq(pgWhere, pgParams, "journey_role", "journeyRole", safeScope.filterValue());
         if (status != null && !status.isBlank()) {
             String st = status.trim().toUpperCase(Locale.ROOT);
             if ("ATTENTION".equals(st)) {
@@ -310,7 +332,7 @@ public class SliceExplorerService {
                 ? CompletableFuture.supplyAsync(
                                 () -> queryClickHouseLatencyBySlice(
                                         groupBy, queryFrom, queryTo, orderFamily, orderType, itemType,
-                                        accountType, channel, region, dims),
+                                        accountType, channel, region, dims, safeScope),
                                 queryExecutor)
                         .orTimeout(CH_QUERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                 : null;
@@ -434,7 +456,8 @@ public class SliceExplorerService {
             String accountType,
             String channel,
             String region,
-            Map<String, String> dims) {
+            Map<String, String> dims,
+            JourneyScope scope) {
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("fromEpoch", from.getEpochSecond())
@@ -456,6 +479,7 @@ public class SliceExplorerService {
         appendPgEq(where, params, "account_type", "accountType", accountType);
         appendPgEq(where, params, "channel", "channel", channel);
         appendPgEq(where, params, "region", "region", region);
+        appendPgEq(where, params, "journey_role", "journeyRole", scope != null ? scope.filterValue() : null);
         int idx = 0;
         for (Map.Entry<String, String> d : dims.entrySet()) {
             queryBuilder.validateDimensionKey(d.getKey());

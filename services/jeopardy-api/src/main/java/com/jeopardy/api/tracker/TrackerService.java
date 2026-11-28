@@ -159,8 +159,22 @@ public class TrackerService {
             String region,
             java.time.Instant from,
             java.time.Instant to) {
+        return getTimelineHistogram(orderFamily, orderType, itemType, accountType, channel, region, from, to,
+                com.jeopardy.api.analytics.JourneyScope.ALL);
+    }
+
+    public TimelineHistogramResponse getTimelineHistogram(
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            java.time.Instant from,
+            java.time.Instant to,
+            com.jeopardy.api.analytics.JourneyScope scope) {
         return repository.queryTimelineHistogram(
-                orderFamily, orderType, itemType, accountType, channel, region, from, to);
+                orderFamily, orderType, itemType, accountType, channel, region, from, to, scope);
     }
 
     public CustomerJourneyResponse getCustomerJourneys(String customerId) {
@@ -898,13 +912,10 @@ public class TrackerService {
         Map<String, Set<String>> companionIdsByParentOrder = new LinkedHashMap<>();
         Set<String> companionOrderIds = new LinkedHashSet<>();
         for (EntityRelationshipDto r : rels) {
-            String rt = r.relationType() != null ? r.relationType().toUpperCase() : "";
-            if ("TRIGGERED_BY_ORDER".equals(rt)
-                    || "TRIGGERED_BY_ITEM".equals(rt)
-                    || "BUNDLED_FEATURE".equals(rt)
-                    || "BUNDLED_LINE_ITEM".equals(rt)
-                    || "CHANGE_ORDER_OF".equals(rt)
-                    || "CHILD_WORK_ORDER".equals(rt)) {
+            // Accept both adapter link names (TRIGGERED_BY_ORDER, CHANGE_ORDER_OF, ...) and the normalized DB
+            // values the Flink sink stores (INTERNAL_TRIGGERED, CHANGE_ORDER, ...). Previously only BUNDLED_FEATURE
+            // matched stored rows, so insurance/change-order companions were never counted.
+            if (JourneyRelations.isCompanionLink(r.relationType())) {
                 String srcOrder = extractRootOrderId(r.sourceEntityKey());
                 String tgtOrder = extractRootOrderId(r.targetEntityKey());
                 if (!srcOrder.equals(tgtOrder)) {

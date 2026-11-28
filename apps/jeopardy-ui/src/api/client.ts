@@ -12,6 +12,8 @@ import type {
   ClusterScanSummary,
   CustomerJourneyResponse,
   CustomerOrdersResponse,
+  JourneyResponse,
+  JourneyScopeParam,
   DevOpsBottlenecksResponse,
   DryRunRequest,
   DryRunResponse,
@@ -41,6 +43,7 @@ import type {
 const API_BASE = '/api/v1';
 
 export interface ExecSummaryQuery {
+  journeyRole?: JourneyScopeParam;
   hours?: number;
   from?: string;
   to?: string;
@@ -91,6 +94,7 @@ export interface TrackerQueueQuery {
 }
 
 export interface SliceBreakdownQuery {
+  journeyRole?: JourneyScopeParam;
   groupBy: string;
   from?: string;
   to?: string;
@@ -314,6 +318,7 @@ export function getExecSummary(query: ExecSummaryQuery = {}): Promise<ExecSummar
     channel: query.channel,
     region: query.region,
     status: query.status,
+    journeyRole: query.journeyRole,
   };
   if (query.dimKey && query.dimKey.trim() && query.dimVal && query.dimVal.trim()) {
     params[`dim.${query.dimKey.trim()}`] = query.dimVal.trim();
@@ -390,6 +395,7 @@ export function searchTrackerQueue(query: TrackerQueueQuery = {}): Promise<Queue
 }
 
 export function getTimelineHistogram(query: {
+  journeyRole?: JourneyScopeParam;
   orderFamily?: string;
   orderType?: string;
   itemType?: string;
@@ -430,6 +436,7 @@ export function getSliceBreakdown(query: SliceBreakdownQuery): Promise<SliceBrea
     region: query.region,
     status: query.status,
     limit: query.limit ?? 50,
+    journeyRole: query.journeyRole,
   };
   if (query.dimKey && query.dimKey.trim() && query.dimVal && query.dimVal.trim()) {
     params[`dim.${query.dimKey.trim()}`] = query.dimVal.trim();
@@ -443,6 +450,11 @@ export function getCustomerJourneys(customerId: string): Promise<CustomerJourney
   return fetchJson<CustomerJourneyResponse>(
     `${API_BASE}/customers/${encodeURIComponent(customerId)}/journeys`,
   );
+}
+
+/** Customer journey for any member key (order, line item, or companion such as INS-77301). */
+export function getJourney(entityKey: string): Promise<JourneyResponse> {
+  return fetchJson<JourneyResponse>(`${API_BASE}/journeys/${encodeURIComponent(entityKey)}`);
 }
 
 export function getCustomerOrders(customerId: string): Promise<CustomerOrdersResponse> {

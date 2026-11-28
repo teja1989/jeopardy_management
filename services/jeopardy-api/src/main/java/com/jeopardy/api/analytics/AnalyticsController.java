@@ -49,6 +49,7 @@ public class AnalyticsController {
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "CUSTOMER") String journeyRole,
             @RequestParam Map<String, String> allQueryParams) {
         return sliceExplorerService.getSliceBreakdown(
                 groupBy,
@@ -63,7 +64,8 @@ public class AnalyticsController {
                 region,
                 status,
                 allQueryParams,
-                limit);
+                limit,
+                JourneyScope.parse(journeyRole, JourneyScope.CUSTOMER));
     }
 
     private static java.time.Instant parseInstant(String raw) {
@@ -89,6 +91,7 @@ public class AnalyticsController {
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "CUSTOMER") String journeyRole,
             @RequestParam Map<String, String> allQueryParams) {
         return analyticsService.getExecSummary(
                 hours,
@@ -101,7 +104,8 @@ public class AnalyticsController {
                 channel,
                 region,
                 status,
-                allQueryParams);
+                allQueryParams,
+                JourneyScope.parse(journeyRole, JourneyScope.CUSTOMER));
     }
 
     @GetMapping("/analytics/devops-bottlenecks")

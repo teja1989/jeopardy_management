@@ -18,14 +18,26 @@ public class TrackerController {
     private final TrackerService trackerService;
     private final AdminConfigService adminConfigService;
     private final AnalyticsQueryBuilder analyticsQueryBuilder;
+    private final JourneyService journeyService;
 
     public TrackerController(
             TrackerService trackerService,
             AdminConfigService adminConfigService,
-            AnalyticsQueryBuilder analyticsQueryBuilder) {
+            AnalyticsQueryBuilder analyticsQueryBuilder,
+            JourneyService journeyService) {
         this.trackerService = trackerService;
         this.adminConfigService = adminConfigService;
         this.analyticsQueryBuilder = analyticsQueryBuilder;
+        this.journeyService = journeyService;
+    }
+
+    /**
+     * Customer journey for any member key (order, line item or companion such as INS-77301): the anchor order,
+     * its items and companions, each measured on its own SLA, plus the journey-level SLA and what is holding it.
+     */
+    @GetMapping("/journeys/{entityKey}")
+    public JourneyResponse getJourney(@PathVariable String entityKey) {
+        return journeyService.getJourney(entityKey);
     }
 
     /**
@@ -73,10 +85,14 @@ public class TrackerController {
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
+            @RequestParam(required = false) String to,
+            @RequestParam(defaultValue = "ALL") String journeyRole) {
+        // ALL by default: this also backs the Orders page, which lists companions (linked to their parent).
+        // The Overview passes journeyRole=CUSTOMER so companions do not inflate order volume (ADR-013).
         return trackerService.getTimelineHistogram(
                 orderFamily, orderType, itemType, accountType, channel, region,
-                parseInstant(from), parseInstant(to));
+                parseInstant(from), parseInstant(to),
+                com.jeopardy.api.analytics.JourneyScope.parse(journeyRole, com.jeopardy.api.analytics.JourneyScope.ALL));
     }
 
     private static java.time.Instant parseInstant(String raw) {

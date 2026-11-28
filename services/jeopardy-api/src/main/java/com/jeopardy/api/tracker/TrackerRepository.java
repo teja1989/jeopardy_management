@@ -284,6 +284,20 @@ public class TrackerRepository {
             String region,
             Instant from,
             Instant to) {
+        return queryTimelineHistogram(orderFamily, orderType, itemType, accountType, channel, region, from, to,
+                com.jeopardy.api.analytics.JourneyScope.ALL);
+    }
+
+    public TimelineHistogramResponse queryTimelineHistogram(
+            String orderFamily,
+            String orderType,
+            String itemType,
+            String accountType,
+            String channel,
+            String region,
+            Instant from,
+            Instant to,
+            com.jeopardy.api.analytics.JourneyScope scope) {
         long startNs = System.nanoTime();
         Instant safeTo = to != null ? to : Instant.now();
         Instant safeFrom = from != null ? from : safeTo.minusSeconds(7L * 24L * 3600L);
@@ -319,6 +333,10 @@ public class TrackerRepository {
         if (region != null && !region.isBlank()) {
             where.append(" AND region = :region");
             params.addValue("region", region.trim());
+        }
+        if (scope != null && scope != com.jeopardy.api.analytics.JourneyScope.ALL) {
+            where.append(" AND journey_role = :journeyRole");
+            params.addValue("journeyRole", scope.filterValue());
         }
 
         String sql = "SELECT date_trunc('" + granularity + "', created_at) AS bucket_start,"
