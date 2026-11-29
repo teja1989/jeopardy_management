@@ -161,6 +161,55 @@ yq '.grafana' deploy/k8s/bi/superset-grafana-values.yaml | \
 
 ---
 
+## Kafka TLS (AWS MSK with a truststore)
+
+Jeopardy only **reads** your MSK topics, in its own consumer group. It never writes to them, and it does not change partitioning or other teams' offsets.
+
+### Variables
+
+The same names are used by the Flink job and the API.
+
+| Variable | Meaning |
+|---|---|
+| `<P>SECURITY_PROTOCOL` | `PLAINTEXT` (default) or `SSL`. SASL is rejected; it is not supported yet. |
+| `<P>SSL_TRUSTSTORE_LOCATION` | JKS, PKCS12 or PEM CA file. If unset with `SSL`, the JVM's default CAs are used. Those already trust the Amazon roots on MSK broker certificates. |
+| `<P>SSL_TRUSTSTORE_TYPE` | Optional. Inferred from the extension: `.jks` gives JKS, `.p12`/`.pfx` give PKCS12, `.pem`/`.crt`/`.cer` give PEM. |
+| `<P>SSL_TRUSTSTORE_PASSWORD` or `<P>SSL_TRUSTSTORE_PASSWORD_FILE` | Not used for PEM. Prefer `_FILE` with a Vault-mounted file. |
+| `<P>SSL_KEYSTORE_LOCATION`, `_TYPE`, `_PASSWORD[_FILE]`, `<P>SSL_KEY_PASSWORD[_FILE]` | Only for mutual TLS. A keystore password is required. |
+
+Prefixes:
+- **Flink:** `SOURCE_KAFKA_` for the MSK topics you read, and `INTERNAL_KAFKA_` for the Jeopardy bus.
+- **API:** `KAFKA_` (its bootstrap variable is `KAFKA_BOOTSTRAP_SERVERS`).
+
+A prefix is used only when its `SECURITY_PROTOCOL` is set; otherwise every setting comes from `KAFKA_*`. Settings are never mixed between the two groups.
+
+Guarantees:
+- Broker hostname verification is always on, and no setting turns it off.
+- A missing or unreadable file stops the job or the API at startup, with the variable named. Passwords are never logged.
+
+### Steps
+
+1. **Build the truststore** from the CA your MSK brokers chain to. You can also skip this step and mount the PEM file directly.
+   ```bash
+   keytool -importcert -noprompt -alias msk-ca -file msk-ca.pem \
+     -keystore kafka.truststore.jks -storetype JKS -storepass "$TRUSTSTORE_PASSWORD"
+   ```
+2. **Store it in Vault** and sync it to a Kubernetes Secret named `jeopardy-kafka-tls`, using Vault Secrets Operator or External Secrets. The Secret needs these keys:
+   - `kafka.truststore.jks`, base64.
+   - `truststore-password`.
+
+   Do not commit the file or the password.
+3. **Point Flink at port 9094,** MSK's TLS listener (9092 is plaintext). `deploy/k8s/flink/flink-deployment.yaml` already:
+   - mounts the Secret at `/etc/jeopardy/kafka-tls` on both the JobManager and the TaskManagers;
+   - sets `SOURCE_KAFKA_SECURITY_PROTOCOL=SSL` and the truststore variables.
+4. **Check the startup log.** The JobManager log shows:
+   `Kafka security: source=SSL (settings from SOURCE_KAFKA_*), truststore=/etc/jeopardy/kafka-tls/kafka.truststore.jks (JKS), client certificate=none`
+5. **If the handshake fails:**
+   - `PKIX path building failed` means the truststore lacks the broker's CA.
+   - `No subject alternative names matching` means the bootstrap host name is not in the broker certificate. Use the MSK broker DNS names, not IPs or aliases.
+
+---
+
 ## Part 3: Cloud Foundry Deployment (`jeopardy-api` & `jeopardy-ui`)
 
 Stateless Spring Boot 3 API/SSE and React Staticfile UI run cleanly on **Cloud Foundry (TAS/PCF)** with zero-downtime rolling deploys, HTTP/2 SSE (`25s` heartbeat for GoRouter compatibility), and App Autoscaler (`2 → 12` instances).

@@ -87,6 +87,22 @@ spec:
     resource:
       memory: "2048m"
       cpu: 1
+    # The job's main() runs here and checks the Kafka truststore at submission, so the JobManager needs the mount too.
+    podTemplate:
+      spec:
+        containers:
+          - name: flink-main-container
+            volumeMounts:
+              - name: kafka-tls
+                mountPath: /etc/jeopardy/kafka-tls
+                readOnly: true
+        volumes:
+          - name: kafka-tls
+            secret:
+              # Synced from Vault (Vault Secrets Operator / External Secrets). Keys: kafka.truststore.jks
+              # (or a PEM CA file) and truststore-password. See deploy/README.md "Kafka TLS (AWS MSK)".
+              secretName: jeopardy-kafka-tls
+              defaultMode: 0440
 
   taskManager:
     resource:
@@ -112,7 +128,14 @@ spec:
               - name: onnx-models
                 mountPath: /opt/flink/models
                 readOnly: true
+              - name: kafka-tls
+                mountPath: /etc/jeopardy/kafka-tls
+                readOnly: true
         volumes:
+          - name: kafka-tls
+            secret:
+              secretName: jeopardy-kafka-tls
+              defaultMode: 0440
           - name: rocksdb-local-ssd
             ephemeral:
               volumeClaimTemplate:
@@ -148,12 +171,26 @@ spec:
             # --- Strict Read-Only Upstream MSK vs. Dedicated Internal Bus Separation ---
             # Upstream Enterprise AWS MSK is 100% READ-ONLY: Flink ONLY consumes the 8 source
             # domain/Flowable event topics here and NEVER creates topics or writes messages to MSK.
+            # MSK's TLS listener is port 9094 (9092 is plaintext).
             - name: SOURCE_KAFKA_BOOTSTRAP_SERVERS
-              value: "b-1.enterprise-readonly-msk.internal:9092,b-2.enterprise-readonly-msk.internal:9092"
+              value: "b-1.enterprise-readonly-msk.internal:9094,b-2.enterprise-readonly-msk.internal:9094"
+            # --- TLS to the source MSK (truststore from Vault, mounted read-only) ---
+            # Settings for a cluster come from its own prefix when <PREFIX>SECURITY_PROTOCOL is set, else from
+            # KAFKA_*; groups are never mixed. Hostname verification is always on. SASL is not supported yet.
+            - name: SOURCE_KAFKA_SECURITY_PROTOCOL
+              value: "SSL"
+            - name: SOURCE_KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: "/etc/jeopardy/kafka-tls/kafka.truststore.jks"
+            - name: SOURCE_KAFKA_SSL_TRUSTSTORE_PASSWORD_FILE
+              value: "/etc/jeopardy/kafka-tls/truststore-password"
+            # Optional, only if MSK requires a client certificate (mutual TLS):
+            # SOURCE_KAFKA_SSL_KEYSTORE_LOCATION / _PASSWORD_FILE / SOURCE_KAFKA_SSL_KEY_PASSWORD_FILE
             # Dedicated Internal Strimzi/App Kafka cluster for Jeopardy internal topics
             # (jeopardy.cross-order.signals, jeopardy.ui.updates, jeopardy.alerts.out, jeopardy.dlq.*)
             - name: INTERNAL_KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-bootstrap.jeopardy.svc.cluster.local:9092"
+            # If the internal bus is also MSK/TLS, set INTERNAL_KAFKA_SECURITY_PROTOCOL=SSL and its own
+            # INTERNAL_KAFKA_SSL_* variables (or KAFKA_SSL_*, which the API uses as well).
             # Backward-compatible fallback bootstrap (points strictly to internal Strimzi, never MSK)
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-bootstrap.jeopardy.svc.cluster.local:9092"
