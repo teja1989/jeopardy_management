@@ -44,6 +44,7 @@ class KafkaTlsEndToEndTest {
     static Path dir;
     static Path brokerKeystore;
     static Path truststore;
+    static Path brokerCertPem;
     static EmbeddedKafkaBroker broker;
 
     @BeforeAll
@@ -53,6 +54,7 @@ class KafkaTlsEndToEndTest {
                 "-ext", "SAN=dns:localhost,ip:127.0.0.1", "-validity", "2",
                 "-keystore", brokerKeystore.toString(), "-storetype", "PKCS12", "-storepass", PW);
         Path cert = dir.resolve("broker.pem");
+        brokerCertPem = cert;
         keytool("-exportcert", "-rfc", "-alias", "broker", "-keystore", brokerKeystore.toString(),
                 "-storepass", PW, "-file", cert.toString());
         truststore = dir.resolve("client.truststore.jks");
@@ -109,6 +111,35 @@ class KafkaTlsEndToEndTest {
                             }
                         }
                         assertThat(values).contains("{\"ok\":true}");
+                    }
+                });
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("001/SC-005 PEM text only (as from Vault on Cloud Foundry): produce and consume over TLS")
+    void producerAndConsumerWorkOverTlsWithPemTextOnly() throws Exception {
+        String pem = java.nio.file.Files.readString(brokerCertPem).replace("\n", "\r\n");
+        runner().withPropertyValues("KAFKA_SECURITY_PROTOCOL=SSL")
+                .withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addFirst(
+                        new org.springframework.core.env.MapPropertySource("vault-like",
+                                java.util.Map.of("KAFKA_SSL_TRUSTSTORE_CERTIFICATES", pem))))
+                .run(ctx -> {
+                    assertThat(ctx).hasNotFailed();
+                    @SuppressWarnings("unchecked")
+                    KafkaTemplate<String, String> template = ctx.getBean(KafkaTemplate.class);
+                    template.send(TOPIC, "order-pem", "{\"pem\":true}").get(30, TimeUnit.SECONDS);
+                    @SuppressWarnings("unchecked")
+                    ConsumerFactory<String, String> cf = ctx.getBean(ConsumerFactory.class);
+                    try (Consumer<String, String> consumer = cf.createConsumer("tls-pem-check", "c")) {
+                        consumer.subscribe(List.of(TOPIC));
+                        List<String> values = new ArrayList<>();
+                        long deadline = System.currentTimeMillis() + 30_000;
+                        while (!values.contains("{\"pem\":true}") && System.currentTimeMillis() < deadline) {
+                            for (ConsumerRecord<String, String> r : consumer.poll(Duration.ofMillis(500))) {
+                                values.add(r.value());
+                            }
+                        }
+                        assertThat(values).contains("{\"pem\":true}");
                     }
                 });
     }

@@ -1,5 +1,8 @@
 # Jeopardy Management & Predictive SLA Tracker
 
+> **Now being rebuilt as Jeopardy Engine v2** ([ADR-016](./docs/architecture/adr-016-jeopardy-engine-v2.md)): three Spring Boot apps on Cloud Foundry (`jeopardy-event-processor`, `jeopardy-engine`, `jeopardy-console`) with AWS MSK, MongoDB 6.0 and ClickHouse, delivered phase by phase from [`specs/`](./specs/README.md). The description below is the v1 platform, which is being replaced.
+
+
 A highly scalable, configuration-first, **100% open-source** Jeopardy Management and Predictive SLA Tracking platform built on **Apache Kafka (KRaft)**, **Apache Flink 1.20 (embedded RocksDB + ONNX Runtime)**, **PostgreSQL 16**, **ClickHouse 24.8 OSS**, **Valkey 8 OSS**, **Spring Boot 3 (Java 21)**, **React 18 + TypeScript**, **Apache Superset / Grafana OSS**, and **Python LightGBM / GradientBoosting AFT → ONNX** for telecom and multi-item ordering systems.
 
 ---

@@ -1,5 +1,6 @@
 package com.jeopardy.api.common.kafka;
 
+import com.jeopardy.common.kafka.KafkaTlsSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;

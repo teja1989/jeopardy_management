@@ -1,3 +1,5 @@
+> **Superseded by [ADR-016](adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2, 2026-11-29).** This document describes the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and is kept for history only. Current specs: [`specs/`](../../specs/README.md).
+
 # Production Architecture Review, Capacity Sizing & Hardening Checklist
 
 > **Architecture Review Board Verdict:** **APPROVED WITH 6 PRODUCTION HARDENING GUARDRAILS**
