@@ -66,6 +66,12 @@ function existingIndexes(collName) {
   return byName;
 }
 
+function validatorOptions(coll) {
+  return coll.validator
+    ? { validator: coll.validator, validationLevel: 'moderate', validationAction: 'error' }
+    : {};
+}
+
 let changes = 0;
 const differences = [];
 
@@ -82,9 +88,22 @@ for (const coll of schema.collections) {
       for (const name of Object.keys(wanted)) differences.push(`missing index ${coll.name}.${name}`);
       continue;
     }
-    target.createCollection(coll.name);
+    target.createCollection(coll.name, validatorOptions(coll));
     changes++;
     print(`created collection ${coll.name}`);
+  } else if (coll.validator) {
+    // Validators are safe to (re)apply in place: collMod changes the rule for future writes only.
+    const info = target.getCollectionInfos({ name: coll.name })[0];
+    const have = info && info.options ? info.options.validator : undefined;
+    if (JSON.stringify(have) !== JSON.stringify(coll.validator)) {
+      if (mode === 'verify') {
+        differences.push(`different validator on ${coll.name}`);
+      } else {
+        target.runCommand(Object.assign({ collMod: coll.name }, validatorOptions(coll)));
+        changes++;
+        print(`updated validator ${coll.name}`);
+      }
+    }
   }
 
   const have = existing || {};

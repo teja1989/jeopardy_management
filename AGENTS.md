@@ -1,6 +1,6 @@
 # Jeopardy Management & Predictive SLA Tracker — Agent Operating Rules
 
-> **Jeopardy Engine v2 (ADR-016) is the current architecture.** Before any work, read the [constitution](./.specify/memory/constitution.md), the [spec roadmap](./specs/README.md) and the active spec under `specs/NNN-*/`. Work is spec-driven (GitHub spec-kit layout): one pull request per phase, holding `spec.md`, `plan.md`, `tasks.md`, the code and its tests. Where the v1 rules below mention Flink, PostgreSQL, Valkey, the internal Kafka cluster or Kubernetes, they are superseded by ADR-016 and the constitution, and are kept only while that v1 code still exists (Flink until spec 002, PostgreSQL until spec 005).
+> **Jeopardy Engine v2 (ADR-016) is the current architecture.** Before any work, read the [constitution](./.specify/memory/constitution.md), the [spec roadmap](./specs/README.md) and the active spec under `specs/NNN-*/`. Work is spec-driven (GitHub spec-kit layout): one pull request per phase, holding `spec.md`, `plan.md`, `tasks.md`, the code and its tests. Where the v1 rules below mention Flink, PostgreSQL, Valkey, the internal Kafka cluster or Kubernetes, they are superseded by ADR-016 and the constitution, and are kept only while that v1 code still exists (PostgreSQL until spec 005; Flink was removed in spec 002).
 
 
 These rules apply to **every** primary agent and sub-agent working in `/Users/tejatatini/Documents/git/jeopardy_management`.
@@ -13,7 +13,7 @@ These rules apply to **every** primary agent and sub-agent working in `/Users/te
    - Activate the matching specialized skill under `.agents/skills/`:
      - Architecture & reviews → `jeopardy-architect`
      - Docker Compose, DB DDLs, Configs, Simulator, K8s/CF deploy → `jeopardy-infra-data`
-     - Apache Flink (Java 21) streaming engine → `jeopardy-flink-engine`
+     - Jeopardy engine v2 (engine-core, engine-store, event processor, engine apps) → `jeopardy-engine`
      - Spring Boot 3 API, SSE, React UI, Python ML/ONNX → `jeopardy-api-ui`
      - UI/UX redesign, Google Material 3 Expressive tokens, layout & accessibility → `google-ux-design`
 2. **Before Finishing Any Phase or Major Milestone:**

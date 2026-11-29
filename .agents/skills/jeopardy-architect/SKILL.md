@@ -26,7 +26,7 @@ through implementation.
   `/Users/tejatatini/Documents/git/jeopardy_management/docs/architecture/architecture_design.md`
 - **Specialized Track Skills:**
   - `jeopardy-infra-data` (Docker Compose, PG/ClickHouse DDLs, Configs, Local Kafka Simulator, CF/K8s manifests)
-  - `jeopardy-flink-engine` (Apache Flink 1.20 Java 21 3-stage engine, Correlator, Timers, ONNX)
+  - `jeopardy-engine` (v2 engine: engine-core, engine-store, event processor and engine apps; see ADR-016)
   - `jeopardy-api-ui` (Spring Boot 3 API, Nested JSON Search, SSE, React UI, Python ML/ONNX)
 - **Domain & Scale:** High-scale telecom (~40,000 orders/day, ~40M+ events/day,
   ~1,000 events/order) and domain-agnostic multi-item ordering systems.

@@ -1,11 +1,15 @@
 # =============================================================================
-# Jeopardy Management & Predictive SLA Tracker — 100% Open-Source Local Stack
-# Target Core RAM Budget: ~4.0 GB total across core services
+# Jeopardy local stack (ADR-016 v2 + the current API until spec 005)
 #
-# Quickstart:
-#   docker compose up -d                          # Core stack (Kafka KRaft, Kafka UI, PG16, ClickHouse, Flink)
-#   docker compose --profile bi up -d             # Core + Grafana OSS (:3000)
-#   docker compose --profile cache --profile bi up -d
+# Use scripts/dev.sh instead of calling this directly: ./scripts/dev.sh up
+# (see docs/development/local-setup.md).
+#
+#   kafka        Kafka KRaft, local stand-in for AWS MSK (plaintext): source + Jeopardy topics
+#   mongo        MongoDB 6.0 single-node replica set (transactions need a replica set)
+#   mongo-init   one-shot: applies db/mongo/schema.json with db/mongo/jeopardy-schema.js
+#   clickhouse   raw event archive + analytics (runs on VMs in production)
+#   postgres     + db-migrate: only for the current API until spec 005 moves it to MongoDB
+#   kafka-ui     optional (--profile tools) on :8085; grafana optional (--profile bi) on :3000
 # =============================================================================
 
 services:
@@ -127,8 +131,7 @@ services:
 
   # ---------------------------------------------------------------------------
   # One-shot PostgreSQL schema migration (Flyway). Same migrations the API runs on
-  # startup (services/jeopardy-api/src/main/resources/db/migration), so Flink can start
-  # before the API. Idempotent: re-running with no new V<n>__*.sql files is a no-op.
+  # startup (services/jeopardy-api/src/main/resources/db/migration). Removed with Postgres in spec 005. Idempotent: re-running with no new V<n>__*.sql files is a no-op.
   # ---------------------------------------------------------------------------
   db-migrate:
     image: flyway/flyway:10.10.0-alpine
@@ -160,10 +163,11 @@ services:
     container_name: jeopardy-clickhouse
     restart: unless-stopped
     mem_limit: 512m
+    # ClickHouse wants many open files. Lower CLICKHOUSE_NOFILE in .env on hosts that forbid raising the limit.
     ulimits:
       nofile:
-        soft: 262144
-        hard: 262144
+        soft: ${CLICKHOUSE_NOFILE:-262144}
+        hard: ${CLICKHOUSE_NOFILE:-262144}
     ports:
       - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
       - "${CLICKHOUSE_NATIVE_PORT:-9000}:9000"
@@ -187,84 +191,49 @@ services:
       start_period: 15s
 
   # ---------------------------------------------------------------------------
-  # Apache Flink 1.20 (Java 17 official image) — JobManager (Web UI on :8081)
+  # MongoDB 6.0 — single-node replica set (multi-document transactions need one).
+  # Host apps connect with mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
+  # The healthcheck initiates the replica set on first start, then just reports its state.
   # ---------------------------------------------------------------------------
-  flink-jobmanager:
-    image: flink:1.20-java17
-    container_name: jeopardy-flink-jobmanager
-    restart: unless-stopped
-    mem_limit: 512m
-    command: jobmanager
-    depends_on:
-      db-migrate:
-        condition: service_completed_successfully
-    ports:
-      - "${FLINK_UI_PORT:-8081}:8081"
-    environment:
-      FLINK_PROPERTIES: |
-        jobmanager.rpc.address: flink-jobmanager
-        jobmanager.memory.process.size: 512m
-        jobmanager.memory.off-heap.size: 64m
-        jobmanager.memory.jvm-metaspace.size: 128m
-        jobmanager.memory.jvm-overhead.min: 64m
-        jobmanager.memory.jvm-overhead.max: 64m
-        state.backend.type: rocksdb
-        state.backend.incremental: true
-        state.checkpoints.dir: file:///opt/flink/checkpoints
-        execution.checkpointing.interval: 60000
-        execution.checkpointing.mode: EXACTLY_ONCE
-        rest.bind-address: 0.0.0.0
-    volumes:
-      - flink-checkpoints:/opt/flink/checkpoints
-      - ./services/jeopardy-ml/models:/opt/flink/models:ro
-    networks:
-      - jeopardy-net
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 20s
-
-  # ---------------------------------------------------------------------------
-  # Apache Flink 1.20 (Java 17 official image) — TaskManager (2 Task Slots + RocksDB)
-  # ---------------------------------------------------------------------------
-  flink-taskmanager:
-    image: flink:1.20-java17
-    container_name: jeopardy-flink-taskmanager
+  mongo:
+    image: mongo:6.0
+    container_name: jeopardy-mongo
     restart: unless-stopped
     mem_limit: 768m
-    command: taskmanager
-    depends_on:
-      flink-jobmanager:
-        condition: service_healthy
-    environment:
-      FLINK_PROPERTIES: |
-        jobmanager.rpc.address: flink-jobmanager
-        taskmanager.numberOfTaskSlots: ${FLINK_TASK_SLOTS:-2}
-        taskmanager.memory.process.size: 640m
-        taskmanager.memory.framework.off-heap.size: 64m
-        taskmanager.memory.network.min: 32m
-        taskmanager.memory.network.max: 32m
-        taskmanager.memory.managed.size: 48m
-        taskmanager.memory.jvm-metaspace.size: 128m
-        taskmanager.memory.jvm-overhead.min: 64m
-        taskmanager.memory.jvm-overhead.max: 64m
-        state.backend.type: rocksdb
-        state.backend.incremental: true
-        state.checkpoints.dir: file:///opt/flink/checkpoints
-        state.backend.rocksdb.localdir: /tmp/flink-rocksdb
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
     volumes:
-      - flink-checkpoints:/opt/flink/checkpoints
-      - ./services/jeopardy-ml/models:/opt/flink/models:ro
+      - mongo-data:/data/db
     networks:
       - jeopardy-net
     healthcheck:
-      test: ["CMD-SHELL", "grep -qa TaskManagerRunner /proc/[0-9]*/cmdline"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"try { rs.status().myState === 1 ? quit(0) : quit(1) } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}); quit(1) }\""]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 10s
+
+  # ---------------------------------------------------------------------------
+  # One-shot MongoDB schema (collections, indexes, validators) from db/mongo/schema.json.
+  # Same script platform engineers run against the enterprise cluster. Idempotent.
+  # ---------------------------------------------------------------------------
+  mongo-init:
+    image: mongo:6.0
+    container_name: jeopardy-mongo-init
+    restart: "no"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    working_dir: /repo
+    environment:
+      MODE: apply
+      JEOPARDY_DB: ${MONGO_DB:-jeopardy}
+    entrypoint: ["mongosh", "--quiet", "mongodb://mongo:27017/?replicaSet=rs0&directConnection=true", "--file", "db/mongo/jeopardy-schema.js"]
+    volumes:
+      - ./db/mongo:/repo/db/mongo:ro
+    networks:
+      - jeopardy-net
 
   # ---------------------------------------------------------------------------
   # Optional Profile [bi]: Grafana OSS (Zero-ETL ClickHouse & PG Dashboards)
@@ -303,5 +272,5 @@ volumes:
   postgres-data:
   clickhouse-data:
   clickhouse-logs:
-  flink-checkpoints:
+  mongo-data:
   grafana-data:

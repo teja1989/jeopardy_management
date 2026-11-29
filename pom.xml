@@ -16,6 +16,6 @@
         <module>libs/jeopardy-kafka-tls</module>
         <module>tools/platform-tools</module>
         <module>services/jeopardy-api</module>
-        <module>services/jeopardy-flink</module>
+        <module>services/jeopardy-engine</module>
     </modules>
 </project>

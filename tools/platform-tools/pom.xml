@@ -44,6 +44,12 @@
             <version>${jackson.version}</version>
         </dependency>
         <dependency>
+            <!-- Pin the 2.x API: kafka-clients brings slf4j-api 1.7, which can't see the 2.x binding below. -->
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>${slf4j.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-simple</artifactId>
             <version>${slf4j.version}</version>

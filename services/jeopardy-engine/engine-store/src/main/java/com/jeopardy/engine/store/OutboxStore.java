@@ -1,0 +1,71 @@
+package com.jeopardy.engine.store;
+
+import com.mongodb.client.ClientSession;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
+import com.mongodb.client.model.Sorts;
+import com.mongodb.client.model.Updates;
+import org.bson.Document;
+import org.bson.conversions.Bson;
+import org.bson.types.ObjectId;
+
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+/**
+ * {@code outbox}: messages written in the same transaction as the state change, delivered later by a relay (spec 002,
+ * FR-025). Nothing is ever sent for a change that didn't commit, and nothing committed is lost if the relay is down.
+ * Claims use leases, so two relays never send the same message at the same time; a crashed relay's claim expires.
+ */
+public final class OutboxStore {
+
+    public static final String COLLECTION = "outbox";
+    public static final String TYPE_MUTATION = "MUTATION";
+    public static final String TYPE_CROSS_ORDER_SIGNAL = "CROSS_ORDER_SIGNAL";
+
+    public record Message(ObjectId id, String type, String journeyKey, Document payload, String owner) {
+    }
+
+    private final MongoCollection<Document> outbox;
+
+    public OutboxStore(MongoDatabase db) {
+        this.outbox = db.getCollection(COLLECTION);
+    }
+
+    public void add(ClientSession session, String type, String journeyKey, Document payload, Date now) {
+        outbox.insertOne(session, new Document("type", type).append("journeyKey", journeyKey)
+                .append("state", "PENDING").append("createdAt", now).append("payload", payload));
+    }
+
+    /** Claims up to {@code limit} pending (or lease-expired) messages, oldest first. */
+    public List<Message> claim(long nowMs, String owner, long leaseMs, int limit) {
+        Date now = new Date(nowMs);
+        Bson claimable = Filters.or(Filters.eq("state", "PENDING"),
+                Filters.and(Filters.eq("state", "CLAIMED"), Filters.lt("leaseUntil", now)));
+        List<Message> out = new ArrayList<>();
+        for (int i = 0; i < limit; i++) {
+            Document d = outbox.findOneAndUpdate(claimable,
+                    Updates.combine(Updates.set("state", "CLAIMED"), Updates.set("leaseOwner", owner),
+                            Updates.set("leaseUntil", new Date(nowMs + leaseMs))),
+                    new FindOneAndUpdateOptions().sort(Sorts.ascending("createdAt", "_id")).returnDocument(ReturnDocument.AFTER));
+            if (d == null) {
+                break;
+            }
+            out.add(new Message(d.getObjectId("_id"), d.getString("type"), d.getString("journeyKey"),
+                    d.get("payload", Document.class), owner));
+        }
+        return out;
+    }
+
+    /** @return false when this owner no longer holds the claim (it expired and another relay took it). */
+    public boolean markSent(Message m, Date sentAt) {
+        return outbox.updateOne(
+                Filters.and(Filters.eq("_id", m.id()), Filters.eq("state", "CLAIMED"), Filters.eq("leaseOwner", m.owner())),
+                Updates.combine(Updates.set("state", "SENT"), Updates.set("sentAt", sentAt), Updates.unset("leaseUntil")))
+                .getModifiedCount() == 1;
+    }
+}
