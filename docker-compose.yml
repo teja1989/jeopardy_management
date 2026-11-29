@@ -4,7 +4,6 @@
 #
 # Quickstart:
 #   docker compose up -d                          # Core stack (Kafka KRaft, Kafka UI, PG16, ClickHouse, Flink)
-#   docker compose --profile cache up -d          # Core + Valkey 8 OSS (:6379)
 #   docker compose --profile bi up -d             # Core + Grafana OSS (:3000)
 #   docker compose --profile cache --profile bi up -d
 # =============================================================================
@@ -268,29 +267,6 @@ services:
       start_period: 20s
 
   # ---------------------------------------------------------------------------
-  # Optional Profile [cache]: Valkey 8 OSS (High-Throughput BPMN Registry Cache)
-  # ---------------------------------------------------------------------------
-  valkey:
-    image: valkey/valkey:8-alpine
-    container_name: jeopardy-valkey
-    profiles: ["cache"]
-    restart: unless-stopped
-    mem_limit: 256m
-    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru"]
-    ports:
-      - "${VALKEY_PORT:-6379}:6379"
-    volumes:
-      - valkey-data:/data
-    networks:
-      - jeopardy-net
-    healthcheck:
-      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
-      interval: 10s
-      timeout: 5s
-      retries: 8
-      start_period: 5s
-
-  # ---------------------------------------------------------------------------
   # Optional Profile [bi]: Grafana OSS (Zero-ETL ClickHouse & PG Dashboards)
   # ---------------------------------------------------------------------------
   grafana:
@@ -328,5 +304,4 @@ volumes:
   clickhouse-data:
   clickhouse-logs:
   flink-checkpoints:
-  valkey-data:
   grafana-data:

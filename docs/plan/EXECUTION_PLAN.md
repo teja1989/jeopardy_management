@@ -1,3 +1,5 @@
+> **Superseded by [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2, 2026-11-29).** This document describes the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and is kept for history only. Current specs: [`specs/`](../../specs/README.md).
+
 # Jeopardy Management & Predictive SLA Tracker — Master Execution Plan
 
 > **Status:** Architecture Finalized (v3.4 · 100% Open Source) · **Ready for Phase 1 Execution**

@@ -1,3 +1,5 @@
+> **Superseded by [ADR-016](adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2, 2026-11-29).** This document describes the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and is kept for history only. Current specs: [`specs/`](../../specs/README.md).
+
 # Resilience, Scaling, 100% Open-Source Deployment (Cloud Foundry + K8s) & DR
 
 > **Executive Summary:** **Everything new is 100% Open-Source** — **no ClickHouse Cloud or proprietary SaaS**. **RocksDB** is Apache Flink's built-in embedded local state engine (not a separate database). Stateless **Spring Boot 3 APIs/UI** run on **Cloud Foundry (TAS/PCF)** (or K8s), while **Apache Flink OSS (Flink K8s Operator)**, **ClickHouse OSS + Keeper (Altinity K8s Operator)**, **PostgreSQL 16 OSS (CloudNativePG Operator)**, and optional **Valkey 8 OSS** run cleanly on **Kubernetes** — achieving **RPO = 0 (single-AZ failure)** and **RPO < 5m / RTO < 15–30m (full Region DR)**.

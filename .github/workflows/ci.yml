@@ -35,6 +35,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Install shared Kafka TLS library
+        working-directory: .
+        run: mvn -B -f pom.xml -pl libs/jeopardy-kafka-tls install -DskipTests
       - name: Run unit tests, SpotBugs/FindSecBugs & JaCoCo coverage
         run: mvn -B test spotbugs:check jacoco:report
       - name: Upload API JaCoCo coverage report
@@ -44,6 +47,39 @@ jobs:
           name: api-jacoco-report
           path: services/jeopardy-api/target/site/jacoco
           if-no-files-found: warn
+
+  platform-foundation:
+    name: Spec 001 platform foundation (real MongoDB 6.0 + Kafka via Testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Shared Kafka TLS library and platform tools (schema script, latency benchmark, topics, Vault policies)
+        run: mvn -B -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools -am verify
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-foundation-test-reports
+          path: |
+            libs/jeopardy-kafka-tls/target/surefire-reports
+            tools/platform-tools/target/surefire-reports
+          if-no-files-found: warn
+
+  spec-traceability:
+    name: Every spec requirement is covered by a named test (constitution VI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check requirement-to-test traceability
+        run: python3 scripts/check-spec-trace.py
 
   flink-tests:
     name: Apache Flink 1.20 Engine (Java 21)

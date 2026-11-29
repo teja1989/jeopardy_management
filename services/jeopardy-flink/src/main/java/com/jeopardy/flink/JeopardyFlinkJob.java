@@ -4,6 +4,7 @@ import com.jeopardy.flink.adapter.Stage1EventAdapterFunction;
 import com.jeopardy.flink.config.PostgresConfigPollingSource;
 import com.jeopardy.flink.correlator.PostgresProcessRegistryStore;
 import com.jeopardy.flink.correlator.ProcessRegistryStore;
+import com.jeopardy.flink.config.KafkaTlsSettings;
 import com.jeopardy.flink.config.NonBlockingWatermarks;
 import com.jeopardy.flink.correlator.Stage2AsyncBpmnCorrelator;
 import com.jeopardy.flink.correlator.Stage2OutOfOrderBufferFunction;
@@ -95,6 +96,9 @@ public class JeopardyFlinkJob {
         String sourceKafkaBootstrap = resolve(cli, "source-kafka-bootstrap", "SOURCE_KAFKA_BOOTSTRAP_SERVERS", kafkaBootstrap);
         // Dedicated internal Jeopardy Kafka bus (cross-order signals, UI SSE deltas, alerts, DLQs, optional config topic)
         String internalKafkaBootstrap = resolve(cli, "internal-kafka-bootstrap", "INTERNAL_KAFKA_BOOTSTRAP_SERVERS", kafkaBootstrap);
+        // TLS per cluster (e.g. AWS MSK with a truststore). Fails here, at job submission, on a bad mount or setting.
+        KafkaTlsSettings sourceKafkaTls = KafkaTlsSettings.fromEnvironment("SOURCE_KAFKA_");
+        KafkaTlsSettings internalKafkaTls = KafkaTlsSettings.fromEnvironment("INTERNAL_KAFKA_");
         String configSourceMode = resolve(cli, "config-source-mode", "CONFIG_SOURCE_MODE", "KAFKA")
                 .trim()
                 .toUpperCase(Locale.ROOT);
@@ -132,6 +136,7 @@ public class JeopardyFlinkJob {
             initialBundleJson = loadInitialBundleFromPostgres(pgJdbcUrl, pgUser, pgPassword);
         }
 
+        LOG.info("Kafka security: source={} | internal={}", sourceKafkaTls.describe(), internalKafkaTls.describe());
         LOG.info("Starting JeopardyFlinkJob [sourceKafka={}, internalKafka={}, configSourceMode={}, configPollMs={}, pg={}, ch={}, onnxDir={}, rocksDb={}, checkpointDir={}, parallelism={}]",
                 sanitizeLog(sourceKafkaBootstrap), sanitizeLog(internalKafkaBootstrap), sanitizeLog(configSourceMode),
                 configPollMs, sanitizeLog(pgJdbcUrl), sanitizeLog(chHttpUrl), sanitizeLog(onnxModelDir),
@@ -166,6 +171,7 @@ public class JeopardyFlinkJob {
         KafkaSource<RawKafkaMessage> domainSource = KafkaSource.<RawKafkaMessage>builder()
                 .setBootstrapServers(sourceKafkaBootstrap)
                 .setTopics(SOURCE_TOPICS)
+                .setProperties(sourceKafkaTls.properties())
                 .setGroupId(kafkaGroupId)
                 .setStartingOffsets(OffsetsInitializer.earliest())
                 .setDeserializer(new KafkaJsonSerializationSchemas.RawKafkaMessageDeserializationSchema())
@@ -201,6 +207,7 @@ public class JeopardyFlinkJob {
             KafkaSource<String> configSource = KafkaSource.<String>builder()
                     .setBootstrapServers(internalKafkaBootstrap)
                     .setTopics(TOPIC_CONFIG_UPDATES)
+                    .setProperties(internalKafkaTls.properties())
                     .setGroupId(kafkaGroupId + "-config")
                     .setStartingOffsets(OffsetsInitializer.earliest())
                     .setValueOnlyDeserializer(new SimpleStringSchema())
@@ -216,6 +223,7 @@ public class JeopardyFlinkJob {
         KafkaSource<CanonicalEvent> crossOrderSource = KafkaSource.<CanonicalEvent>builder()
                 .setBootstrapServers(internalKafkaBootstrap)
                 .setTopics(TOPIC_CROSS_ORDER_SIGNALS)
+                .setProperties(internalKafkaTls.properties())
                 .setGroupId(kafkaGroupId + "-signals")
                 .setStartingOffsets(OffsetsInitializer.earliest())
                 .setValueOnlyDeserializer(new KafkaJsonSerializationSchemas.CrossOrderSignalDeserializationSchema())
@@ -250,7 +258,7 @@ public class JeopardyFlinkJob {
                 .name("Sink-ClickHouse-raw_events");
 
         parseDlqStream
-                .sinkTo(buildDlqSink(internalKafkaBootstrap, TOPIC_DLQ_PARSE))
+                .sinkTo(buildDlqSink(internalKafkaBootstrap, internalKafkaTls, TOPIC_DLQ_PARSE))
                 .uid("sink-dlq-parse-errors")
                 .name("Sink-DLQ-parse-errors");
 
@@ -311,7 +319,7 @@ public class JeopardyFlinkJob {
 
         DataStream<DlqMessage> uncorrelatedDlqStream = oooResolved.getSideOutput(FlinkTags.UNCORRELATED_DLQ_TAG);
         uncorrelatedDlqStream
-                .sinkTo(buildDlqSink(internalKafkaBootstrap, TOPIC_DLQ_UNCORRELATED))
+                .sinkTo(buildDlqSink(internalKafkaBootstrap, internalKafkaTls, TOPIC_DLQ_UNCORRELATED))
                 .uid("sink-dlq-uncorrelated")
                 .name("Sink-DLQ-uncorrelated");
 
@@ -356,7 +364,7 @@ public class JeopardyFlinkJob {
         mutations
                 .sinkTo(KafkaSink.<EntityMutation>builder()
                         .setBootstrapServers(internalKafkaBootstrap)
-                        .setKafkaProducerConfig(boundedProducerConfig(4 * 1024 * 1024))
+                        .setKafkaProducerConfig(internalKafkaTls.applyTo(boundedProducerConfig(4 * 1024 * 1024)))
                         .setRecordSerializer(KafkaJsonSerializationSchemas.uiUpdatesSchema(TOPIC_UI_UPDATES))
                         .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
                         .build())
@@ -367,7 +375,7 @@ public class JeopardyFlinkJob {
                 .filter(EntityMutation::shouldPage)
                 .sinkTo(KafkaSink.<EntityMutation>builder()
                         .setBootstrapServers(internalKafkaBootstrap)
-                        .setKafkaProducerConfig(boundedProducerConfig(2 * 1024 * 1024))
+                        .setKafkaProducerConfig(internalKafkaTls.applyTo(boundedProducerConfig(2 * 1024 * 1024)))
                         .setRecordSerializer(KafkaJsonSerializationSchemas.alertsOutSchema(TOPIC_ALERTS_OUT))
                         .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
                         .build())
@@ -378,7 +386,7 @@ public class JeopardyFlinkJob {
         crossOrderOut
                 .sinkTo(KafkaSink.<CrossOrderSignal>builder()
                         .setBootstrapServers(internalKafkaBootstrap)
-                        .setKafkaProducerConfig(boundedProducerConfig(2 * 1024 * 1024))
+                        .setKafkaProducerConfig(internalKafkaTls.applyTo(boundedProducerConfig(2 * 1024 * 1024)))
                         .setRecordSerializer(KafkaJsonSerializationSchemas.crossOrderSignalsSchema(TOPIC_CROSS_ORDER_SIGNALS))
                         .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
                         .build())
@@ -388,10 +396,10 @@ public class JeopardyFlinkJob {
         env.execute("Jeopardy Management & Predictive SLA Flink Engine");
     }
 
-    private static KafkaSink<DlqMessage> buildDlqSink(String bootstrapServers, String defaultTopic) {
+    private static KafkaSink<DlqMessage> buildDlqSink(String bootstrapServers, KafkaTlsSettings tls, String defaultTopic) {
         return KafkaSink.<DlqMessage>builder()
                 .setBootstrapServers(bootstrapServers)
-                .setKafkaProducerConfig(boundedProducerConfig(2 * 1024 * 1024))
+                .setKafkaProducerConfig(tls.applyTo(boundedProducerConfig(2 * 1024 * 1024)))
                 .setRecordSerializer(KafkaJsonSerializationSchemas.dlqSchema(defaultTopic))
                 .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
                 .build();

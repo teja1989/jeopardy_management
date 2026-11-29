@@ -1,0 +1,17 @@
+# Cloud Foundry manifest for the spec 001 platform tools (MongoDB latency benchmark, topic provisioning).
+# Pushed without starting; runs only as one-off tasks. No secrets here: MONGODB_URI is set from Vault just
+# before a run (see specs/001-platform-foundation/quickstart.md) and unset after.
+---
+applications:
+  - name: jeopardy-platform-tools
+    path: ../target/platform-tools-0.1.0-SNAPSHOT.jar
+    no-route: true
+    instances: 0
+    memory: 1G
+    disk_quota: 512M
+    health-check-type: process
+    buildpacks:
+      - java_buildpack
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      BENCH_DATABASE: jeopardy_bench

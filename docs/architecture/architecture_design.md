@@ -1,3 +1,5 @@
+> **Superseded by [ADR-016](adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2, 2026-11-29).** This document describes the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and is kept for history only. Current specs: [`specs/`](../../specs/README.md).
+
 # Jeopardy Management & Predictive SLA Tracker — Clean Architecture (v3.4)
 
 > **Living Design Document (v3.4)** — 4-layer open-source architecture tailored for **~40k orders/day (200k launch-day 5x spikes)**, **60+ order types & multiple account types**, **unpartitioned AWS MSK**, **Flowable `(processInstanceId, parentProcessInstanceId)` + Fallout Management BPMN**, **Admin-UI Reusable Milestone Templates with Nested JSON Search**, **Executive/DevOps Slicing & BI Reporting**, and **1:1 Local Docker Compose parity**.

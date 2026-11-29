@@ -1,0 +1,147 @@
+{
+  "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _).",
+  "database": "jeopardy",
+  "collections": [
+    {
+      "name": "journeys",
+      "indexes": [
+        { "key": { "entities.entityKey": 1 } },
+        { "key": { "customerId": 1, "createdAt": -1 } },
+        { "key": { "status": 1, "severity": 1, "updatedAt": -1 } },
+        { "key": { "orderType": 1, "createdAt": -1 } },
+        { "key": { "closedAt": 1 }, "options": { "expireAfterSeconds": 15552000 } }
+      ]
+    },
+    {
+      "name": "fallouts",
+      "indexes": [
+        { "key": { "team": 1, "openedAt": -1 }, "options": { "partialFilterExpression": { "status": "OPEN" } } },
+        { "key": { "errorCode": 1, "openedAt": -1 }, "options": { "partialFilterExpression": { "status": "OPEN" } } },
+        { "key": { "templateId": 1, "errorCode": 1 }, "options": { "partialFilterExpression": { "status": "OPEN" } } },
+        { "key": { "journeyKey": 1, "openedAt": -1 } },
+        { "key": { "status": 1, "resolvedAt": -1 } },
+        { "key": { "resolvedAt": 1 }, "options": { "expireAfterSeconds": 15552000 } }
+      ]
+    },
+    {
+      "name": "journey_events",
+      "indexes": [
+        { "key": { "journeyKey": 1, "eventTime": 1 } },
+        { "key": { "receivedAt": 1 }, "options": { "expireAfterSeconds": 7776000 } }
+      ]
+    },
+    {
+      "name": "sla_timers",
+      "indexes": [
+        { "key": { "state": 1, "dueAt": 1 } },
+        { "key": { "state": 1, "leaseUntil": 1 } },
+        { "key": { "journeyKey": 1 } },
+        { "key": { "firedAt": 1 }, "options": { "expireAfterSeconds": 604800 } }
+      ]
+    },
+    {
+      "name": "jeopardy_cases",
+      "indexes": [
+        { "key": { "status": 1, "severity": 1, "openedAt": -1 } },
+        { "key": { "journeyKey": 1 } },
+        { "key": { "closedAt": 1 }, "options": { "expireAfterSeconds": 15552000 } }
+      ]
+    },
+    {
+      "name": "outbox",
+      "indexes": [
+        { "key": { "state": 1, "createdAt": 1 } },
+        { "key": { "state": 1, "leaseUntil": 1 } },
+        { "key": { "sentAt": 1 }, "options": { "expireAfterSeconds": 259200 } }
+      ]
+    },
+    {
+      "name": "dead_letters",
+      "indexes": [
+        { "key": { "status": 1, "nextRetryAt": 1 } },
+        { "key": { "status": 1, "reason": 1, "createdAt": -1 } },
+        { "key": { "processDefinitionKey": 1, "createdAt": -1 } },
+        { "key": { "resolvedAt": 1 }, "options": { "expireAfterSeconds": 2592000 } }
+      ]
+    },
+    {
+      "name": "process_registry",
+      "indexes": [
+        { "key": { "journeyKey": 1 } },
+        { "key": { "parentProcessInstanceId": 1 } },
+        { "key": { "lastSeenAt": 1 }, "options": { "expireAfterSeconds": 10368000 } }
+      ]
+    },
+    {
+      "name": "replay_jobs",
+      "indexes": [
+        { "key": { "status": 1, "createdAt": 1 } },
+        { "key": { "requestedBy": 1, "createdAt": -1 } },
+        { "key": { "finishedAt": 1 }, "options": { "expireAfterSeconds": 31536000 } }
+      ]
+    },
+    {
+      "name": "replay_diffs",
+      "indexes": [
+        { "key": { "jobId": 1, "changeType": 1 } },
+        { "key": { "createdAt": 1 }, "options": { "expireAfterSeconds": 2592000 } }
+      ]
+    },
+    { "name": "watermarks", "indexes": [] },
+    {
+      "name": "workflows",
+      "indexes": [
+        { "key": { "workflowId": 1, "version": -1 } },
+        { "key": { "orderType": 1, "itemType": 1, "entityLevel": 1 }, "options": { "unique": true, "partialFilterExpression": { "active": true } } }
+      ]
+    },
+    {
+      "name": "adapters",
+      "indexes": [
+        { "key": { "adapterId": 1, "version": -1 } }
+      ]
+    },
+    { "name": "milestone_templates", "indexes": [] },
+    { "name": "order_families", "indexes": [] },
+    {
+      "name": "config_publications",
+      "indexes": [
+        { "key": { "publishedAt": -1 } }
+      ]
+    },
+    {
+      "name": "teams",
+      "indexes": [
+        { "key": { "active": 1 } }
+      ]
+    },
+    {
+      "name": "routing_rules",
+      "indexes": [
+        { "key": { "templateId": 1, "errorCode": 1 }, "options": { "unique": true } },
+        { "key": { "teamId": 1 } }
+      ]
+    },
+    {
+      "name": "assignment_events",
+      "indexes": [
+        { "key": { "falloutId": 1, "occurredAt": -1 } }
+      ]
+    },
+    {
+      "name": "incidents",
+      "indexes": [
+        { "key": { "status": 1, "openedAt": -1 } }
+      ]
+    },
+    { "name": "notification_channels", "indexes": [] },
+    { "name": "alert_rules", "indexes": [] },
+    {
+      "name": "alert_deliveries",
+      "indexes": [
+        { "key": { "dedupeKey": 1, "sentAt": -1 } },
+        { "key": { "sentAt": 1 }, "options": { "expireAfterSeconds": 7776000 } }
+      ]
+    }
+  ]
+}

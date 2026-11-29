@@ -1,0 +1,31 @@
+{
+  "$comment": "Jeopardy-owned topics on AWS MSK (ADR-016, spec 001 FR-020). Applied with: platform-tools topics --file=infra/msk/topics.json. Source OMS topics are NOT listed here: Jeopardy only reads them.",
+  "topics": [
+    {
+      "name": "jeopardy.journey-events.v1",
+      "partitions": 96,
+      "replicationFactor": 3,
+      "keyed": true,
+      "configs": {
+        "retention.ms": "604800000",
+        "cleanup.policy": "delete",
+        "compression.type": "zstd",
+        "min.insync.replicas": "2",
+        "max.message.bytes": "1048576"
+      }
+    },
+    {
+      "name": "jeopardy.notifications.v1",
+      "partitions": 12,
+      "replicationFactor": 3,
+      "keyed": true,
+      "configs": {
+        "retention.ms": "259200000",
+        "cleanup.policy": "delete",
+        "compression.type": "zstd",
+        "min.insync.replicas": "2",
+        "max.message.bytes": "1048576"
+      }
+    }
+  ]
+}
