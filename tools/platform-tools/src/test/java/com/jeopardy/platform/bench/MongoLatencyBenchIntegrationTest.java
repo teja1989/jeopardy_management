@@ -92,7 +92,8 @@ class MongoLatencyBenchIntegrationTest {
     void cleanupDropsOnlyTheBenchDatabase() {
         try (MongoClient client = MongoClients.create(MONGO.getReplicaSetUrl())) {
             client.getDatabase("jeopardy").getCollection("keep_me").insertOne(new Document("x", 1));
-            new MongoLatencyBench(config(Map.of("database", "drop_bench", "cleanup", "true", "duration", "2"))).run();
+            BenchReport r = new MongoLatencyBench(config(Map.of("database", "drop_bench", "cleanup", "true", "duration", "2"))).run();
+            assertThat(r.eventsStored()).as("counted before the database is dropped").isGreaterThan(0);
             assertThat(client.listDatabaseNames().into(new java.util.ArrayList<>())).doesNotContain("drop_bench").contains("jeopardy");
             assertThat(client.getDatabase("jeopardy").getCollection("keep_me").countDocuments()).isEqualTo(1);
         }

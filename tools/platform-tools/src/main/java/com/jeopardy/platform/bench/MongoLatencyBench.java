@@ -249,13 +249,15 @@ public final class MongoLatencyBench {
             }
             verdict = failures.isEmpty() ? BenchReport.PASS : BenchReport.FAIL;
         }
+        // Count before cleanup: dropping the database first would always report 0 events stored.
+        long eventsStored = db.getCollection("journey_events").countDocuments();
         if (config.cleanup()) {
             db.drop();
         }
         return new BenchReport(config.toString(), hosts, measuredSeconds, config.targetRate(), achieved,
                 measured.committed.sum(), measured.duplicates.sum(), all.transientRetries.sum(), all.casRetries.sum(),
                 all.errors.sum(), stats.percentileMs(50), stats.percentileMs(95), stats.percentileMs(99), stats.maxMs(),
-                problems.isEmpty(), db.getCollection("journey_events").countDocuments(), problems, verdict, failures);
+                problems.isEmpty(), eventsStored, problems, verdict, failures);
     }
 
     /** One event, one transaction (FR-010). Returns how it ended; never throws for expected outcomes. */

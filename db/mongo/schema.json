@@ -1,147 +1,645 @@
 {
-  "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _).",
+  "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
+  "version": 2,
   "database": "jeopardy",
   "collections": [
     {
       "name": "journeys",
       "indexes": [
-        { "key": { "entities.entityKey": 1 } },
-        { "key": { "customerId": 1, "createdAt": -1 } },
-        { "key": { "status": 1, "severity": 1, "updatedAt": -1 } },
-        { "key": { "orderType": 1, "createdAt": -1 } },
-        { "key": { "closedAt": 1 }, "options": { "expireAfterSeconds": 15552000 } }
-      ]
+        {
+          "key": {
+            "entities.entityKey": 1
+          }
+        },
+        {
+          "key": {
+            "customerId": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "status": 1,
+            "severity": 1,
+            "updatedAt": -1
+          }
+        },
+        {
+          "key": {
+            "orderType": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "closedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 15552000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "version",
+            "entities",
+            "createdAt",
+            "updatedAt"
+          ],
+          "properties": {
+            "_id": {
+              "bsonType": "string"
+            },
+            "version": {
+              "bsonType": [
+                "long",
+                "int"
+              ],
+              "minimum": 0
+            },
+            "entities": {
+              "bsonType": "array"
+            },
+            "createdAt": {
+              "bsonType": "date"
+            },
+            "updatedAt": {
+              "bsonType": "date"
+            },
+            "closedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "fallouts",
       "indexes": [
-        { "key": { "team": 1, "openedAt": -1 }, "options": { "partialFilterExpression": { "status": "OPEN" } } },
-        { "key": { "errorCode": 1, "openedAt": -1 }, "options": { "partialFilterExpression": { "status": "OPEN" } } },
-        { "key": { "templateId": 1, "errorCode": 1 }, "options": { "partialFilterExpression": { "status": "OPEN" } } },
-        { "key": { "journeyKey": 1, "openedAt": -1 } },
-        { "key": { "status": 1, "resolvedAt": -1 } },
-        { "key": { "resolvedAt": 1 }, "options": { "expireAfterSeconds": 15552000 } }
-      ]
+        {
+          "key": {
+            "team": 1,
+            "openedAt": -1
+          },
+          "options": {
+            "partialFilterExpression": {
+              "status": "OPEN"
+            }
+          }
+        },
+        {
+          "key": {
+            "errorCode": 1,
+            "openedAt": -1
+          },
+          "options": {
+            "partialFilterExpression": {
+              "status": "OPEN"
+            }
+          }
+        },
+        {
+          "key": {
+            "templateId": 1,
+            "errorCode": 1
+          },
+          "options": {
+            "partialFilterExpression": {
+              "status": "OPEN"
+            }
+          }
+        },
+        {
+          "key": {
+            "journeyKey": 1,
+            "openedAt": -1
+          }
+        },
+        {
+          "key": {
+            "status": 1,
+            "resolvedAt": -1
+          }
+        },
+        {
+          "key": {
+            "resolvedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 15552000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "journeyKey",
+            "status",
+            "openedAt"
+          ],
+          "properties": {
+            "journeyKey": {
+              "bsonType": "string"
+            },
+            "status": {
+              "enum": [
+                "OPEN",
+                "RESOLVED",
+                "COALESCED",
+                "CANCELLED"
+              ]
+            },
+            "openedAt": {
+              "bsonType": "date"
+            },
+            "resolvedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "journey_events",
       "indexes": [
-        { "key": { "journeyKey": 1, "eventTime": 1 } },
-        { "key": { "receivedAt": 1 }, "options": { "expireAfterSeconds": 7776000 } }
-      ]
+        {
+          "key": {
+            "journeyKey": 1,
+            "eventTime": 1
+          }
+        },
+        {
+          "key": {
+            "receivedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 7776000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "journeyKey",
+            "entityKey",
+            "eventTime",
+            "receivedAt",
+            "type"
+          ],
+          "properties": {
+            "_id": {
+              "bsonType": "string"
+            },
+            "journeyKey": {
+              "bsonType": "string"
+            },
+            "entityKey": {
+              "bsonType": "string"
+            },
+            "eventTime": {
+              "bsonType": "date"
+            },
+            "receivedAt": {
+              "bsonType": "date"
+            },
+            "type": {
+              "bsonType": "string"
+            },
+            "effects": {
+              "bsonType": "array"
+            }
+          }
+        }
+      }
     },
     {
       "name": "sla_timers",
       "indexes": [
-        { "key": { "state": 1, "dueAt": 1 } },
-        { "key": { "state": 1, "leaseUntil": 1 } },
-        { "key": { "journeyKey": 1 } },
-        { "key": { "firedAt": 1 }, "options": { "expireAfterSeconds": 604800 } }
-      ]
+        {
+          "key": {
+            "state": 1,
+            "dueAt": 1
+          }
+        },
+        {
+          "key": {
+            "state": 1,
+            "leaseUntil": 1
+          }
+        },
+        {
+          "key": {
+            "journeyKey": 1
+          }
+        },
+        {
+          "key": {
+            "firedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 604800
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "journeyKey",
+            "entityKey",
+            "dueAt",
+            "state"
+          ],
+          "properties": {
+            "journeyKey": {
+              "bsonType": "string"
+            },
+            "entityKey": {
+              "bsonType": "string"
+            },
+            "dueAt": {
+              "bsonType": "date"
+            },
+            "state": {
+              "enum": [
+                "PENDING",
+                "CLAIMED",
+                "FIRED"
+              ]
+            },
+            "leaseUntil": {
+              "bsonType": "date"
+            },
+            "firedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "jeopardy_cases",
       "indexes": [
-        { "key": { "status": 1, "severity": 1, "openedAt": -1 } },
-        { "key": { "journeyKey": 1 } },
-        { "key": { "closedAt": 1 }, "options": { "expireAfterSeconds": 15552000 } }
+        {
+          "key": {
+            "status": 1,
+            "severity": 1,
+            "openedAt": -1
+          }
+        },
+        {
+          "key": {
+            "journeyKey": 1
+          }
+        },
+        {
+          "key": {
+            "closedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 15552000
+          }
+        }
       ]
     },
     {
       "name": "outbox",
       "indexes": [
-        { "key": { "state": 1, "createdAt": 1 } },
-        { "key": { "state": 1, "leaseUntil": 1 } },
-        { "key": { "sentAt": 1 }, "options": { "expireAfterSeconds": 259200 } }
-      ]
+        {
+          "key": {
+            "state": 1,
+            "createdAt": 1
+          }
+        },
+        {
+          "key": {
+            "state": 1,
+            "leaseUntil": 1
+          }
+        },
+        {
+          "key": {
+            "sentAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 259200
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "type",
+            "state",
+            "createdAt"
+          ],
+          "properties": {
+            "type": {
+              "bsonType": "string"
+            },
+            "state": {
+              "enum": [
+                "PENDING",
+                "CLAIMED",
+                "SENT"
+              ]
+            },
+            "createdAt": {
+              "bsonType": "date"
+            },
+            "leaseUntil": {
+              "bsonType": "date"
+            },
+            "sentAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "dead_letters",
       "indexes": [
-        { "key": { "status": 1, "nextRetryAt": 1 } },
-        { "key": { "status": 1, "reason": 1, "createdAt": -1 } },
-        { "key": { "processDefinitionKey": 1, "createdAt": -1 } },
-        { "key": { "resolvedAt": 1 }, "options": { "expireAfterSeconds": 2592000 } }
-      ]
+        {
+          "key": {
+            "status": 1,
+            "nextRetryAt": 1
+          }
+        },
+        {
+          "key": {
+            "status": 1,
+            "reason": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "processDefinitionKey": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "resolvedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 2592000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "stage",
+            "reason",
+            "status",
+            "createdAt"
+          ],
+          "properties": {
+            "stage": {
+              "enum": [
+                "PARSE",
+                "MAPPING",
+                "CORRELATION",
+                "PROCESSING"
+              ]
+            },
+            "reason": {
+              "bsonType": "string"
+            },
+            "status": {
+              "enum": [
+                "RETRYING",
+                "PARKED",
+                "RESOLVED",
+                "DISCARDED"
+              ]
+            },
+            "createdAt": {
+              "bsonType": "date"
+            },
+            "nextRetryAt": {
+              "bsonType": "date"
+            },
+            "resolvedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "process_registry",
       "indexes": [
-        { "key": { "journeyKey": 1 } },
-        { "key": { "parentProcessInstanceId": 1 } },
-        { "key": { "lastSeenAt": 1 }, "options": { "expireAfterSeconds": 10368000 } }
+        {
+          "key": {
+            "journeyKey": 1
+          }
+        },
+        {
+          "key": {
+            "parentProcessInstanceId": 1
+          }
+        },
+        {
+          "key": {
+            "lastSeenAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 10368000
+          }
+        }
       ]
     },
     {
       "name": "replay_jobs",
       "indexes": [
-        { "key": { "status": 1, "createdAt": 1 } },
-        { "key": { "requestedBy": 1, "createdAt": -1 } },
-        { "key": { "finishedAt": 1 }, "options": { "expireAfterSeconds": 31536000 } }
+        {
+          "key": {
+            "status": 1,
+            "createdAt": 1
+          }
+        },
+        {
+          "key": {
+            "requestedBy": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "finishedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 31536000
+          }
+        }
       ]
     },
     {
       "name": "replay_diffs",
       "indexes": [
-        { "key": { "jobId": 1, "changeType": 1 } },
-        { "key": { "createdAt": 1 }, "options": { "expireAfterSeconds": 2592000 } }
+        {
+          "key": {
+            "jobId": 1,
+            "changeType": 1
+          }
+        },
+        {
+          "key": {
+            "createdAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 2592000
+          }
+        }
       ]
     },
-    { "name": "watermarks", "indexes": [] },
+    {
+      "name": "watermarks",
+      "indexes": []
+    },
     {
       "name": "workflows",
       "indexes": [
-        { "key": { "workflowId": 1, "version": -1 } },
-        { "key": { "orderType": 1, "itemType": 1, "entityLevel": 1 }, "options": { "unique": true, "partialFilterExpression": { "active": true } } }
+        {
+          "key": {
+            "workflowId": 1,
+            "version": -1
+          }
+        },
+        {
+          "key": {
+            "orderType": 1,
+            "itemType": 1,
+            "entityLevel": 1
+          },
+          "options": {
+            "unique": true,
+            "partialFilterExpression": {
+              "active": true
+            }
+          }
+        }
       ]
     },
     {
       "name": "adapters",
       "indexes": [
-        { "key": { "adapterId": 1, "version": -1 } }
+        {
+          "key": {
+            "adapterId": 1,
+            "version": -1
+          }
+        }
       ]
     },
-    { "name": "milestone_templates", "indexes": [] },
-    { "name": "order_families", "indexes": [] },
+    {
+      "name": "milestone_templates",
+      "indexes": []
+    },
+    {
+      "name": "order_families",
+      "indexes": []
+    },
     {
       "name": "config_publications",
       "indexes": [
-        { "key": { "publishedAt": -1 } }
+        {
+          "key": {
+            "publishedAt": -1
+          }
+        }
       ]
     },
     {
       "name": "teams",
       "indexes": [
-        { "key": { "active": 1 } }
+        {
+          "key": {
+            "active": 1
+          }
+        }
       ]
     },
     {
       "name": "routing_rules",
       "indexes": [
-        { "key": { "templateId": 1, "errorCode": 1 }, "options": { "unique": true } },
-        { "key": { "teamId": 1 } }
+        {
+          "key": {
+            "templateId": 1,
+            "errorCode": 1
+          },
+          "options": {
+            "unique": true
+          }
+        },
+        {
+          "key": {
+            "teamId": 1
+          }
+        }
       ]
     },
     {
       "name": "assignment_events",
       "indexes": [
-        { "key": { "falloutId": 1, "occurredAt": -1 } }
+        {
+          "key": {
+            "falloutId": 1,
+            "occurredAt": -1
+          }
+        }
       ]
     },
     {
       "name": "incidents",
       "indexes": [
-        { "key": { "status": 1, "openedAt": -1 } }
+        {
+          "key": {
+            "status": 1,
+            "openedAt": -1
+          }
+        }
       ]
     },
-    { "name": "notification_channels", "indexes": [] },
-    { "name": "alert_rules", "indexes": [] },
+    {
+      "name": "notification_channels",
+      "indexes": []
+    },
+    {
+      "name": "alert_rules",
+      "indexes": []
+    },
     {
       "name": "alert_deliveries",
       "indexes": [
-        { "key": { "dedupeKey": 1, "sentAt": -1 } },
-        { "key": { "sentAt": 1 }, "options": { "expireAfterSeconds": 7776000 } }
+        {
+          "key": {
+            "dedupeKey": 1,
+            "sentAt": -1
+          }
+        },
+        {
+          "key": {
+            "sentAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 7776000
+          }
+        }
       ]
+    },
+    {
+      "name": "schema_migrations",
+      "indexes": []
     }
   ]
 }

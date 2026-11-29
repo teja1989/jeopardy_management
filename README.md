@@ -1,6 +1,19 @@
 # Jeopardy Management & Predictive SLA Tracker
 
-> **Now being rebuilt as Jeopardy Engine v2** ([ADR-016](./docs/architecture/adr-016-jeopardy-engine-v2.md)): three Spring Boot apps on Cloud Foundry (`jeopardy-event-processor`, `jeopardy-engine`, `jeopardy-console`) with AWS MSK, MongoDB 6.0 and ClickHouse, delivered phase by phase from [`specs/`](./specs/README.md). The description below is the v1 platform, which is being replaced.
+> **Now being rebuilt as Jeopardy Engine v2** ([ADR-016](./docs/architecture/adr-016-jeopardy-engine-v2.md)): three Spring Boot apps on Cloud Foundry (`jeopardy-event-processor`, `jeopardy-engine`, `jeopardy-console`) with AWS MSK, MongoDB 6.0 and ClickHouse, delivered phase by phase from [`specs/`](./specs/README.md). The sections further down describe the v1 platform being replaced.
+
+## Run it locally
+
+```bash
+./scripts/dev.sh doctor   # checks Docker, Java 21, Maven, Node and free ports
+./scripts/dev.sh up       # Kafka, MongoDB 6.0 (+ schema), ClickHouse, Postgres; creates topics
+./scripts/dev.sh status   # everything should say ok
+./scripts/dev.sh api      # current API on :8080 (admin / admin123)
+./scripts/dev.sh ui       # UI on :5173
+./scripts/dev.sh test     # quick tests; "test all" runs every suite
+```
+
+Full guide: [docs/development/local-setup.md](./docs/development/local-setup.md). How work is planned and verified: the [constitution](./.specify/memory/constitution.md) and [spec roadmap](./specs/README.md).
 
 
 A highly scalable, configuration-first, **100% open-source** Jeopardy Management and Predictive SLA Tracking platform built on **Apache Kafka (KRaft)**, **Apache Flink 1.20 (embedded RocksDB + ONNX Runtime)**, **PostgreSQL 16**, **ClickHouse 24.8 OSS**, **Valkey 8 OSS**, **Spring Boot 3 (Java 21)**, **React 18 + TypeScript**, **Apache Superset / Grafana OSS**, and **Python LightGBM / GradientBoosting AFT → ONNX** for telecom and multi-item ordering systems.

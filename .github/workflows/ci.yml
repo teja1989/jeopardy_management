@@ -80,13 +80,12 @@ jobs:
           python-version: '3.12'
       - name: Check requirement-to-test traceability
         run: python3 scripts/check-spec-trace.py
+      - name: Developer script tests (scripts/dev.sh)
+        run: python3 -m unittest discover -s scripts/tests -p '*_test.py' -v
 
-  flink-tests:
-    name: Apache Flink 1.20 Engine (Java 21)
+  jeopardy-engine:
+    name: Spec 002 engine-core + engine-store (real MongoDB 6.0 via Testcontainers)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: services/jeopardy-flink
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -94,15 +93,41 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Run Flink unit tests, SpotBugs/FindSecBugs & JaCoCo coverage
-        run: mvn -B test spotbugs:check jacoco:report
-      - name: Upload Flink JaCoCo coverage report
+      - name: Engine core (pure Java) and engine store (MongoDB)
+        run: mvn -B -f pom.xml -pl services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store -am verify
+      - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flink-jacoco-report
-          path: services/jeopardy-flink/target/site/jacoco
+          name: jeopardy-engine-test-reports
+          path: |
+            services/jeopardy-engine/engine-core/target/surefire-reports
+            services/jeopardy-engine/engine-store/target/surefire-reports
           if-no-files-found: warn
+
+  local-stack-smoke:
+    name: Spec 002 local stack (scripts/dev.sh up, status, schema verify, bench, down)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: shellcheck
+        run: shellcheck scripts/dev.sh
+      - name: doctor, up, status, schema verify and a benchmark (scripts/tests/dev_stack_smoke_test.py)
+        env:
+          DEV_STACK_SMOKE: "1"
+        run: python3 -m unittest scripts/tests/dev_stack_smoke_test.py -v
+      - name: container logs on failure
+        if: failure()
+        run: docker compose logs --tail 200
+      - name: down
+        if: always()
+        run: ./scripts/dev.sh down
 
   ui-build:
     name: React 18 + TypeScript UI

@@ -79,8 +79,8 @@ public record BenchReport(
         StringBuilder sb = new StringBuilder();
         sb.append("Jeopardy MongoDB latency benchmark: ").append(verdict).append('\n');
         sb.append(String.format("  rate      %.1f/s achieved of %d/s target over %.1fs%n", achievedRate, targetRate, measuredSeconds));
-        sb.append(String.format("  latency   p50 %.1f ms · p95 %.1f ms · p99 %.1f ms · max %.1f ms%n", p50Ms, p95Ms, p99Ms, maxMs));
-        sb.append(String.format("  counts    %d committed · %d duplicates skipped · %d transient retries · %d version retries · %d errors%n",
+        sb.append(String.format("  latency   p50 %.1f ms, p95 %.1f ms, p99 %.1f ms, max %.1f ms%n", p50Ms, p95Ms, p99Ms, maxMs));
+        sb.append(String.format("  counts    %d committed, %d duplicates skipped, %d transient retries, %d version retries, %d errors%n",
                 committed, duplicatesSkipped, transientRetries, casRetries, errors));
         sb.append("  check     ").append(consistencyPassed ? "consistent" : "INCONSISTENT")
                 .append(" (").append(eventsStored).append(" events stored)\n");
