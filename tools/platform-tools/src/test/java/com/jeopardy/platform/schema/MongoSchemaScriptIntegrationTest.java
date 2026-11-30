@@ -126,6 +126,8 @@ class MongoSchemaScriptIntegrationTest {
         expected.put("dead_letters.resolvedAt", 30 * day);
         expected.put("archive_gaps.doneAt", 30 * day); // spec 003: set only when a gap is DONE or EXPIRED
         expected.put("process_registry.lastSeenAt", 120 * day);
+        // 003/FR-018: a last-seen time, like the registry; once gone the stuck rule uses the order's own last event
+        expected.put("entity_activity.lastActivityAt", 30 * day);
         expected.put("replay_jobs.finishedAt", 365 * day);
         expected.put("replay_diffs.createdAt", 30 * day);
         expected.put("alert_deliveries.sentAt", 90 * day);
