@@ -1,0 +1,2807 @@
+{
+ "description": "Sales upgrade with 5 handsets, each with a 60-day trade-in; order and items driven by Flowable, items through fulfilment, provisioning (eSIM) and billing; trade-ins through return, inspection, credit.",
+ "replay": "eventTime = base + t seconds; send in t order. Lanes: orders, flowable, fulfilment, provisioning, billing.",
+ "expected": {
+  "order": {
+   "entityKey": "ORD-E2E-5001",
+   "journeyKey": "ORD-E2E-5001",
+   "blueprintId": "bp-sales-upgrade-root-order",
+   "milestones": 5
+  },
+  "items": [
+   {
+    "entityKey": "ORD-E2E-5001:L1",
+    "journeyKey": "ORD-E2E-5001",
+    "blueprintId": "bp-sales-iphone-upgrade",
+    "milestones": 7
+   },
+   {
+    "entityKey": "ORD-E2E-5001:L2",
+    "journeyKey": "ORD-E2E-5001",
+    "blueprintId": "bp-sales-iphone-upgrade",
+    "milestones": 7
+   },
+   {
+    "entityKey": "ORD-E2E-5001:L3",
+    "journeyKey": "ORD-E2E-5001",
+    "blueprintId": "bp-sales-iphone-upgrade",
+    "milestones": 7
+   },
+   {
+    "entityKey": "ORD-E2E-5001:L4",
+    "journeyKey": "ORD-E2E-5001",
+    "blueprintId": "bp-sales-iphone-upgrade",
+    "milestones": 7
+   },
+   {
+    "entityKey": "ORD-E2E-5001:L5",
+    "journeyKey": "ORD-E2E-5001",
+    "blueprintId": "bp-sales-iphone-upgrade",
+    "milestones": 7
+   }
+  ],
+  "tradeIns": [
+   {
+    "entityKey": "TI-E2E-5001-1",
+    "journeyKey": "TI-E2E-5001-1",
+    "blueprintId": "bp-tradein-60day",
+    "milestones": 6,
+    "linkedTo": [
+     "ORD-E2E-5001",
+     "ORD-E2E-5001:L1"
+    ]
+   },
+   {
+    "entityKey": "TI-E2E-5001-2",
+    "journeyKey": "TI-E2E-5001-2",
+    "blueprintId": "bp-tradein-60day",
+    "milestones": 6,
+    "linkedTo": [
+     "ORD-E2E-5001",
+     "ORD-E2E-5001:L2"
+    ]
+   },
+   {
+    "entityKey": "TI-E2E-5001-3",
+    "journeyKey": "TI-E2E-5001-3",
+    "blueprintId": "bp-tradein-60day",
+    "milestones": 6,
+    "linkedTo": [
+     "ORD-E2E-5001",
+     "ORD-E2E-5001:L3"
+    ]
+   },
+   {
+    "entityKey": "TI-E2E-5001-4",
+    "journeyKey": "TI-E2E-5001-4",
+    "blueprintId": "bp-tradein-60day",
+    "milestones": 6,
+    "linkedTo": [
+     "ORD-E2E-5001",
+     "ORD-E2E-5001:L4"
+    ]
+   },
+   {
+    "entityKey": "TI-E2E-5001-5",
+    "journeyKey": "TI-E2E-5001-5",
+    "blueprintId": "bp-tradein-60day",
+    "milestones": 6,
+    "linkedTo": [
+     "ORD-E2E-5001",
+     "ORD-E2E-5001:L5"
+    ]
+   }
+  ],
+  "noiseEvents": 2,
+  "tradeInsStillOpenAt": "the ORDER_COMPLETED event (t=109860), they close at day 11"
+ },
+ "events": [
+  {
+   "t": 0,
+   "topic": "domain.order.events",
+   "payload": {
+    "eventId": "e2e-0001",
+    "eventType": "ORDER_SUBMITTED",
+    "sourceSystem": "OMS",
+    "order": {
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE",
+     "status": "SUBMITTED",
+     "channel": "RETAIL",
+     "region": "EAST",
+     "storeId": "STORE-NYC-5",
+     "lineItemCount": 5,
+     "customer": {
+      "accountId": "ACC-E2E-1",
+      "accountType": "CONSUMER",
+      "priorityTier": "PLATINUM",
+      "ssn": "000-00-0000",
+      "email": "e2e@example.com",
+      "phoneNumber": "+1-555-0199"
+     },
+     "payment": {
+      "cardNumber": "4000000000000002",
+      "cvv": "999",
+      "billingZip": "10001"
+     },
+     "lineItems": [
+      {
+       "lineItemId": "L1",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-0",
+       "deviceModel": "iPhone 16 Pro",
+       "status": "SUBMITTED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-1",
+        "parentLineItemId": "L1",
+        "deviceModel": "iPhone 12",
+        "quotedCreditUsd": 650,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "PENDING"
+       }
+      },
+      {
+       "lineItemId": "L2",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-1",
+       "deviceModel": "iPhone 16",
+       "status": "SUBMITTED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-2",
+        "parentLineItemId": "L2",
+        "deviceModel": "iPhone 13",
+        "quotedCreditUsd": 600,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "PENDING"
+       }
+      },
+      {
+       "lineItemId": "L3",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-2",
+       "deviceModel": "iPhone 16 Plus",
+       "status": "SUBMITTED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-3",
+        "parentLineItemId": "L3",
+        "deviceModel": "iPhone 11",
+        "quotedCreditUsd": 550,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "PENDING"
+       }
+      },
+      {
+       "lineItemId": "L4",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-3",
+       "deviceModel": "iPhone 16e",
+       "status": "SUBMITTED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-4",
+        "parentLineItemId": "L4",
+        "deviceModel": "iPhone 12 mini",
+        "quotedCreditUsd": 500,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "PENDING"
+       }
+      },
+      {
+       "lineItemId": "L5",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-4",
+       "deviceModel": "iPhone 16 Pro Max",
+       "status": "SUBMITTED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-5",
+        "parentLineItemId": "L5",
+        "deviceModel": "iPhone 14",
+        "quotedCreditUsd": 450,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "PENDING"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 5,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0002",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    }
+   }
+  },
+  {
+   "t": 6,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0003",
+    "eventType": "VARIABLE_UPDATED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    }
+   }
+  },
+  {
+   "t": 7,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0004",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "gw_route",
+    "activityName": "gw route",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 10,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0005",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 40,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0006",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 50,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0007",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 60,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0009",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 63,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0021",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 66,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0033",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 69,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0045",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 70,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0008",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 72,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0057",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 80,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0010",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 83,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0022",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 86,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0034",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 89,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0046",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 92,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0058",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 100,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0011",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 103,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0023",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 106,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0035",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 109,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0047",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 110,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0012",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 112,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0059",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_fraud_check",
+    "activityName": "fraud check",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 113,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0024",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 116,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0036",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 119,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0048",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 120,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0073",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 12"
+    }
+   }
+  },
+  {
+   "t": 122,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0060",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 127,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0082",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 13"
+    }
+   }
+  },
+  {
+   "t": 130,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0013",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 133,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0025",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 134,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0091",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 11"
+    }
+   }
+  },
+  {
+   "t": 136,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0037",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 139,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0049",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 141,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0100",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 12 mini"
+    }
+   }
+  },
+  {
+   "t": 142,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0061",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001",
+    "activityId": "task_payment_auth",
+    "activityName": "payment auth",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 148,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0109",
+    "eventType": "PROCESS_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 14"
+    }
+   }
+  },
+  {
+   "t": 3600,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0014",
+    "eventType": "WAREHOUSE_PICK_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 3603,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0026",
+    "eventType": "WAREHOUSE_PICK_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 3606,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0038",
+    "eventType": "WAREHOUSE_PICK_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 3609,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0050",
+    "eventType": "WAREHOUSE_PICK_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 3612,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0062",
+    "eventType": "WAREHOUSE_PICK_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 7200,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0074",
+    "eventType": "SHIPMENT_LABEL_CREATED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 7207,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0083",
+    "eventType": "SHIPMENT_LABEL_CREATED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 7214,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0092",
+    "eventType": "SHIPMENT_LABEL_CREATED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 7221,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0101",
+    "eventType": "SHIPMENT_LABEL_CREATED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 7228,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0110",
+    "eventType": "SHIPMENT_LABEL_CREATED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 93600,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0075",
+    "eventType": "TRADEIN_KIT_SHIPPED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 93607,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0084",
+    "eventType": "TRADEIN_KIT_SHIPPED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 93614,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0093",
+    "eventType": "TRADEIN_KIT_SHIPPED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 93621,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0102",
+    "eventType": "TRADEIN_KIT_SHIPPED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 93628,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0111",
+    "eventType": "TRADEIN_KIT_SHIPPED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 108000,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0015",
+    "eventType": "SHIPMENT_DELIVERED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 108003,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0027",
+    "eventType": "SHIPMENT_DELIVERED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 108006,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0039",
+    "eventType": "SHIPMENT_DELIVERED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 108009,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0051",
+    "eventType": "SHIPMENT_DELIVERED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 108012,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0063",
+    "eventType": "SHIPMENT_DELIVERED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "carrier": "UPS",
+     "warehouseId": "WH-NJ-1",
+     "recipientPhone": "+1-555-0199",
+     "deliveryAddress": {
+      "streetLine1": "5 Broadway",
+      "city": "New York"
+     }
+    }
+   }
+  },
+  {
+   "t": 108300,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0016",
+    "eventType": "ESIM_DOWNLOAD_STARTED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550100",
+     "imsi": "310260000000000",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108303,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0028",
+    "eventType": "ESIM_DOWNLOAD_STARTED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550101",
+     "imsi": "310260000000001",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108306,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0040",
+    "eventType": "ESIM_DOWNLOAD_STARTED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550102",
+     "imsi": "310260000000002",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108309,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0052",
+    "eventType": "ESIM_DOWNLOAD_STARTED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550103",
+     "imsi": "310260000000003",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108312,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0064",
+    "eventType": "ESIM_DOWNLOAD_STARTED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550104",
+     "imsi": "310260000000004",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108420,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0017",
+    "eventType": "ESIM_ACTIVATED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550100",
+     "imsi": "310260000000000",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108423,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0029",
+    "eventType": "ESIM_ACTIVATED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550101",
+     "imsi": "310260000000001",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108426,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0041",
+    "eventType": "ESIM_ACTIVATED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550102",
+     "imsi": "310260000000002",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108429,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0053",
+    "eventType": "ESIM_ACTIVATED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550103",
+     "imsi": "310260000000003",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108432,
+   "topic": "domain.provisioning.events",
+   "payload": {
+    "eventId": "e2e-0065",
+    "eventType": "ESIM_ACTIVATED",
+    "provisioning": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "subscriberMdn": "5550104",
+     "imsi": "310260000000004",
+     "esim": {
+      "smDpVendor": "IDEMIA"
+     }
+    }
+   }
+  },
+  {
+   "t": 108600,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0018",
+    "eventType": "BILLING_SYNC_STARTED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108603,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0030",
+    "eventType": "BILLING_SYNC_STARTED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108606,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0042",
+    "eventType": "BILLING_SYNC_STARTED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108609,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0054",
+    "eventType": "BILLING_SYNC_STARTED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108612,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0066",
+    "eventType": "BILLING_SYNC_STARTED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108720,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0019",
+    "eventType": "BILLING_SYNC_COMPLETED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108723,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0031",
+    "eventType": "BILLING_SYNC_COMPLETED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108726,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0043",
+    "eventType": "BILLING_SYNC_COMPLETED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108729,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0055",
+    "eventType": "BILLING_SYNC_COMPLETED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108732,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0067",
+    "eventType": "BILLING_SYNC_COMPLETED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "orderId": "ORD-E2E-5001",
+     "lineItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "system": "ENSEMBLE",
+     "cycleCode": "C14"
+    }
+   }
+  },
+  {
+   "t": 108900,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0020",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L1",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 108903,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0032",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L2",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 108906,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0044",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L3",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 108909,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0056",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L4",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 108912,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0068",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-e2e-5001-L5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderItemId": "L5",
+     "orderType": "SALES_UPGRADE",
+     "itemType": "HANDSET_SHIP_TO_HOME",
+     "warehouseId": "WH-NJ-1"
+    },
+    "parentProcessInstanceId": "pi-sales-e2e-5001"
+   }
+  },
+  {
+   "t": 109200,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0069",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "task_billing_sync",
+    "activityName": "billing sync",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 109500,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0070",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    },
+    "activityId": "task_billing_sync",
+    "activityName": "billing sync",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 109800,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0071",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processInstanceId": "pi-sales-e2e-5001",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE"
+    }
+   }
+  },
+  {
+   "t": 109860,
+   "topic": "domain.order.events",
+   "payload": {
+    "eventId": "e2e-0072",
+    "eventType": "ORDER_COMPLETED",
+    "sourceSystem": "OMS",
+    "order": {
+     "orderId": "ORD-E2E-5001",
+     "orderType": "SALES_UPGRADE",
+     "status": "COMPLETED",
+     "channel": "RETAIL",
+     "region": "EAST",
+     "storeId": "STORE-NYC-5",
+     "lineItemCount": 5,
+     "customer": {
+      "accountId": "ACC-E2E-1",
+      "accountType": "CONSUMER",
+      "priorityTier": "PLATINUM",
+      "ssn": "000-00-0000",
+      "email": "e2e@example.com",
+      "phoneNumber": "+1-555-0199"
+     },
+     "payment": {
+      "cardNumber": "4000000000000002",
+      "cvv": "999",
+      "billingZip": "10001"
+     },
+     "lineItems": [
+      {
+       "lineItemId": "L1",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-0",
+       "deviceModel": "iPhone 16 Pro",
+       "status": "COMPLETED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-1",
+        "parentLineItemId": "L1",
+        "deviceModel": "iPhone 12",
+        "quotedCreditUsd": 650,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "AWAITING_RETURN"
+       }
+      },
+      {
+       "lineItemId": "L2",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-1",
+       "deviceModel": "iPhone 16",
+       "status": "COMPLETED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-2",
+        "parentLineItemId": "L2",
+        "deviceModel": "iPhone 13",
+        "quotedCreditUsd": 600,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "AWAITING_RETURN"
+       }
+      },
+      {
+       "lineItemId": "L3",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-2",
+       "deviceModel": "iPhone 16 Plus",
+       "status": "COMPLETED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-3",
+        "parentLineItemId": "L3",
+        "deviceModel": "iPhone 11",
+        "quotedCreditUsd": 550,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "AWAITING_RETURN"
+       }
+      },
+      {
+       "lineItemId": "L4",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-3",
+       "deviceModel": "iPhone 16e",
+       "status": "COMPLETED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-4",
+        "parentLineItemId": "L4",
+        "deviceModel": "iPhone 12 mini",
+        "quotedCreditUsd": 500,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "AWAITING_RETURN"
+       }
+      },
+      {
+       "lineItemId": "L5",
+       "itemType": "HANDSET_SHIP_TO_HOME",
+       "sku": "IPH-16-4",
+       "deviceModel": "iPhone 16 Pro Max",
+       "status": "COMPLETED",
+       "fulfillmentMethod": "SHIP_TO_HOME",
+       "tradeIn": {
+        "tradeInOrderId": "TI-E2E-5001-5",
+        "parentLineItemId": "L5",
+        "deviceModel": "iPhone 14",
+        "quotedCreditUsd": 450,
+        "returnWindowDays": 60,
+        "returnKitCarrier": "UPS",
+        "status": "AWAITING_RETURN"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 864000,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0076",
+    "eventType": "TRADEIN_DEVICE_RECEIVED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 864007,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0085",
+    "eventType": "TRADEIN_DEVICE_RECEIVED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 864014,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0094",
+    "eventType": "TRADEIN_DEVICE_RECEIVED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 864021,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0103",
+    "eventType": "TRADEIN_DEVICE_RECEIVED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 864028,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0112",
+    "eventType": "TRADEIN_DEVICE_RECEIVED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 867600,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0077",
+    "eventType": "TRADEIN_INSPECTION_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 867607,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0086",
+    "eventType": "TRADEIN_INSPECTION_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 867614,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0095",
+    "eventType": "TRADEIN_INSPECTION_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 867621,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0104",
+    "eventType": "TRADEIN_INSPECTION_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 867628,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0113",
+    "eventType": "TRADEIN_INSPECTION_STARTED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET"
+    }
+   }
+  },
+  {
+   "t": 936000,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0078",
+    "eventType": "TRADEIN_INSPECTION_PASSED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET",
+     "inspection": {
+      "grade": "A"
+     }
+    }
+   }
+  },
+  {
+   "t": 936007,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0087",
+    "eventType": "TRADEIN_INSPECTION_PASSED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET",
+     "inspection": {
+      "grade": "A"
+     }
+    }
+   }
+  },
+  {
+   "t": 936014,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0096",
+    "eventType": "TRADEIN_INSPECTION_PASSED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET",
+     "inspection": {
+      "grade": "A"
+     }
+    }
+   }
+  },
+  {
+   "t": 936021,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0105",
+    "eventType": "TRADEIN_INSPECTION_PASSED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET",
+     "inspection": {
+      "grade": "A"
+     }
+    }
+   }
+  },
+  {
+   "t": 936028,
+   "topic": "domain.fulfillment.events",
+   "payload": {
+    "eventId": "e2e-0114",
+    "eventType": "TRADEIN_INSPECTION_PASSED",
+    "fulfillment": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderType": "DEVICE_TRADE_IN",
+     "carrier": "UPS",
+     "warehouseId": "WH-TX-RET",
+     "inspection": {
+      "grade": "A"
+     }
+    }
+   }
+  },
+  {
+   "t": 939600,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0079",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 12"
+    },
+    "activityId": "task_apply_tradein_credit",
+    "activityName": "apply tradein credit",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 939607,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0088",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 13"
+    },
+    "activityId": "task_apply_tradein_credit",
+    "activityName": "apply tradein credit",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 939614,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0097",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 11"
+    },
+    "activityId": "task_apply_tradein_credit",
+    "activityName": "apply tradein credit",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 939621,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0106",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 12 mini"
+    },
+    "activityId": "task_apply_tradein_credit",
+    "activityName": "apply tradein credit",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 939628,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0115",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 14"
+    },
+    "activityId": "task_apply_tradein_credit",
+    "activityName": "apply tradein credit",
+    "activityType": "serviceTask"
+   }
+  },
+  {
+   "t": 954000,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0080",
+    "eventType": "TRADEIN_CREDIT_APPLIED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderType": "DEVICE_TRADE_IN",
+     "system": "ENSEMBLE",
+     "creditAmountUsd": 650
+    }
+   }
+  },
+  {
+   "t": 954007,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0089",
+    "eventType": "TRADEIN_CREDIT_APPLIED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderType": "DEVICE_TRADE_IN",
+     "system": "ENSEMBLE",
+     "creditAmountUsd": 600
+    }
+   }
+  },
+  {
+   "t": 954014,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0098",
+    "eventType": "TRADEIN_CREDIT_APPLIED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderType": "DEVICE_TRADE_IN",
+     "system": "ENSEMBLE",
+     "creditAmountUsd": 550
+    }
+   }
+  },
+  {
+   "t": 954021,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0107",
+    "eventType": "TRADEIN_CREDIT_APPLIED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderType": "DEVICE_TRADE_IN",
+     "system": "ENSEMBLE",
+     "creditAmountUsd": 500
+    }
+   }
+  },
+  {
+   "t": 954028,
+   "topic": "domain.billing.events",
+   "payload": {
+    "eventId": "e2e-0116",
+    "eventType": "TRADEIN_CREDIT_APPLIED",
+    "billing": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderType": "DEVICE_TRADE_IN",
+     "system": "ENSEMBLE",
+     "creditAmountUsd": 450
+    }
+   }
+  },
+  {
+   "t": 954300,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0081",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-1",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-1",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 12"
+    }
+   }
+  },
+  {
+   "t": 954307,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0090",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-2",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-2",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 13"
+    }
+   }
+  },
+  {
+   "t": 954314,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0099",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-3",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-3",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 11"
+    }
+   }
+  },
+  {
+   "t": 954321,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0108",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-4",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-4",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 12 mini"
+    }
+   }
+  },
+  {
+   "t": 954328,
+   "topic": "flowable.activity.events",
+   "payload": {
+    "eventId": "e2e-0117",
+    "eventType": "PROCESS_COMPLETED",
+    "processDefinitionKey": "tradeInMainBpmn",
+    "processInstanceId": "pi-ti-e2e-5001-5",
+    "metadata": {
+     "engineHost": "flowable-2",
+     "flowableVersion": "7.0.1"
+    },
+    "variables": {
+     "accountId": "ACC-E2E-1",
+     "accountType": "CONSUMER",
+     "customerEmail": "e2e@example.com",
+     "tradeInOrderId": "TI-E2E-5001-5",
+     "orderId": "ORD-E2E-5001",
+     "tradeInDeviceModel": "iPhone 14"
+    }
+   }
+  }
+ ]
+}

@@ -8,6 +8,6 @@
     { "laneId": "payment",      "topic": "domain.payment.events",      "mode": "LIVE", "consumers": 1, "startFrom": "earliest" },
     { "laneId": "fulfilment",   "topic": "domain.fulfillment.events",  "mode": "LIVE", "consumers": 2, "startFrom": "earliest" },
     { "laneId": "provisioning", "topic": "domain.provisioning.events", "mode": "LIVE", "consumers": 2, "startFrom": "earliest" },
-    { "laneId": "billing",      "topic": "domain.billing.events",      "mode": "SHADOW", "consumers": 1, "startFrom": "earliest" }
+    { "laneId": "billing",      "topic": "domain.billing.events",      "mode": "LIVE", "consumers": 1, "startFrom": "earliest" }
   ]
 }

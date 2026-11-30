@@ -294,6 +294,20 @@ public final class JourneyEngine {
                     continue;
                 }
 
+                // A closing step closes the entity only once every step it depends on is done (spec 004, FR-045):
+                // a parent's close event (e.g. the sales order's ORDER_COMPLETED reaching a 60-day trade-in) must not
+                // close it early and cancel its SLA timers. The request is kept on the entity for visibility.
+                if (step.isTerminalMilestone() && (matchedStart || matchedComplete)
+                        && !"COMPLETED".equals(ms.getStatus()) && !dependenciesDone(pinnedBp, state, step)) {
+                    // Remembered, not dropped: topics lag each other (e.g. Flowable's PROCESS_COMPLETED before billing's
+                    // sync), so the close is applied once the last step it depends on completes.
+                    state.getAttributes().put(PENDING_CLOSE_EVENT, firstNonBlank(event.getEventType(), "CLOSE"));
+                    String prev = state.getAttributes().get(PENDING_CLOSE_AT);
+                    long at = prev == null ? eventTimeMs : Math.min(Long.parseLong(prev), eventTimeMs); // the first close request counts
+                    state.getAttributes().put(PENDING_CLOSE_AT, Long.toString(at));
+                    continue;
+                }
+
                 // Optional per-milestone failTrigger override -> routes through the SAME unified Fallout/Boomerang engine!
                 if (matchedFail && !"COMPLETED".equals(ms.getStatus())) {
                     handleFalloutOverlay(
@@ -379,6 +393,24 @@ public final class JourneyEngine {
                     }
                     changed = true;
                     emitTelemetry = true;
+                } else if (matchedComplete && "COMPLETED".equals(ms.getStatus()) && ms.getCompletedAtMs() != null
+                        && eventTimeMs < ms.getCompletedAtMs()) {
+                    // Out-of-order: an earlier completion arrived after a later one (topics lag each other). Move the
+                    // completion back, never before the start nor, for a closing step, before its dependencies finished.
+                    long at = Math.max(eventTimeMs, ms.getStartedAtMs() == null ? eventTimeMs : ms.getStartedAtMs());
+                    if (ms.isTerminalMilestone()) {
+                        at = Math.max(at, latestDependencyCompletion(pinnedBp, state, step));
+                    }
+                    if (at < ms.getCompletedAtMs()) {
+                        ms.setCompletedAtMs(at);
+                        ms.setDurationMs(Math.max(0L, at - (ms.getStartedAtMs() == null ? at : ms.getStartedAtMs())
+                                - ms.getPausedDurationMs()));
+                        if (ms.isTerminalMilestone() && "COMPLETED".equals(state.getEntityStatus())) {
+                            state.setClosedAtMs(at);
+                        }
+                        changed = true;
+                        emitTelemetry = true;
+                    }
                 }
 
                 if (changed) {
@@ -394,6 +426,15 @@ public final class JourneyEngine {
                             event.getRelatedLinks());
                     emitted.add(mutation);
                 }
+            }
+        }
+
+        // 4.5 A close that arrived before the steps it depends on: apply it now that they are done (spec 004, FR-045)
+        if (pinnedBp != null && state.getAttributes().containsKey(PENDING_CLOSE_AT) && !"COMPLETED".equals(state.getEntityStatus())
+                && !"CANCELLED".equals(state.getEntityStatus())) {
+            EntityMutation closed = applyPendingClose(pinnedBp, state, event, ctx);
+            if (closed != null) {
+                emitted.add(closed);
             }
         }
 
@@ -1803,6 +1844,93 @@ public final class JourneyEngine {
     // =========================================================================
     // Entity Rollup & EntityMutation Construction
     // =========================================================================
+
+    static final String PENDING_CLOSE_AT = "pending_close_at";
+    static final String PENDING_CLOSE_EVENT = "pending_close_event";
+
+    /** Completes the closing step held back earlier, at the later of its first close request and its last dependency. */
+    private EntityMutation applyPendingClose(BlueprintSpec bp, EntityState state, CanonicalEvent event, EngineContext ctx)
+            throws Exception {
+        for (StepSpec step : bp.getSteps()) {
+            if (!step.isTerminalMilestone()) {
+                continue;
+            }
+            MilestoneState ms = state.getMilestones().get(step.getStepId());
+            if (ms == null || "COMPLETED".equals(ms.getStatus()) || !dependenciesDone(bp, state, step)) {
+                continue;
+            }
+            long closeAt = Math.max(Long.parseLong(state.getAttributes().get(PENDING_CLOSE_AT)),
+                    latestDependencyCompletion(bp, state, step));
+            if (ms.getStartedAtMs() == null) {
+                ms.setStartedAtMs(closeAt);
+            }
+            ms.setCompletedAtMs(closeAt);
+            ms.setStatus("COMPLETED");
+            ms.setDurationMs(Math.max(0L, closeAt - ms.getStartedAtMs() - ms.getPausedDurationMs()));
+            ms.setLastEventTimeMs(Math.max(ms.getLastEventTimeMs(), closeAt));
+            cancelMilestoneTimers(ms, ctx.timerService());
+            state.setEntityStatus("COMPLETED");
+            state.setClosedAtMs(closeAt);
+            cancelAllEntityTimers(state, ctx.timerService());
+            state.getAttributes().remove(PENDING_CLOSE_AT);
+            state.getAttributes().remove(PENDING_CLOSE_EVENT);
+            recomputeEntityRollup(state);
+            return buildMutation(state, ms, true, false, null, null, "MILESTONE_UPDATED", event.getRelatedLinks());
+        }
+        return null;
+    }
+
+    /** The latest completion time among the steps this step depends on, directly or not (0 when none). */
+    static long latestDependencyCompletion(BlueprintSpec bp, EntityState state, StepSpec step) {
+        java.util.Map<String, StepSpec> byId = new java.util.HashMap<>();
+        for (StepSpec s : bp.getSteps()) {
+            byId.put(s.getStepId(), s);
+        }
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(step.getDependsOn() == null ? List.of() : step.getDependsOn());
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        long latest = 0L;
+        while (!todo.isEmpty()) {
+            String id = todo.pop();
+            if (!seen.add(id)) {
+                continue;
+            }
+            MilestoneState dep = state.getMilestones().get(id);
+            if (dep != null && dep.getCompletedAtMs() != null) {
+                latest = Math.max(latest, dep.getCompletedAtMs());
+            }
+            StepSpec depStep = byId.get(id);
+            if (depStep != null && depStep.getDependsOn() != null) {
+                todo.addAll(depStep.getDependsOn());
+            }
+        }
+        return latest;
+    }
+
+    /** True when every step the given step depends on, directly or not, is completed, skipped or cancelled. */
+    static boolean dependenciesDone(BlueprintSpec bp, EntityState state, StepSpec step) {
+        java.util.Map<String, StepSpec> byId = new java.util.HashMap<>();
+        for (StepSpec s : bp.getSteps()) {
+            byId.put(s.getStepId(), s);
+        }
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(step.getDependsOn() == null ? List.of() : step.getDependsOn());
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        while (!todo.isEmpty()) {
+            String id = todo.pop();
+            if (!seen.add(id)) {
+                continue;
+            }
+            MilestoneState dep = state.getMilestones().get(id);
+            String st = dep == null ? "PENDING" : dep.getStatus();
+            if (!"COMPLETED".equals(st) && !"SKIPPED".equals(st) && !"CANCELLED".equals(st)) {
+                return false;
+            }
+            StepSpec depStep = byId.get(id);
+            if (depStep != null && depStep.getDependsOn() != null) {
+                todo.addAll(depStep.getDependsOn());
+            }
+        }
+        return true;
+    }
 
     private static void recomputeEntityRollup(EntityState state) {
         if ("COMPLETED".equals(state.getEntityStatus()) || "CANCELLED".equals(state.getEntityStatus())) {

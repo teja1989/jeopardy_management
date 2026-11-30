@@ -48,7 +48,7 @@ class StudioStoreIntegrationTest extends MongoTestSupport {
     }
 
     @Test
-    @DisplayName("005/FR-061 MongoDB wins over the YAML: a console change is never overwritten unless forced")
+    @DisplayName("005/FR-061 MongoDB wins over the YAML: a console change is never overwritten unless forced, and forcing versions only what differs")
     void mongoWinsOverYaml() throws Exception {
         ConfigBundleBuilder.Bundle yaml = ConfigBundleBuilder.build(CONFIG, 1, "test");
         StudioStore studio = new StudioStore(db);
@@ -65,7 +65,9 @@ class StudioStoreIntegrationTest extends MongoTestSupport {
         assertThat(studio.active(Kind.TEMPLATE).stream().filter(t -> t.id().equals("TMPL_FRAUD_CHECK")).findFirst().orElseThrow()
                 .fields().get("defaultDisplayName")).isEqualTo("Edited in the console");
 
-        studio.importMissing(yaml.json(), "ci", "yaml", true);
+        Map<String, Integer> forcedImport = studio.importMissing(yaml.json(), "ci", "yaml", true);
+        assertThat(forcedImport.get("templates")).as("only the template that differs from the YAML gets a version").isEqualTo(1);
+        assertThat(forcedImport.get("adapters")).as("unchanged adapters are left alone").isZero();
         StudioStore.Item forced = studio.active(Kind.TEMPLATE).stream().filter(t -> t.id().equals("TMPL_FRAUD_CHECK")).findFirst().orElseThrow();
         assertThat(forced.version()).isEqualTo(3);
         assertThat(forced.source()).isEqualTo("yaml");

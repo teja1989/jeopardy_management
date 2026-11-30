@@ -64,6 +64,7 @@ drills in spec 007. They are marked `manual:` below.
 | FR-041 | `ConfigBundleBuilderTest` |
 | FR-042 | manual: `archive status` and `archive backfill` not yet run against a real stack; spec 007 drill |
 | FR-043 | `NestedTriggerPathsTest` (engine-core: per-item values, PII marker, no payload on the topic; mutation-checked), `DryRunTriggerParityTest` (console) |
+| FR-044 | `ShippedOrderAdapterTest` (real config: ORDER_COMPLETED reaches the order and items, not the trade-ins; ORDER_CANCELLED still does) |
 | FR-050 | `EngineV2RepositoryTest#eventProcessorRunsLocally` |
 | SC-001 | `SamplesIntegrationTest#samplesMatchGoldenFiles` |
 | SC-002 | `LanesAndCorrelationIntegrationTest#lanesChangeAtRuntime` |

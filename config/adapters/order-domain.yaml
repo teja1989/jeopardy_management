@@ -100,6 +100,9 @@ emitRules:
     description: "Fan out embedded 60-day Trade-In entities with independent RocksDB TTL"
     forEach: "$.order.lineItems[*].tradeIn"
     whenPathExists: "$.item.tradeInOrderId"
+    # A 60-day trade-in outlives its sales order: the order's completion must not reach it (it closes on its own
+    # tradeInMainBpmn). ORDER_CANCELLED still does, so a cancelled order voids its trade-in.
+    excludeEventTypes: ["ORDER_COMPLETED"]
     entityLevel: "TRADE_IN"
     entityKeyTemplate: "{$.item.tradeInOrderId}"
     orderTypeLiteral: "DEVICE_TRADE_IN"
@@ -120,6 +123,8 @@ emitRules:
     description: "Fan out internally triggered Free Device Insurance & partner promo entities"
     forEach: "$.order.lineItems[*].autoPromos[*]"
     whenPathExists: "$.item.promoOrderId"
+    # Partner promo enrolment outlives the sales order the same way.
+    excludeEventTypes: ["ORDER_COMPLETED"]
     entityLevel: "INTERNAL_PROMO"
     entityKeyTemplate: "{$.item.promoOrderId}"
     orderTypeLiteral: "INTERNAL_PROMO_PROVISIONING"

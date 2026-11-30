@@ -39,3 +39,19 @@ Studio dry-run uses the same matcher, so what it shows is what production does.
 
 Deploy order when you first use nested paths: the event processor first, then the engine (an older engine ignores the
 extra values; an older processor does not send them).
+
+## Companion orders that outlive the order
+
+A 60-day trade-in or a partner promo is created from the sales order's own event, but closes on its own process.
+The order adapter's trade-in and promo rules therefore list `excludeEventTypes: ["ORDER_COMPLETED"]`: the order's
+completion does not reach them (its cancellation still does). As a second safety net, the engine never closes an
+entity while a step its closing step depends on is open; the close is applied when that step completes.
+
+Because MongoDB takes precedence, roll a YAML change like this out with `platform-tools config publish --force`
+(it adds a version only for items whose YAML differs from MongoDB) or make the same edit in Workflow Studio.
+
+## Trying it end to end
+
+`./scripts/dev.sh scenario` replays `samples/scenarios/sales-5-items-tradein.json`: one sales upgrade with 5 handsets,
+each with a trade-in, through OMS, Flowable, fulfilment, provisioning and billing, as of 12 days ago. Each replay
+gets its own order number. The generator is `tools/scenarios/sales_5_items_tradein.py`.

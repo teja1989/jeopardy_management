@@ -56,6 +56,7 @@ test covers the watermark rules. No ClickHouse anywhere in this phase. Items che
 | FR-042 | manual: same security configuration as the processor (003/FR-032); 401 without credentials on the local stack |
 | FR-043 | `EngineSamplesIntegrationTest#samplesReachJourneys` (fresh database, schema applied by the runtime) |
 | FR-044 | `NestedTriggerPathsTest#nestedPathMatchesWithoutPayload`, `#pathValidation`, `StudioStoreIntegrationTest#badTriggerPathRefused` |
+| FR-045 | `JourneyEngineScenarioTest#earlyCloseEventDoesNotCloseEntityOrCancelTimers` (mutation-checked twice), `SalesOrderScenarioIntegrationTest` (in order, billing lagging, Flowable lagging; mutation-checked) |
 | FR-050 | `EngineV2RepositoryTest#journeyEngineRunsLocally` |
 | SC-001 | `EngineSamplesIntegrationTest#samplesReachJourneys` |
 | SC-002 | `JourneyEngineIntegrationTest#backlogProducesNoFalseBreach` (fails with all 18 in-time journeys breached when timers follow the wall clock: checked by mutation) |
