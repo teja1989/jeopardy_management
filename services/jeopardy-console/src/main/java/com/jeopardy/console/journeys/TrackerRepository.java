@@ -113,7 +113,7 @@ public class TrackerRepository {
                                            JourneyScope journeyScope) {
         long startNs = System.nanoTime();
         int safeLimit = Math.max(1, Math.min(limit, 500));
-        int safeOffset = Math.max(0, offset);
+        int safeOffset = com.jeopardy.console.common.IndexedSearch.offset(offset);
         MilestoneStatusFilter ms = milestoneStatus != null ? milestoneStatus : MilestoneStatusFilter.ANY;
         JourneyScope scope = journeyScope != null ? journeyScope : JourneyScope.ALL;
         String trimmedMilestone = milestone != null && !milestone.isBlank() ? milestone.trim() : null;
@@ -126,18 +126,7 @@ public class TrackerRepository {
             and.add(Filters.lte("createdAt", Date.from(to)));
         }
         if (q != null && !q.isBlank()) {
-            String trimmed = q.trim();
-            if (looksLikeIdPrefix(trimmed)) {
-                Pattern prefix = Pattern.compile("^" + Pattern.quote(trimmed.toUpperCase(Locale.ROOT)));
-                and.add(Filters.or(Filters.regex("_id", prefix), Filters.regex("parentEntityKey", prefix),
-                        Filters.regex("journeyId", prefix), Filters.regex("customerId", prefix),
-                        Filters.regex("subscriberId", prefix)));
-            } else {
-                Pattern any = Pattern.compile(Pattern.quote(trimmed), Pattern.CASE_INSENSITIVE);
-                and.add(Filters.or(Filters.regex("_id", any), Filters.regex("customerId", any),
-                        Filters.regex("subscriberId", any), Filters.regex("journeyId", any),
-                        Filters.regex("orderType", any), Filters.regex("itemType", any)));
-            }
+            and.add(searchFilter(q.trim()));
         }
         if (status != null && !status.isBlank()) {
             String st = status.trim().toUpperCase(Locale.ROOT);
@@ -192,9 +181,10 @@ public class TrackerRepository {
             }
             items.add(e);
         }
-        long total = views.countDocuments(filter);
+        long total = com.jeopardy.console.common.IndexedSearch.count(views, filter); // 005/FR-083: stops at 10,000
         long queryMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-        return new QueueSearchResponse(items, total, safeLimit, safeOffset, queryMs, from, to);
+        return new QueueSearchResponse(items, com.jeopardy.console.common.IndexedSearch.shown(total), safeLimit, safeOffset,
+                queryMs, from, to, com.jeopardy.console.common.IndexedSearch.capped(total));
     }
 
     public QueueSearchResponse searchQueue(String q, String status, String orderFamily, String orderType, String itemType,
@@ -226,6 +216,35 @@ public class TrackerRepository {
                                            String accountType, Boolean hasActiveFallout, int limit, int offset) {
         return searchQueue(q, status, orderFamily, orderType, null, accountType, null, null, hasActiveFallout, null, null,
                 "attention", limit, offset);
+    }
+
+    /**
+     * 005/FR-083: the search box, on indexes only. An identifier (order, item, customer, subscriber, journey) matches by
+     * prefix; a word matches the order and item types that contain it (resolved to their exact values first). Order
+     * numbers are stored upper case; a journey id "JRN-ORD-1" is the order "ORD-1".
+     */
+    public Bson searchFilter(String term) {
+        String up = term.toUpperCase(Locale.ROOT);
+        String order = up.startsWith("JRN-") ? up.substring(4) : up;
+        List<Bson> any = new ArrayList<>();
+        any.add(com.jeopardy.console.common.IndexedSearch.prefix("_id", order));
+        if (looksLikeIdPrefix(term)) {
+            any.add(com.jeopardy.console.common.IndexedSearch.prefix("customerId", term));
+            if (!up.equals(term)) {
+                any.add(com.jeopardy.console.common.IndexedSearch.prefix("customerId", up));
+            }
+            any.add(com.jeopardy.console.common.IndexedSearch.prefix("subscriberId", term));
+        } else {
+            List<String> orderTypes = com.jeopardy.console.common.IndexedSearch.valuesContaining(views, "orderType", term);
+            List<String> itemTypes = com.jeopardy.console.common.IndexedSearch.valuesContaining(views, "itemType", term);
+            if (!orderTypes.isEmpty()) {
+                any.add(Filters.in("orderType", orderTypes));
+            }
+            if (!itemTypes.isEmpty()) {
+                any.add(Filters.in("itemType", itemTypes));
+            }
+        }
+        return any.size() == 1 ? any.get(0) : Filters.or(any);
     }
 
     static boolean looksLikeIdPrefix(String query) {

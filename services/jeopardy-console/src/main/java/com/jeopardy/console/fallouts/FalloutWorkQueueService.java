@@ -39,11 +39,11 @@ public class FalloutWorkQueueService {
                 safeSearch(search),
                 oldestFirst,
                 Math.max(1, Math.min(limit, MAX_LIMIT)),
-                Math.max(0, offset));
+                com.jeopardy.console.common.IndexedSearch.offset(offset));
         Instant statsSince = Instant.now().minus(Duration.ofDays(Math.max(1, Math.min(statsDays, 90))));
         return new FalloutWorkQueueResponse(
                 repository.findItems(q),
-                repository.count(q),
+                com.jeopardy.console.common.IndexedSearch.shown(repository.count(q)),
                 q.limit(),
                 q.offset(),
                 repository.openFacet(q, "assigned_group"),

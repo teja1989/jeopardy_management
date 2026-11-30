@@ -58,7 +58,7 @@ public class JourneysController {
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "attention") String sortBy,
             @RequestParam(defaultValue = "50") @Min(1) @Max(500) int limit,
-            @RequestParam(defaultValue = "0") @Min(0) @Max(100_000) int offset,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(10_000) int offset,
             @RequestParam Map<String, String> all) {
         return tracker.searchQueue(q, status, orderFamily, orderType, itemType, accountType, channel, region,
                 hasActiveFallout, errorCode, assignedQueue, customerId, dimensions(all), instant(from), instant(to),

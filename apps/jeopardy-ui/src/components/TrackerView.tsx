@@ -529,6 +529,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   // Queue + Blueprints cache
   const [queueItems, setQueueItems] = useState<EntitySummaryDto[]>([]);
   const [queueTotalCount, setQueueTotalCount] = useState(0);
+  const [queueTotalCapped, setQueueTotalCapped] = useState(false);
   const [queueQueryMs, setQueueQueryMs] = useState<number | null>(null);
   const [queueLoading, setQueueLoading] = useState(false);
   const [isQueueRefreshing, setIsQueueRefreshing] = useState(false);
@@ -565,8 +566,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     'ALL' | 'Fulfillment' | 'Provisioning' | 'Billing' | 'Order'
   >('ALL');
 
-  // History tab state (only fetches the audit store when detailTab === 'history')
-  const [includeNoise, setIncludeNoise] = useState(false);
+  // History tab: the stored events are fetched only when the tab is open. Noise is never stored, so never asked for.
+  const includeNoise = false;
 
   // Overflow menu & copy feedback
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
@@ -763,6 +764,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         });
         setQueueItems(unique);
         setQueueTotalCount(res.totalCount);
+        setQueueTotalCapped(Boolean(res.totalCapped));
         setQueueQueryMs(typeof res.queryMs === 'number' ? res.queryMs : null);
       } catch {
         // handled silently
@@ -2742,7 +2744,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="tabular-nums">
                 Showing <strong className="text-[#1F1F1F] dark:text-white">{queueItems.length}</strong>{' '}
-                of <strong className="text-[#1F1F1F] dark:text-white">{queueTotalCount}</strong>{' '}
+                of <strong className="text-[#1F1F1F] dark:text-white">{queueTotalCount.toLocaleString()}{queueTotalCapped ? '+' : ''}</strong>{' '}
                 matching orders
               </span>
               {queueQueryMs !== null && (
@@ -4721,8 +4723,6 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 entityKey={selectedEntityKey}
                 rawEvents={timelineLoading || !isTimelineSynced ? null : syncedTimeline?.rawEvents ?? []}
                 rawWarning={syncedTimeline?.rawEventsWarning}
-                includeNoise={includeNoise}
-                onIncludeNoise={setIncludeNoise}
                 withEffects={hasFeature('replay')}
                 meta={[
                   { label: 'Workflow', value: `${entity.blueprintId || '—'} v${entity.blueprintVersion ?? 1}` },

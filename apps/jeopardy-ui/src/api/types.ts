@@ -183,6 +183,8 @@ export interface QueueSearchResponse {
   queryMs?: number;
   from?: string | null;
   to?: string | null;
+  /** 005/FR-083: more matched than totalCount; counts stop at 10,000 */
+  totalCapped?: boolean;
 }
 
 export interface TimelineHistogramBucket {

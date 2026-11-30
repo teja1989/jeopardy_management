@@ -298,7 +298,7 @@ public class TrackerService {
 
         String rootOrderId = extractRootOrderId(entityKey);
 
-        // Wave 1: MongoDB, plus the optional ClickHouse raw-payload read for the Technical Audit tab
+        // Wave 1: MongoDB only, including the order's stored canonical events (journey_events) for the History tab
         CompletableFuture<List<MilestoneDto>> milestonesFuture = CompletableFuture.supplyAsync(
                 () -> safeList(repository.findMilestonesByEntityKey(entityKey)), queryExecutor);
         CompletableFuture<List<FalloutDto>> falloutsFuture = CompletableFuture.supplyAsync(
@@ -314,9 +314,9 @@ public class TrackerService {
                                 repository.findRawEventsByEntityKey(entityKey, includeNoise, rawLimit));
                         return new RawEventsFetchResult(rows, true, null);
                     } catch (Exception ex) {
-                        log.warn("ClickHouse raw_events query failed for entityKey={}: {}", entityKey, ex.getMessage());
+                        log.warn("journey_events query failed for entityKey={}: {}", entityKey, ex.getMessage());
                         return new RawEventsFetchResult(
-                                List.of(), false, "ClickHouse raw event audit temporarily unavailable");
+                                List.of(), false, "Event history temporarily unavailable");
                     }
                 }, queryExecutor)
                 : CompletableFuture.completedFuture(new RawEventsFetchResult(List.of(), true, null));

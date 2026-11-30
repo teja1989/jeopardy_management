@@ -7,6 +7,7 @@ import com.mongodb.client.model.Aggregates;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Sorts;
+import com.jeopardy.console.common.IndexedSearch;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.springframework.stereotype.Repository;
@@ -90,8 +91,9 @@ public class FalloutWorkQueueRepository {
         };
     }
 
+    /** Capped at {@link IndexedSearch#COUNT_CAP} + 1 (005/FR-083). */
     public long count(Query q) {
-        return fallouts.countDocuments(filter(q, true));
+        return IndexedSearch.count(fallouts, filter(q, true));
     }
 
     /** Open-fallout counts per team ("assigned_group") or error code ("error_code"), ignoring that filter. */
@@ -189,9 +191,20 @@ public class FalloutWorkQueueRepository {
             and.add(Filters.eq("orderType", q.orderType()));
         }
         if (q.search() != null) {
-            Pattern p = Pattern.compile(Pattern.quote(q.search()), Pattern.CASE_INSENSITIVE);
-            and.add(Filters.or(Filters.regex("entityKey", p), Filters.regex("falloutId", p), Filters.regex("journeyKey", p),
-                    Filters.regex("customerId", p), Filters.regex("errorCode", p)));
+            // 005/FR-083: on indexes only. _id is journeyKey|entityKey|falloutId, so an order or item number is an _id
+            // prefix; a fallout id, customer or error code is a prefix of its own indexed field
+            String term = q.search();
+            String up = term.toUpperCase(java.util.Locale.ROOT);
+            List<Bson> any = new ArrayList<>();
+            any.add(IndexedSearch.prefix("_id", up));
+            any.add(IndexedSearch.prefix("falloutId", term));
+            any.add(IndexedSearch.prefix("customerId", term));
+            any.add(IndexedSearch.prefix("errorCode", up));
+            if (!up.equals(term)) {
+                any.add(IndexedSearch.prefix("falloutId", up));
+                any.add(IndexedSearch.prefix("customerId", up));
+            }
+            and.add(Filters.or(any));
         }
         return and.isEmpty() ? new Document() : Filters.and(and);
     }
