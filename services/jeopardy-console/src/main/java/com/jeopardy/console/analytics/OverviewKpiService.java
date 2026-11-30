@@ -50,7 +50,8 @@ public class OverviewKpiService {
     }
 
     static final long CACHE_MS = 15_000;
-    static final List<String> OPEN = List.of("IN_PROGRESS", "WARNING", "JEOPARDY", "IN_FALLOUT", "BREACHED", "PAUSED");
+    public static final List<String> OPEN_STATUSES = List.of("IN_PROGRESS", "WARNING", "JEOPARDY", "IN_FALLOUT", "BREACHED", "PAUSED");
+    static final List<String> OPEN = OPEN_STATUSES;
 
     private final MongoCollection<Document> views;
     private final MongoCollection<Document> anomalies;
@@ -114,10 +115,6 @@ public class OverviewKpiService {
                         Accumulators.max("fallout", cond(fallout)),
                         Accumulators.sum("falloutItems", both(fallout, item)),
                         Accumulators.sum("openItems", both(isOpen, item)),
-                        Accumulators.sum("items0", both(new Document("$eq", List.of(openRank, 0)), item)),
-                        Accumulators.sum("items1", both(new Document("$eq", List.of(openRank, 1)), item)),
-                        Accumulators.sum("items2", both(new Document("$eq", List.of(openRank, 2)), item)),
-                        Accumulators.sum("items3", both(new Document("$eq", List.of(openRank, 3)), item)),
                         Accumulators.sum("doneItems", both(new Document("$eq", List.of("$status", "COMPLETED")), item))))).allowDiskUse(true)) {
             if (n(g, "open") > 0) {
                 int r = (int) n(g, "rank");
@@ -126,11 +123,11 @@ public class OverviewKpiService {
                 if (slot != 4) {
                     orders[0]++;
                 }
-                items[0] += n(g, "items1") + n(g, "items2") + n(g, "items3");
-                items[1] += n(g, "items1");
-                items[2] += n(g, "items2");
-                items[3] += n(g, "items3");
-                items[4] += n(g, "items0");
+                // a tile's items are the open items of the orders in that tile, so "orders · items" always agree
+                items[slot] += n(g, "openItems");
+                if (slot != 4) {
+                    items[0] += n(g, "openItems");
+                }
                 if (n(g, "fallout") > 0) {
                     orders[7]++;
                     items[7] += n(g, "falloutItems");

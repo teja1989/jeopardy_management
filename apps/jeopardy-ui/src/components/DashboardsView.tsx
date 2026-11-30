@@ -387,7 +387,6 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
   });
 
   const hasLoadedOnce = summaryData !== null || sliceData !== null;
-  const totals = summaryData?.totals;
   const inspect = (target: Partial<DashboardDrilldownTarget>) =>
     onInspectOrders({
       ...target,
@@ -745,16 +744,15 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
           {/* Section 2: tiles (spec 005, FR-079): live from MongoDB, customer orders with items as detail */}
           <OverviewTiles
             kpis={kpis}
-            slaPct={formatPct(totals?.slaCompliancePct)}
-            milestonesCompleted={totals?.completedCount ?? 0}
             onInFlight={() => inspect({ status: 'ACTIVE' })}
+            onOnTrack={() => inspect({ status: 'ON_TRACK' })}
             onAtRisk={() => inspect({ status: 'AT_RISK' })}
-            onBreached={() => inspect({ milestoneStatus: 'BREACHED_OPEN' })}
-            onStuck={() => inspect({ status: 'STUCK' })}
-            onNotStarted={() => inspect({ status: 'IN_PROGRESS' })}
+            onBreached={() => inspect({ status: 'BREACHED' })}
+            onCompleted={() => inspect({ status: 'COMPLETED' })}
+            onNotStarted={() => inspect({ status: 'NOT_STARTED' })}
             onFallouts={() => (onOpenFallouts ? onOpenFallouts() : inspect({ status: 'IN_FALLOUT' }))}
           />
-          {(kpis?.breachedOpen.orders ?? 0) > 0 && (
+          {(kpis?.breached.orders ?? 0) > 0 && (
             <OpenBreachesCard data={breaches} onInspect={(milestone) => inspect({ milestone, milestoneStatus: 'BREACHED_OPEN' })} />
           )}
 

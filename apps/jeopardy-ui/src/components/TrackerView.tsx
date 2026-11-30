@@ -74,6 +74,8 @@ import {
   createPresetRange,
   type TimeRangeValue,
 } from './DateRangePicker';
+import { entityHealth, worstHealth, HEALTH_META, FALLOUT_BADGE, milestoneHealth, healthLabel, falloutPlacementText } from '../utils/health';
+import type { Health } from '../utils/health';
 import { RefreshingOverlay } from './RefreshingOverlay';
 import { CustomerJourneyPanel } from './journey/CustomerJourneyPanel';
 import { WhyPanel } from './journey/WhyPanel';
@@ -92,7 +94,8 @@ interface TrackerViewProps {
   canMoveFallouts?: boolean;
 }
 
-type StatusQuickFilter = 'ALL' | 'ACTIVE' | 'FALLOUT' | 'ATTENTION' | 'COMPLETED';
+/** 005/FR-082: the four states (plus All and In flight); Fallout is its own filter, not a state. */
+type StatusQuickFilter = 'ALL' | 'OPEN' | 'ON_TRACK' | 'AT_RISK' | 'BREACHED' | 'COMPLETED' | 'FALLOUT';
 type MilestoneStatusFilter =
   | 'ANY'
   | 'ACTIVE'
@@ -105,9 +108,9 @@ type MilestoneStatusFilter =
 /** 005/FR-076: orders with a milestone breached and still running, or completed after its deadline. */
 type SlaOutcomeFilter = '' | 'BREACHED_OPEN' | 'COMPLETED_LATE';
 
+// "Breached" (a state) already covers breached and still open; this one finds late completions
 const SLA_OUTCOME_PILLS: Array<{ id: Exclude<SlaOutcomeFilter, ''>; label: string; title: string }> = [
-  { id: 'BREACHED_OPEN', label: 'Breached · still open', title: 'A milestone passed its breach deadline and is still running' },
-  { id: 'COMPLETED_LATE', label: 'Breached · completed late', title: 'A milestone completed after its breach deadline' },
+  { id: 'COMPLETED_LATE', label: 'Completed late', title: 'A milestone completed after its breach deadline' },
 ];
 
 export function formatLateBy(ms?: number | null): string {
@@ -151,57 +154,19 @@ function normalizeMilestoneStatus(raw?: string): MilestoneStatusFilter {
   return 'ANY';
 }
 
-function matchedMilestoneStatusMeta(status: string): {
+/** 005/FR-082: a matched milestone's pill: its health, with "· Fallout" when it carries an open fallout. */
+function matchedMilestoneStatusMeta(m: { status: string; health?: string | null; slaOutcome?: string | null }): {
   label: string;
   pillClass: string;
   dotClass: string;
 } {
-  const s = (status || '').toUpperCase();
-  if (s === 'IN_FALLOUT' || s === 'FAILED' || s === 'ERROR') {
-    return {
-      label: 'Action Needed',
-      pillClass:
-        'bg-[#FCE8E6] text-[#C5221F] border-[#D93025]/20 dark:bg-[#3C1919] dark:text-[#F28B82] dark:border-[#F28B82]/25',
-      dotClass: 'bg-[#D93025]',
-    };
-  }
-  if (s === 'BREACHED') {
-    return {
-      label: 'SLA Overdue',
-      pillClass:
-        'bg-[#FCE8E6] text-[#C5221F] border-[#D93025]/20 dark:bg-[#3C1919] dark:text-[#F28B82] dark:border-[#F28B82]/25',
-      dotClass: 'bg-[#D93025]',
-    };
-  }
-  if (s === 'JEOPARDY' || s === 'WARNING') {
-    return {
-      label: 'Delayed',
-      pillClass:
-        'bg-[#FEF7E0] text-[#B06000] border-[#F9AB00]/25 dark:bg-[#332609] dark:text-[#FDD663] dark:border-[#FDD663]/25',
-      dotClass: 'bg-[#F9AB00]',
-    };
-  }
-  if (s === 'PAUSED') {
-    return {
-      label: 'Paused',
-      pillClass:
-        'bg-[#F3E8FD] text-[#7627BB] border-[#9334E6]/20 dark:bg-[#2D1B3E] dark:text-[#D7AEFB] dark:border-[#D7AEFB]/20',
-      dotClass: 'bg-[#9334E6]',
-    };
-  }
-  if (s === 'COMPLETED') {
-    return {
-      label: 'Completed',
-      pillClass:
-        'bg-[#E6F4EA] text-[#137333] border-[#1E8E3E]/20 dark:bg-[#132E1C] dark:text-[#81C995] dark:border-[#81C995]/20',
-      dotClass: 'bg-[#1E8E3E]',
-    };
-  }
+  const h = milestoneHealth(m);
+  const meta = HEALTH_META[h];
+  const fallout = (m.status || '').toUpperCase() === 'IN_FALLOUT';
   return {
-    label: 'Active',
-    pillClass:
-      'bg-[#E8F0FE] text-[#1967D2] border-[#1A73E8]/20 dark:bg-[#004A77]/70 dark:text-[#C2E7FF] dark:border-[#8AB4F8]/25',
-    dotClass: 'bg-[#1A73E8]',
+    label: `${healthLabel(h, m.slaOutcome)}${fallout ? ' · Fallout' : ''}`,
+    pillClass: meta.pillClass,
+    dotClass: meta.dotClass,
   };
 }
 
@@ -249,59 +214,37 @@ function friendlyEntityTitle(ent: EntitySummaryDto): string {
   return ent.entityKey;
 }
 
-function humanStatusLabel(status: string, hasActiveFallout?: boolean): {
+/**
+ * 005/FR-082: an order's or item's badge is its health (On track, At risk, Breached, Completed, Not started); an open
+ * fallout is a separate red badge beside it, never instead of it.
+ */
+function humanStatusLabel(status: string, hasActiveFallout?: boolean, health?: string | null): {
   label: string;
   badgeClass: string;
   dotClass: string;
+  fallout: boolean;
 } {
-  const s = (status || '').toUpperCase();
-  if (hasActiveFallout || s === 'IN_FALLOUT') {
-    return {
-      label: 'Action Needed',
-      badgeClass:
-        'bg-[#FCE8E6] text-[#C5221F] border-transparent dark:bg-[#3C1919] dark:text-[#F28B82]',
-      dotClass: 'bg-[#D93025]',
-    };
-  }
-  if (s === 'BREACHED') {
-    return {
-      label: 'SLA Overdue',
-      badgeClass:
-        'bg-[#FCE8E6] text-[#C5221F] border-transparent dark:bg-[#3C1919] dark:text-[#F28B82]',
-      dotClass: 'bg-[#D93025]',
-    };
-  }
-  if (s === 'JEOPARDY' || s === 'WARNING') {
-    return {
-      label: 'Delayed',
-      badgeClass:
-        'bg-[#FEF7E0] text-[#B06000] border-transparent dark:bg-[#332609] dark:text-[#FDD663]',
-      dotClass: 'bg-[#F9AB00]',
-    };
-  }
-  if (s === 'PAUSED') {
-    return {
-      label: 'On Hold',
-      badgeClass:
-        'bg-[#F3E8FD] text-[#7627BB] border-transparent dark:bg-[#2D1B3E] dark:text-[#D7AEFB]',
-      dotClass: 'bg-[#9334E6]',
-    };
-  }
-  if (s === 'COMPLETED') {
-    return {
-      label: 'Completed',
-      badgeClass:
-        'bg-[#E6F4EA] text-[#137333] border-transparent dark:bg-[#132E1C] dark:text-[#81C995]',
-      dotClass: 'bg-[#1E8E3E]',
-    };
-  }
+  const h = entityHealth({ health, status });
+  const meta = HEALTH_META[h];
   return {
-    label: 'In Progress',
-    badgeClass:
-      'bg-[#E8F0FE] text-[#1967D2] border-transparent dark:bg-[#004A77] dark:text-[#C2E7FF]',
-    dotClass: 'bg-[#1A73E8]',
+    label: meta.label,
+    badgeClass: meta.pillClass,
+    dotClass: meta.dotClass,
+    fallout: Boolean(hasActiveFallout) || (status || '').toUpperCase() === 'IN_FALLOUT',
   };
 }
+
+/** The red "Fallout" badge beside a health badge. */
+const FalloutBadge: React.FC<{ small?: boolean; title?: string }> = ({ small, title }) => (
+  <span
+    title={title ?? 'An open fallout: someone has to act. The state beside it is its SLA health.'}
+    className={`inline-flex items-center rounded-full border font-semibold shrink-0 ${FALLOUT_BADGE.pillClass} ${
+      small ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]'
+    }`}
+  >
+    {FALLOUT_BADGE.label}
+  </span>
+);
 
 function falloutStageIndex(status: string): number {
   const s = (status || '').toUpperCase();
@@ -429,6 +372,10 @@ function isItemNeedingAttention(status: string, hasActiveFallout: boolean): bool
   );
 }
 
+/**
+ * 005/FR-082: a fulfilment track's pill. Its health in the four states; a track whose current step is in fallout says
+ * "Fallout" (the track summary does not carry the step's SLA health).
+ */
 function trackStatusStyle(status: string): {
   shortLabel: string;
   pillClass: string;
@@ -437,63 +384,23 @@ function trackStatusStyle(status: string): {
   isIssue: boolean;
 } {
   const s = (status || '').toUpperCase();
-  if (s === 'COMPLETED') {
+  if (s === 'IN_FALLOUT' || s === 'FAILED' || s === 'ERROR') {
     return {
-      shortLabel: 'Completed',
-      pillClass:
-        'bg-[#E6F4EA] text-[#137333] border-[#1E8E3E]/20 dark:bg-[#132E1C] dark:text-[#81C995] dark:border-[#81C995]/20',
-      dotClass: 'bg-[#1E8E3E]',
-      isDone: true,
-      isIssue: false,
-    };
-  }
-  if (s === 'IN_FALLOUT' || s === 'BREACHED' || s === 'FAILED' || s === 'ERROR') {
-    return {
-      shortLabel: s === 'BREACHED' ? 'SLA Overdue' : 'Action Needed',
-      pillClass:
-        'bg-[#FCE8E6] text-[#C5221F] border-[#D93025]/25 dark:bg-[#3C1919] dark:text-[#F28B82] dark:border-[#F28B82]/25',
-      dotClass: 'bg-[#D93025]',
+      shortLabel: FALLOUT_BADGE.label,
+      pillClass: HEALTH_META.BREACHED.pillClass,
+      dotClass: HEALTH_META.BREACHED.dotClass,
       isDone: false,
       isIssue: true,
     };
   }
-  if (s === 'JEOPARDY' || s === 'WARNING' || s === 'DELAYED') {
-    return {
-      shortLabel: 'Delayed',
-      pillClass:
-        'bg-[#FEF7E0] text-[#B06000] border-[#F9AB00]/30 dark:bg-[#332609] dark:text-[#FDD663] dark:border-[#FDD663]/25',
-      dotClass: 'bg-[#F9AB00]',
-      isDone: false,
-      isIssue: true,
-    };
-  }
-  if (s === 'PAUSED' || s === 'ON_HOLD') {
-    return {
-      shortLabel: 'On Hold',
-      pillClass:
-        'bg-[#F3E8FD] text-[#7627BB] border-[#9334E6]/25 dark:bg-[#2D1B3E] dark:text-[#D7AEFB] dark:border-[#D7AEFB]/20',
-      dotClass: 'bg-[#9334E6]',
-      isDone: false,
-      isIssue: false,
-    };
-  }
-  if (s === 'IN_PROGRESS' || s === 'ACTIVE') {
-    return {
-      shortLabel: 'In Progress',
-      pillClass:
-        'bg-[#E8F0FE] text-[#1967D2] border-[#1A73E8]/20 dark:bg-[#004A77]/70 dark:text-[#C2E7FF] dark:border-[#8AB4F8]/25',
-      dotClass: 'bg-[#1A73E8]',
-      isDone: false,
-      isIssue: false,
-    };
-  }
+  const h = milestoneHealth({ status: s });
+  const meta = HEALTH_META[h];
   return {
-    shortLabel: 'Pending',
-    pillClass:
-      'bg-[#F0F4F9] text-[#5F6368] border-[#DDE3EA] dark:bg-[#282A2C] dark:text-[#9AA0A6] dark:border-[#3C4043]',
-    dotClass: 'bg-[#9AA0A6]',
-    isDone: false,
-    isIssue: false,
+    shortLabel: meta.label,
+    pillClass: meta.pillClass,
+    dotClass: meta.dotClass,
+    isDone: h === 'COMPLETED',
+    isIssue: h === 'BREACHED' || h === 'AT_RISK',
   };
 }
 
@@ -528,12 +435,12 @@ function mapIncomingStatus(raw?: string): {
 } {
   if (!raw) return { quick: 'ALL', extra: undefined };
   const st = raw.trim().toUpperCase();
-  if (st === 'IN_PROGRESS' || st === 'ACTIVE') return { quick: 'ACTIVE', extra: undefined };
+  if (st === 'IN_PROGRESS' || st === 'ACTIVE' || st === 'OPEN') return { quick: 'OPEN', extra: undefined };
   if (st === 'IN_FALLOUT' || st === 'FALLOUT') return { quick: 'FALLOUT', extra: undefined };
-  if (st === 'ATTENTION' || st === 'JEOPARDY' || st === 'WARNING') {
-    return { quick: 'ATTENTION', extra: undefined };
+  if (st === 'AT_RISK' || st === 'ATTENTION' || st === 'JEOPARDY' || st === 'WARNING') {
+    return { quick: 'AT_RISK', extra: undefined };
   }
-  if (st === 'COMPLETED') return { quick: 'COMPLETED', extra: undefined };
+  if (st === 'ON_TRACK' || st === 'BREACHED' || st === 'COMPLETED') return { quick: st, extra: undefined };
   if (st === 'ALL') return { quick: 'ALL', extra: undefined };
   return { quick: 'ALL', extra: st };
 }
@@ -808,15 +715,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       }
       try {
         const apiStatus =
-          statusQuickFilter === 'ACTIVE'
-            ? 'IN_PROGRESS'
-            : statusQuickFilter === 'ATTENTION'
-              ? 'ATTENTION'
-              : statusQuickFilter === 'COMPLETED'
-                ? 'COMPLETED'
-                : statusQuickFilter === 'ALL'
-                  ? extraStatusFilter
-                  : undefined;
+          statusQuickFilter === 'ALL'
+            ? extraStatusFilter
+            : statusQuickFilter === 'FALLOUT'
+              ? undefined
+              : statusQuickFilter;
 
         const res = await searchTrackerQueue({
           q: searchText || undefined,
@@ -1130,19 +1033,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         root: EntitySummaryDto | null;
         children: EntitySummaryDto[];
         customerId: string | null;
-        worstStatus: string;
+        worstHealth: Health;
         hasFallout: boolean;
       }
     >();
-
-    const severityRank = (status: string, hasFallout: boolean) => {
-      if (hasFallout || status === 'IN_FALLOUT') return 5;
-      if (status === 'BREACHED') return 4;
-      if (status === 'JEOPARDY' || status === 'WARNING') return 3;
-      if (status === 'PAUSED') return 2;
-      if (status === 'IN_PROGRESS') return 1;
-      return 0;
-    };
 
     for (const item of queueItems) {
       const rootId = item.entityKey.includes(':')
@@ -1155,8 +1049,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           root: null,
           children: [],
           customerId: item.customerId,
-          worstStatus: item.status,
-          hasFallout: item.hasActiveFallout,
+          worstHealth: entityHealth(item),
+          hasFallout: false,
         };
         groups.set(rootId, grp);
       }
@@ -1168,13 +1062,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       if (!grp.customerId && item.customerId) {
         grp.customerId = item.customerId;
       }
-      if (
-        severityRank(item.status, item.hasActiveFallout) >
-        severityRank(grp.worstStatus, grp.hasFallout)
-      ) {
-        grp.worstStatus = item.status;
-        grp.hasFallout = item.hasActiveFallout;
-      }
+      // the order's health is its worst record; a fallout on any record shows as its own badge
+      grp.worstHealth = worstHealth([grp.worstHealth, entityHealth(item)]);
+      grp.hasFallout = grp.hasFallout || item.hasActiveFallout || item.status === 'IN_FALLOUT';
     }
 
     return Array.from(groups.values());
@@ -1437,7 +1327,21 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   ]);
 
   const entity = optimisticEntity;
-  const heroStatus = entity ? humanStatusLabel(entity.status, entity.hasActiveFallout) : null;
+  // 005/FR-082: an order's page shows the order's health (its worst record, as the Overview counts it) and a Fallout
+  // badge when the order or any of its items has an open fallout
+  const heroItems = entity && (entity.entityLevel || '').toUpperCase() !== 'ORDER_ITEM'
+    ? (sameOrderTimeline?.itemOverviews ?? []).filter((o) => (o.entityLevel || '').toUpperCase() === 'ORDER_ITEM')
+    : [];
+  const heroFalloutItems = heroItems.filter((o) => o.hasActiveFallout || (o.status || '').toUpperCase() === 'IN_FALLOUT').length;
+  const heroStatus = entity
+    ? humanStatusLabel(
+        entity.status,
+        entity.hasActiveFallout || heroFalloutItems > 0,
+        heroItems.length > 0 && entity.status !== 'COMPLETED' && entity.status !== 'CANCELLED'
+          ? worstHealth([entityHealth(entity), ...heroItems.map((o) => entityHealth(o))])
+          : entity.health,
+      )
+    : null;
 
   // Mode 2: Deduplicated step-by-step milestone stage list (strictly from syncedTimeline)
   const stages = useMemo<UnifiedStage[]>(() => {
@@ -1663,22 +1567,19 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       });
   }, [sameOrderTimeline, scopedOrderEntities]);
 
+  // 005/FR-082: items counted by health; fallouts counted apart (an item in fallout still has a health)
   const itemRollup = useMemo(() => {
-    let completedItems = 0;
-    let inProgressItems = 0;
-    let attentionItems = 0;
+    const byHealth: Record<Health, number> = {
+      ON_TRACK: 0, AT_RISK: 0, BREACHED: 0, COMPLETED: 0, NOT_STARTED: 0, SKIPPED: 0,
+    };
+    let falloutItems = 0;
     let shipToHomeCount = 0;
     let inStorePickupCount = 0;
     let digitalCount = 0;
 
     for (const item of childItemOverviews) {
-      if (isItemNeedingAttention(item.status, item.hasActiveFallout)) {
-        attentionItems++;
-      } else if ((item.status || '').toUpperCase() === 'COMPLETED') {
-        completedItems++;
-      } else {
-        inProgressItems++;
-      }
+      byHealth[entityHealth(item)]++;
+      if (item.hasActiveFallout || (item.status || '').toUpperCase() === 'IN_FALLOUT') falloutItems++;
       const grp = normalizeFulfillmentGroup(item.fulfillmentType);
       if (grp === 'SHIP_TO_HOME') shipToHomeCount++;
       else if (grp === 'IN_STORE_PICKUP') inStorePickupCount++;
@@ -1687,9 +1588,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
 
     return {
       totalItems: childItemOverviews.length,
-      completedItems,
-      inProgressItems,
-      attentionItems,
+      byHealth,
+      falloutItems,
       shipToHomeCount,
       inStorePickupCount,
       digitalCount,
@@ -1725,15 +1625,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       ? entity.entityKey.split(':')[0]
       : entity.entityKey;
     const rollupParts: string[] = [];
-    if (itemRollup.completedItems > 0) {
-      rollupParts.push(`${itemRollup.completedItems} Completed / Ready`);
+    for (const h of ['COMPLETED', 'ON_TRACK', 'AT_RISK', 'BREACHED', 'NOT_STARTED'] as Health[]) {
+      if (itemRollup.byHealth[h] > 0) rollupParts.push(`${itemRollup.byHealth[h]} ${HEALTH_META[h].label.toLowerCase()}`);
     }
-    if (itemRollup.inProgressItems > 0) {
-      rollupParts.push(`${itemRollup.inProgressItems} In Progress`);
-    }
-    if (itemRollup.attentionItems > 0) {
-      rollupParts.push(`${itemRollup.attentionItems} Need action`);
-    }
+    if (itemRollup.falloutItems > 0) rollupParts.push(`${itemRollup.falloutItems} in fallout`);
     const lines: string[] = [
       `Order #${rootId} Update — ${itemRollup.totalItems} ${
         itemRollup.totalItems === 1 ? 'Item' : 'Items'
@@ -1749,7 +1644,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         const linePart = item.entityKey.includes(':')
           ? item.entityKey.split(':')[1]
           : item.entityKey;
-        const st = humanStatusLabel(item.status, item.hasActiveFallout);
+        const st = humanStatusLabel(item.status, item.hasActiveFallout, item.health);
         const storeText = item.storeLocation ? ` · ${item.storeLocation}` : '';
         const etaText = item.closedAt
           ? ` · Completed ${formatShortTime(item.closedAt)}`
@@ -2189,11 +2084,13 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
-                      { id: 'ALL', label: 'All' },
-                      { id: 'ACTIVE', label: 'Active' },
-                      { id: 'FALLOUT', label: 'Action Needed' },
-                      { id: 'ATTENTION', label: 'Delayed' },
-                      { id: 'COMPLETED', label: 'Completed' },
+                      { id: 'ALL', label: 'All', title: 'Every order' },
+                      { id: 'OPEN', label: 'In flight', title: 'Not yet completed or cancelled' },
+                      { id: 'ON_TRACK', label: 'On track', title: 'Running within every deadline' },
+                      { id: 'AT_RISK', label: 'At risk', title: 'Passed a warning or jeopardy time, not yet a breach deadline' },
+                      { id: 'BREACHED', label: 'Breached', title: 'A running milestone passed its breach deadline' },
+                      { id: 'COMPLETED', label: 'Completed', title: 'Finished' },
+                      { id: 'FALLOUT', label: 'Fallout', title: 'An open fallout, whatever the state' },
                     ] as const
                   ).map((pill) => {
                     const active = statusQuickFilter === pill.id;
@@ -2201,6 +2098,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       <button
                         key={pill.id}
                         type="button"
+                        title={pill.title}
                         onClick={() => {
                           setStatusQuickFilter(pill.id);
                           if (pill.id !== 'ALL') setExtraStatusFilter(undefined);
@@ -2471,7 +2369,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     value: SLA_OUTCOME_PILLS.find((p) => p.id === slaOutcomeFilter)?.label ?? slaOutcomeFilter,
                     onRemove: () => setSlaOutcomeFilter(''),
                   },
-                  extraStatusFilter && { key: 'xstatus', label: 'Status', value: ({ AT_RISK: 'At risk', STUCK: 'Stuck' } as Record<string, string>)[extraStatusFilter] ?? extraStatusFilter, onRemove: () => setExtraStatusFilter(undefined) },
+                  extraStatusFilter && { key: 'xstatus', label: 'Status', value: ({ AT_RISK: 'At risk', STUCK: 'Stuck', NOT_STARTED: 'Not started' } as Record<string, string>)[extraStatusFilter] ?? extraStatusFilter, onRemove: () => setExtraStatusFilter(undefined) },
                   dimKeyFilter && dimValFilter ? { key: 'dim', label: dimKeyFilter, value: dimValFilter, onRemove: () => { setDimKeyFilter(undefined); setDimValFilter(undefined); } } : false,
                 ].filter((f): f is ActiveFilter => Boolean(f))}
               />
@@ -2530,7 +2428,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   groupedOrders.map((grp) => {
                     const primaryEntity = grp.root ?? grp.children[0];
                     if (!primaryEntity) return null;
-                    const grpStatus = humanStatusLabel(grp.worstStatus, grp.hasFallout);
+                    const grpStatus = humanStatusLabel('', grp.hasFallout, grp.worstHealth);
                     const hasExpandableItems =
                       (grp.root !== null && grp.children.length > 0) || grp.children.length > 1;
                     const isExpanded = Boolean(expandedOrders[grp.orderId]);
@@ -2550,7 +2448,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       grp.children.find((c) => c.matchedMilestone)?.matchedMilestone ??
                       null;
                     const matchedMsMeta = matchedMs
-                      ? matchedMilestoneStatusMeta(matchedMs.status)
+                      ? matchedMilestoneStatusMeta(matchedMs)
                       : null;
 
                     return (
@@ -2688,6 +2586,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                               <span className={`w-1.5 h-1.5 rounded-full ${grpStatus.dotClass}`} />
                               {grpStatus.label}
                             </span>
+                            {grpStatus.fallout && <FalloutBadge />}
                           </td>
 
                           <td className="py-3.5 px-4 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
@@ -2712,6 +2611,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                             const childStatus = humanStatusLabel(
                               child.status,
                               child.hasActiveFallout,
+                              child.health,
                             );
                             const linePart = child.entityKey.includes(':')
                               ? child.entityKey.split(':')[1]
@@ -2742,7 +2642,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                   </div>
                                   {child.matchedMilestone && (() => {
                                     const cm = child.matchedMilestone;
-                                    const cmMeta = matchedMilestoneStatusMeta(cm.status);
+                                    const cmMeta = matchedMilestoneStatusMeta(cm);
                                     return (
                                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                         <span
@@ -2777,6 +2677,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                     />
                                     {childStatus.label}
                                   </span>
+                                  {childStatus.fallout && <FalloutBadge small />}
                                 </td>
                                 <td className="py-2.5 px-4 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
                                   {child.createdAt ? formatShortTime(child.createdAt) : '—'}
@@ -3029,12 +2930,15 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 {/* Identity Row: Status + Order # + Line + Clickable Account Pill */}
                 <div className="flex flex-wrap items-center gap-2">
                   {heroStatus && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-semibold ${heroStatus.badgeClass}`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${heroStatus.dotClass}`} />
-                      {heroStatus.label}
-                    </span>
+                    <>
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-semibold ${heroStatus.badgeClass}`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${heroStatus.dotClass}`} />
+                        {heroStatus.label}
+                      </span>
+                      {heroStatus.fallout && <FalloutBadge />}
+                    </>
                   )}
 
                   <button
@@ -3108,10 +3012,20 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       <span className="font-semibold text-[#1F1F1F] dark:text-white">
                         {stages[currentStageIndex].title}
                       </span>
-                      {activeFallouts.length > 0 && activeFallouts[0].assignedGroup && (
-                        <span className="text-[#C5221F] dark:text-[#F28B82] font-medium">
+                      {activeFallouts.length === 0 && heroFalloutItems > 0 && (
+                        <span className="text-[#C5221F] dark:text-[#F28B82] font-medium" data-testid="header-fallout">
                           {' '}
-                          · With {prettifyName(activeFallouts[0].assignedGroup)}
+                          · {heroFalloutItems} {heroFalloutItems === 1 ? 'item' : 'items'} in fallout
+                        </span>
+                      )}
+                      {activeFallouts.length > 0 && (
+                        // 004/FR-048: the failed task may be any task in the workflow, tracked or not
+                        <span className="text-[#C5221F] dark:text-[#F28B82] font-medium" data-testid="header-fallout">
+                          {' '}
+                          · Fallout in {activeFallouts[0].failedActivityId || activeFallouts[0].templateId || 'a task'}
+                          {activeFallouts[0].errorCode ? ` · ${activeFallouts[0].errorCode}` : ''}
+                          {activeFallouts[0].assignedGroup ? ` · with ${prettifyName(activeFallouts[0].assignedGroup)}` : ''}
+                          {activeFallouts.length > 1 ? ` (+${activeFallouts.length - 1} more)` : ''}
                         </span>
                       )}
                     </>
@@ -3128,24 +3042,20 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       {itemRollup.totalItems} {itemRollup.totalItems === 1 ? 'Item' : 'Items'}
                     </span>
 
-                    {itemRollup.completedItems > 0 && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EA] dark:bg-[#132E1C] px-3 py-1 text-xs font-semibold text-[#137333] dark:text-[#81C995] tabular-nums">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E3E]" />
-                        {itemRollup.completedItems} Completed / Ready
-                      </span>
-                    )}
-
-                    {itemRollup.inProgressItems > 0 && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] dark:bg-[#004A77]/70 px-3 py-1 text-xs font-semibold text-[#1967D2] dark:text-[#C2E7FF] tabular-nums">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#1A73E8]" />
-                        {itemRollup.inProgressItems} In Progress
-                      </span>
-                    )}
-
-                    {itemRollup.attentionItems > 0 && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-3 py-1 text-xs font-semibold text-[#C5221F] dark:text-[#F28B82] tabular-nums">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#D93025]" />
-                        {itemRollup.attentionItems} Need action
+                    {(['COMPLETED', 'ON_TRACK', 'AT_RISK', 'BREACHED', 'NOT_STARTED'] as Health[])
+                      .filter((h) => itemRollup.byHealth[h] > 0)
+                      .map((h) => (
+                        <span
+                          key={h}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${HEALTH_META[h].pillClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${HEALTH_META[h].dotClass}`} />
+                          {itemRollup.byHealth[h]} {HEALTH_META[h].label}
+                        </span>
+                      ))}
+                    {itemRollup.falloutItems > 0 && (
+                      <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${FALLOUT_BADGE.pillClass}`}>
+                        {itemRollup.falloutItems} in fallout
                       </span>
                     )}
 
@@ -3392,13 +3302,16 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                 const linePart = item.entityKey.includes(':')
                                   ? item.entityKey.split(':')[1]
                                   : item.entityKey;
-                                const st = humanStatusLabel(item.status, item.hasActiveFallout);
+                                const st = humanStatusLabel(item.status, item.hasActiveFallout, item.health);
                                 const issueTrack = item.tracks.find(
                                   (t) => trackStatusStyle(t.status).isIssue,
                                 );
                                 const hasIssue =
                                   isItemNeedingAttention(item.status, item.hasActiveFallout) ||
                                   Boolean(issueTrack);
+                                // 005/FR-082: red only for a fallout or a breach; at risk is amber (the dot is the health)
+                                const chipRed = st.fallout || entityHealth(item) === 'BREACHED';
+                                const chipAmber = !chipRed && entityHealth(item) === 'AT_RISK';
 
                                 return (
                                   <button
@@ -3408,9 +3321,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${
                                       isActiveItem
                                         ? 'border-[#1A73E8] bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] font-semibold ring-2 ring-[#1A73E8]/20'
-                                        : hasIssue
+                                        : chipRed
                                           ? 'border-[#D93025]/35 bg-[#FCE8E6]/55 dark:bg-[#3C1919]/50 text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#D93025]/60'
-                                          : 'border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]'
+                                          : chipAmber
+                                            ? 'border-[#F9AB00]/40 bg-[#FEF7E0]/60 dark:bg-[#332609]/50 text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#F9AB00]/70'
+                                            : 'border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]'
                                     }`}
                                     title={`${item.displayTitle || prettifyName(item.itemType)} (${linePart}) — ${st.label}${
                                       issueTrack
@@ -3425,12 +3340,16 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                     <span className="truncate max-w-[140px]">
                                       {item.displayTitle || prettifyName(item.itemType)}
                                     </span>
-                                    {hasIssue && (
-                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-1.5 py-0 text-[10px] font-semibold text-[#C5221F] dark:text-[#F28B82]">
+                                    {st.fallout ? (
+                                      <FalloutBadge small />
+                                    ) : hasIssue ? (
+                                      <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0 text-[10px] font-semibold ${
+                                        chipAmber ? 'bg-[#FEF7E0] dark:bg-[#332609] text-[#B06000] dark:text-[#FDD663]' : 'bg-[#FCE8E6] dark:bg-[#3C1919] text-[#C5221F] dark:text-[#F28B82]'
+                                      }`}>
                                         <AlertTriangle className="w-2.5 h-2.5" />
-                                        {issueTrack ? issueTrack.label : 'Alert'}
+                                        {st.label}
                                       </span>
-                                    )}
+                                    ) : null}
                                   </button>
                                 );
                               })}
@@ -3576,60 +3495,67 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     >
                       {visibleStages.map(({ st, idx, phase }) => {
                         const isSelected = inspectedStage?.stepNumber === st.stepNumber;
-                        const isDone = st.status === 'COMPLETED';
-                        const isBreached =
-                          st.status === 'BREACHED' || st.milestone?.slaOutcome === 'BREACHED_OPEN';
-                        // blocked = an open fallout on this step; a breach alone is not a block (005/FR-081)
-                        const openFallout = activeFallouts.find((f) => f.templateId && f.templateId === st.templateId);
-                        const isBlocked = st.status === 'IN_FALLOUT' || Boolean(openFallout);
+                        // 005/FR-082: the step's health (four states + not started); a fallout is a badge beside it
+                        const h = milestoneHealth(st.milestone ?? { status: st.status });
+                        const isDone = h === 'COMPLETED';
+                        // 004/FR-048: the engine places a fallout on the step being waited on (its milestoneId); a
+                        // fallout without one falls back to its own task's step
+                        const openFallout = activeFallouts.find((f) =>
+                          f.milestoneId ? f.milestoneId === st.milestone?.milestoneId : Boolean(f.templateId) && f.templateId === st.templateId,
+                        );
+                        const isBlocked = Boolean(openFallout) || st.status === 'IN_FALLOUT';
                         // nothing is "next" once the order or item is closed
                         const isNext = !isDone && idx === firstOpenStageIndex && entity.status !== 'COMPLETED' && entity.status !== 'CANCELLED';
-                        const isWarn = st.status === 'JEOPARDY' || st.status === 'WARNING';
-                        const isActive = st.status === 'IN_PROGRESS';
+                        const isWarn = h === 'AT_RISK';
+                        const isBreached = h === 'BREACHED';
+                        const isActive = h === 'ON_TRACK';
                         const isPaused = st.status === 'PAUSED';
 
                         const circleClasses = isDone
                           ? 'bg-[#1E8E3E] text-white border-[#1E8E3E]'
-                          : isBlocked
+                          : isBreached
                             ? 'bg-[#D93025] text-white border-[#D93025] ring-2 ring-[#D93025]/25'
                             : isWarn
                               ? 'bg-[#F9AB00] text-white border-[#F9AB00] ring-2 ring-[#F9AB00]/25'
-                              : isPaused
-                                ? 'bg-[#9334E6] text-white border-[#9334E6] ring-2 ring-[#9334E6]/25'
-                                : isActive
-                                  ? 'bg-[#1A73E8] text-white border-[#1A73E8] ring-2 ring-[#1A73E8]/25'
-                                  : 'bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#9AA0A6] border-[#D0D7E2] dark:border-[#3C4043]';
+                              : isActive
+                                ? 'bg-[#1A73E8] text-white border-[#1A73E8] ring-2 ring-[#1A73E8]/25'
+                                : 'bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#9AA0A6] border-[#D0D7E2] dark:border-[#3C4043]';
 
                         const overdue = st.milestone?.slaBreachAt ? overdueLabel(st.milestone.slaBreachAt) : '';
-                        const blockedBy = openFallout?.errorCode ?? st.milestone?.lastErrorCode ?? '';
                         const statusSubtext = isDone
                           ? st.milestone?.slaOutcome === 'COMPLETED_LATE'
-                            ? `Done late · ${formatLateBy(st.milestone.lateByMs)} over`
+                            ? `Completed · ${formatLateBy(st.milestone.lateByMs)} late`
                             : st.milestone?.startedAt && st.milestone?.completedAt
-                              ? `Done · ${formatElapsedBetween(st.milestone.startedAt, st.milestone.completedAt)}`
-                              : 'Done'
-                          : isBreached && isBlocked
-                            ? `Breached · Blocked ${blockedBy}`.trim()
-                            : isBreached
-                              ? `Breached${overdue ? ` · ${overdue} overdue` : ''}`
-                              : isBlocked
-                                ? `Blocked${blockedBy ? ` · ${blockedBy}` : ''}`
-                                : isWarn
-                                  ? 'Delayed'
-                                  : isPaused
-                                    ? 'On Hold'
-                                    : isActive
-                                      ? 'In progress'
-                                      : isNext
-                                        ? 'Up next'
-                                        : 'Not started';
+                              ? `Completed · ${formatElapsedBetween(st.milestone.startedAt, st.milestone.completedAt)}`
+                              : 'Completed'
+                          : isBreached
+                            ? `Breached${overdue ? ` · ${overdue} overdue` : ''}`
+                            : isWarn
+                              ? 'At risk'
+                              : isActive
+                                ? isPaused ? 'On track · paused' : 'On track'
+                                : h === 'SKIPPED'
+                                  ? 'Skipped'
+                                  : isNext
+                                    ? 'Not started · up next'
+                                    : 'Not started';
+                        const falloutTask = openFallout?.failedActivityId || openFallout?.templateId || '';
+                        const falloutWhy = falloutPlacementText(
+                          (openFallout?.details?.placedBy as string | undefined) ?? null,
+                          openFallout?.failedActivityId ?? null,
+                        );
+                        const falloutTitle = isBlocked
+                          ? `Fallout${falloutTask ? ` in ${falloutTask}` : ''}${
+                              openFallout?.errorCode ? ` · ${openFallout.errorCode}` : st.milestone?.lastErrorCode ? ` · ${st.milestone.lastErrorCode}` : ''
+                            }${falloutWhy ? `. ${falloutWhy}` : ''}`
+                          : '';
 
                         return (
                           <button
                             key={`${st.templateId}-${st.stepNumber}`}
                             type="button"
                             onClick={() => setSelectedStageIndex(idx)}
-                            title={`Step ${st.stepNumber}: ${st.title} (${phase.label}) — ${statusSubtext}`}
+                            title={`Step ${st.stepNumber}: ${st.title} (${phase.label}) — ${statusSubtext}${falloutTitle ? `\n${falloutTitle}` : ''}`}
                             className={`flex items-center gap-2.5 text-left rounded-xl border px-3 py-2 transition min-w-0 ${
                               isSelected
                                 ? 'border-[#1A73E8] bg-[#E8F0FE]/70 dark:bg-[#004A77]/35 ring-1 ring-[#1A73E8]/25'
@@ -3643,7 +3569,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                             >
                               {isDone ? (
                                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                              ) : isBlocked || isWarn ? (
+                              ) : isBreached || isWarn ? (
                                 <AlertTriangle className="w-3 h-3" />
                               ) : isPaused ? (
                                 <PauseCircle className="w-3 h-3" />
@@ -3657,11 +3583,12 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                 <span className="text-xs font-semibold text-[#1F1F1F] dark:text-white truncate">
                                   {st.title}
                                 </span>
+                                {isBlocked && <FalloutBadge small title={falloutTitle} />}
                               </div>
                               <div className="mt-0.5 flex items-center gap-1.5 min-w-0">
                                 <span
                                   className={`text-[11px] font-medium truncate ${
-                                    isBlocked
+                                    isBreached
                                       ? 'text-[#C5221F] dark:text-[#F28B82]'
                                       : isWarn
                                         ? 'text-[#B06000] dark:text-[#FDD663]'
@@ -3934,7 +3861,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                   <div className="space-y-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <div className="text-sm font-semibold text-[#1F1F1F] dark:text-white">
-                                        {resolved ? 'Issue Resolved' : 'Action Required — Order Blocked'}
+                                        {resolved ? 'Fallout resolved' : 'Fallout'}
+                                        {flt.failedActivityId || flt.templateId ? ` in ${flt.failedActivityId || flt.templateId}` : ''}
                                         {flt.errorCode ? (
                                           <span className="font-mono text-xs ml-1.5 opacity-85">
                                             · {flt.errorCode}
@@ -3955,6 +3883,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                         </span>
                                       )}
                                     </div>
+                                    {!resolved && falloutPlacementText((flt.details?.placedBy as string | undefined) ?? null, flt.failedActivityId) && (
+                                      <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]" data-testid="fallout-placement">
+                                        {falloutPlacementText((flt.details?.placedBy as string | undefined) ?? null, flt.failedActivityId)}
+                                      </div>
+                                    )}
                                     <div className="text-xs text-[#444746] dark:text-[#C4C7C5]">
                                       Assigned team:{' '}
                                       <strong>{prettifyName(flt.assignedGroup || 'Operations')}</strong>
@@ -4142,6 +4075,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                 const itemStatus = humanStatusLabel(
                                   item.status,
                                   item.hasActiveFallout,
+                                  item.health,
                                 );
                                 const hasAlert = isItemNeedingAttention(
                                   item.status,
@@ -4211,6 +4145,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                           />
                                           {itemStatus.label}
                                         </span>
+                                        {itemStatus.fallout && <FalloutBadge />}
                                         {etaText && (
                                           <span className="text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
                                             {etaText}
@@ -4403,7 +4338,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
 
                 const renderLinkedCard = (sib: EntitySummaryDto) => {
                   const active = sib.entityKey === entity.entityKey;
-                  const st = humanStatusLabel(sib.status, sib.hasActiveFallout);
+                  const st = humanStatusLabel(sib.status, sib.hasActiveFallout, sib.health);
                   const relInfo = relByOtherKey.get(sib.entityKey);
                   const internalOnly = isInternalOnly(sib);
                   const owningTeam = sib.attributes?.internal_owning_team
@@ -4431,6 +4366,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                           <span className={`w-1.5 h-1.5 rounded-full ${st.dotClass}`} />
                           {st.label}
                         </span>
+                        {st.fallout && <FalloutBadge small />}
                       </div>
                       <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">
                         <span className="truncate">{sib.entityKey}</span>
@@ -4702,6 +4638,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                       <span className={`w-1.5 h-1.5 rounded-full ${st.dotClass}`} />
                                       {st.label}
                                     </span>
+                                    {st.fallout && <FalloutBadge small />}
                                   </td>
                                   <td className="py-3.5 px-4 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
                                     {ord.createdAt ? formatShortTime(ord.createdAt) : '—'}

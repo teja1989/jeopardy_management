@@ -38,7 +38,11 @@ public record JourneyResponse(
             String slaState,
             List<Hold> heldBy,
             String criticalPathEntityKey,
-            String summary) {
+            String summary,
+            /** 004/FR-049: the worst in-scope member, or the journey SLA clock if worse; fallouts do not change it */
+            String health,
+            /** an in-scope member has an open fallout: shown as its own badge */
+            boolean hasFallout) {
     }
 
     public record Hold(String entityKey, String title, String reason, String owningTeam) {
@@ -68,7 +72,9 @@ public record JourneyResponse(
             String visibility,
             String activeFalloutCode,
             String activeFalloutQueue,
-            boolean countsAsCustomerOrder) {
+            boolean countsAsCustomerOrder,
+            /** 004/FR-049 */
+            String health) {
     }
 
     public record OwnSla(String state, Instant dueAt, Long remainingMs, String basis) {

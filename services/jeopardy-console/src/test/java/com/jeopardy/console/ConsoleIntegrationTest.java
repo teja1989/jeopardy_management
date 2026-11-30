@@ -752,11 +752,11 @@ class ConsoleIntegrationTest {
         assertThat(k.path("inFlight").path("orders").asLong()).as("A, B and F; not started and completed are not in flight").isEqualTo(3);
         assertThat(k.path("inFlight").path("items").asLong()).isEqualTo(3);
         assertThat(k.path("breached").path("orders").asLong()).as("A: its worst record").isEqualTo(1);
-        assertThat(k.path("breached").path("items").asLong()).isEqualTo(1);
+        assertThat(k.path("breached").path("items").asLong()).as("A's open items: an order's items count with it").isEqualTo(3);
         assertThat(k.path("atRisk").path("orders").asLong()).as("B only: A is breached, never in two tiles").isEqualTo(1);
-        assertThat(k.path("atRisk").path("items").asLong()).as("A:2 is at risk itself").isEqualTo(1);
+        assertThat(k.path("atRisk").path("items").asLong()).as("A:2 is at risk, but its order is in Breached").isZero();
         assertThat(k.path("onTrack").path("orders").asLong()).as("F: in fallout but within its deadlines").isEqualTo(1);
-        assertThat(k.path("onTrack").path("items").asLong()).isEqualTo(1);
+        assertThat(k.path("onTrack").path("items").asLong()).isZero();
         assertThat(k.path("onTrack").path("orders").asLong() + k.path("atRisk").path("orders").asLong()
                 + k.path("breached").path("orders").asLong()).as("the three tiles add up to In flight").isEqualTo(3);
         assertThat(k.path("notStarted").path("orders").asLong()).isEqualTo(1);

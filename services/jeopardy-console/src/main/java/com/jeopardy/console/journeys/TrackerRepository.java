@@ -73,6 +73,11 @@ public class TrackerRepository {
             case "AT_RISK":
                 return Filters.or(Filters.eq("health", "AT_RISK"), Filters.and(Filters.exists("health", false),
                         Filters.in("status", List.of("WARNING", "JEOPARDY")), Filters.ne("breachedOpen", true)));
+            case "OPEN": // in flight: not yet completed or cancelled
+                return Filters.and(Filters.eq("closedAt", null),
+                        Filters.in("status", com.jeopardy.console.analytics.OverviewKpiService.OPEN_STATUSES));
+            case "NOT_STARTED":
+                return Filters.and(Filters.eq("health", "NOT_STARTED"), Filters.eq("closedAt", null));
             case "BREACHED":
                 return Filters.or(Filters.eq("health", "BREACHED"), Filters.and(Filters.exists("health", false),
                         Filters.or(Filters.eq("status", "BREACHED"), Filters.eq("breachedOpen", true))));

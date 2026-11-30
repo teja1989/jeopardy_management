@@ -1,19 +1,20 @@
 import React from 'react';
-import { AlertOctagon, AlertTriangle, CheckCircle2, Hourglass, Layers, PauseCircle, ShieldAlert, Siren } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, CheckCircle2, Gauge, ShieldAlert, Siren, TrendingUp } from 'lucide-react';
 import type { OrderItemCount, OverviewKpis } from '../../api/types';
 
 /**
- * The Overview's tile row (spec 005, FR-079). Every number counts customer orders, with items as the detail line, and
- * every tile opens Orders filtered to exactly what it counts. "At risk" never includes breached orders.
+ * The Overview's tile row (spec 005, FR-079, FR-082). Every number counts customer orders, with items as the detail
+ * line, and every tile opens Orders filtered to exactly what it counts. Every open order is in exactly one of On track,
+ * At risk and Breached (its worst record), so those three add up to In flight, shown in the header line. A fallout is
+ * not a state: "Fallouts open" counts orders with an open fallout whatever their health.
  */
 export interface OverviewTilesProps {
   kpis: OverviewKpis | null;
-  slaPct: string;
-  milestonesCompleted: number;
   onInFlight: () => void;
+  onOnTrack: () => void;
   onAtRisk: () => void;
   onBreached: () => void;
-  onStuck: () => void;
+  onCompleted: () => void;
   onNotStarted: () => void;
   onFallouts: () => void;
 }
@@ -66,47 +67,65 @@ const Tile: React.FC<{
 
 const ic = 'w-[17px] h-[17px]';
 
+function plural(n: number, noun: string): string {
+  return `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+export function formatAttainment(pct: number | null | undefined): string {
+  return pct == null ? '—' : `${pct.toFixed(1)}%`;
+}
+
 export const OverviewTiles: React.FC<OverviewTilesProps> = ({
-  kpis, slaPct, milestonesCompleted, onInFlight, onAtRisk, onBreached, onStuck, onNotStarted, onFallouts,
+  kpis, onInFlight, onOnTrack, onAtRisk, onBreached, onCompleted, onNotStarted, onFallouts,
 }) => {
   const k = kpis;
   const n = (c?: OrderItemCount) => (c?.orders ?? 0).toLocaleString();
-  const extra: React.ReactNode[] = [];
-  if ((k?.notStarted.orders ?? 0) > 0) {
-    extra.push(
-      <Tile key="ns" label="No milestone started" value={n(k?.notStarted)} detail={`orders · ${itemsLine(k?.notStarted)}`}
-        icon={<PauseCircle className={ic} />} tone="warn" onClick={onNotStarted}
-        title="Arrived over 30 minutes ago and nothing has started yet" />,
-    );
-  }
-  for (const r of k?.rules ?? []) {
-    extra.push(
-      <Tile key={r.ruleId} label={r.name} value={r.total.toLocaleString()} detail="matching your rule"
-        icon={<Siren className={ic} />} tone={r.severity === 'HIGH' ? 'bad' : 'warn'}
-        title="A custom order rule (Admin → Anomaly rules)" />,
-    );
-  }
+  const stuck = k?.stuck.orders ?? 0;
+  const notStarted = k?.notStarted.orders ?? 0;
+  const link = 'font-semibold text-[#1A73E8] dark:text-[#8AB4F8] hover:underline';
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4" data-testid="overview-tiles">
-      <Tile label="In flight" value={n(k?.inFlight)} detail={`orders · ${itemsLine(k?.inFlight)}`}
-        icon={<Layers className={ic} />} tone="neutral" onClick={onInFlight} title="Orders not yet completed or cancelled" />
-      <Tile label="At risk" value={n(k?.atRisk)} detail={`orders · ${itemsLine(k?.atRisk)}`}
-        icon={<AlertTriangle className={ic} />} tone={(k?.atRisk.orders ?? 0) > 0 ? 'warn' : 'neutral'} onClick={onAtRisk}
-        title="A milestone passed its warning or jeopardy time, not yet its breach deadline" />
-      <Tile label="Breached, still open" value={n(k?.breachedOpen)}
-        detail={`orders · ${(k?.breachedMilestones ?? 0).toLocaleString()} milestone${k?.breachedMilestones === 1 ? '' : 's'}`}
-        icon={<AlertOctagon className={ic} />} tone={(k?.breachedOpen.orders ?? 0) > 0 ? 'bad' : 'neutral'} onClick={onBreached}
-        title="A milestone passed its breach deadline and is still running" />
-      <Tile label="Stuck" value={n(k?.stuck)} detail={`orders · ${itemsLine(k?.stuck)}`}
-        icon={<Hourglass className={ic} />} tone={(k?.stuck.orders ?? 0) > 0 ? 'bad' : 'neutral'} onClick={onStuck}
-        title="Overdue by half its SLA again with no event since" />
-      <Tile label="In fallout" value={n(k?.inFallout)}
-        detail={`orders · ${(k?.openFallouts ?? 0).toLocaleString()} open fallout${k?.openFallouts === 1 ? '' : 's'}`}
-        icon={<ShieldAlert className={ic} />} tone={(k?.inFallout.orders ?? 0) > 0 ? 'bad' : 'neutral'} onClick={onFallouts}
-        title="Orders with an open fallout; opens the work queues" />
-      <Tile label="SLA attainment" value={slaPct} detail={`${milestonesCompleted.toLocaleString()} milestones completed`}
-        icon={<CheckCircle2 className={ic} />} tone="good" title="Milestones completed within their SLA in the selected period" />
-      {extra}
+    <div className="space-y-3" data-testid="overview-tiles">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-[#5F6368] dark:text-[#9AA0A6]" data-testid="overview-inflight">
+        <button type="button" onClick={onInFlight} className={link} title="Orders not yet completed or cancelled: On track + At risk + Breached">
+          {n(k?.inFlight)} orders in flight
+        </button>
+        <span>· {itemsLine(k?.inFlight)}</span>
+        {notStarted > 0 && (
+          <>
+            <span>·</span>
+            <button type="button" onClick={onNotStarted} className={link} title="Arrived but no milestone has started; not counted in the tiles">
+              {plural(notStarted, 'order')} not started
+            </button>
+          </>
+        )}
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <Tile label="On track" value={n(k?.onTrack)} detail={`orders · ${itemsLine(k?.onTrack)}`}
+          icon={<TrendingUp className={ic} />} tone="neutral" onClick={onOnTrack}
+          title="Running within every deadline (including orders in fallout that are still within them)" />
+        <Tile label="At risk" value={n(k?.atRisk)} detail={`orders · ${itemsLine(k?.atRisk)}`}
+          icon={<AlertTriangle className={ic} />} tone={(k?.atRisk.orders ?? 0) > 0 ? 'warn' : 'neutral'} onClick={onAtRisk}
+          title="A running milestone passed its warning or jeopardy time, not yet its breach deadline" />
+        <Tile label="Breached" value={n(k?.breached)}
+          detail={`orders · ${plural(k?.breachedMilestones ?? 0, 'milestone')}${stuck > 0 ? ` · ${stuck.toLocaleString()} stuck` : ''}`}
+          icon={<AlertOctagon className={ic} />} tone={(k?.breached.orders ?? 0) > 0 ? 'bad' : 'neutral'} onClick={onBreached}
+          title={`A running milestone passed its breach deadline${stuck > 0 ? '. Stuck: overdue by half its SLA again with no event since' : ''}`} />
+        <Tile label="Completed" value={n(k?.completed)} detail={`orders · ${itemsLine(k?.completed)}`}
+          icon={<CheckCircle2 className={ic} />} tone="good" onClick={onCompleted}
+          title="Orders placed in the selected period that have finished" />
+        <Tile label="Fallouts open" value={n(k?.inFallout)} detail={`orders · ${itemsLine(k?.inFallout)}`}
+          icon={<ShieldAlert className={ic} />} tone={(k?.inFallout.orders ?? 0) > 0 ? 'bad' : 'neutral'} onClick={onFallouts}
+          title="Orders with an open fallout, whatever their health; opens the work queues" />
+        <Tile label="SLA attainment" value={formatAttainment(k?.slaAttainmentPct)}
+          detail={k && k.completed.orders > 0 ? `${k.completedOnTime.toLocaleString()} of ${plural(k.completed.orders, 'order')} on time` : 'no completed orders yet'}
+          icon={<Gauge className={ic} />} tone="good"
+          title="Completed orders with no milestone past its deadline" />
+        {(k?.rules ?? []).map((r) => (
+          <Tile key={r.ruleId} label={r.name} value={r.total.toLocaleString()} detail="matching your rule"
+            icon={<Siren className={ic} />} tone={r.severity === 'HIGH' ? 'bad' : 'warn'}
+            title="A custom order rule (Admin → Anomaly rules)" />
+        ))}
+      </div>
     </div>
   );
 };

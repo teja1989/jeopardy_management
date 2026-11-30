@@ -1,10 +1,10 @@
 import React from 'react';
+import { HEALTH_META, milestoneHealth } from '../../utils/health';
 import {
   AlertTriangle,
   ArrowRight,
   Check,
   Info,
-  PauseCircle,
   ShieldAlert,
 } from 'lucide-react';
 import { resolveBoundValue } from './a2uiStore';
@@ -51,49 +51,26 @@ function statusAppearance(statusRaw: string): {
   dot: string;
   bar: string;
 } {
+  // 005/FR-082: the four states (plus Not started); a fallout shows as "<state> · Fallout" in this compact card
   const s = (statusRaw || '').toUpperCase();
-  if (s === 'ACTION_NEEDED' || s === 'IN_FALLOUT' || s === 'OVERDUE' || s === 'BREACHED') {
-    return {
-      label: s === 'OVERDUE' || s === 'BREACHED' ? 'SLA Overdue' : 'Action Needed',
-      badge:
-        'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-500/30',
-      dot: 'bg-rose-500',
-      bar: 'bg-rose-500',
-    };
-  }
-  if (s === 'DELAYED' || s === 'JEOPARDY' || s === 'WARNING') {
-    return {
-      label: 'Delayed',
-      badge:
-        'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-500/30',
-      dot: 'bg-amber-500',
-      bar: 'bg-amber-500',
-    };
-  }
-  if (s === 'PAUSED') {
-    return {
-      label: 'On Hold',
-      badge:
-        'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-500/30',
-      dot: 'bg-violet-500',
-      bar: 'bg-violet-500',
-    };
-  }
-  if (s === 'COMPLETED') {
-    return {
-      label: 'Completed',
-      badge:
-        'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-500/30',
-      dot: 'bg-emerald-500',
-      bar: 'bg-emerald-500',
-    };
-  }
+  const fallout = s === 'ACTION_NEEDED' || s === 'IN_FALLOUT';
+  const h = fallout ? 'ON_TRACK' : s === 'OVERDUE' ? 'BREACHED' : milestoneHealth({ status: s });
+  const tone: Record<string, { badge: string; dot: string }> = {
+    BREACHED: { badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-500/30', dot: 'bg-rose-500' },
+    AT_RISK: { badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-500/30', dot: 'bg-amber-500' },
+    COMPLETED: { badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-500/30', dot: 'bg-emerald-500' },
+    ON_TRACK: { badge: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-500/30', dot: 'bg-blue-500' },
+    NOT_STARTED: { badge: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700', dot: 'bg-slate-400' },
+    SKIPPED: { badge: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700', dot: 'bg-slate-300' },
+  };
+  const t = fallout
+    ? { badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-500/30', dot: 'bg-rose-500' }
+    : tone[h];
   return {
-    label: 'In Progress',
-    badge:
-      'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-500/30',
-    dot: 'bg-blue-500',
-    bar: 'bg-blue-600',
+    label: fallout ? 'Fallout' : HEALTH_META[h].label,
+    badge: t.badge,
+    dot: t.dot,
+    bar: t.dot,
   };
 }
 
@@ -261,35 +238,25 @@ registerA2uiComponent('MilestoneStepper', (def, ctx) => {
     <div className="pt-1 space-y-1.5">
       {steps.map((st) => {
         const s = (st.status || '').toUpperCase();
-        const isDone = s === 'COMPLETED';
-        const isBlocked = s === 'IN_FALLOUT' || s === 'BREACHED';
-        const isWarn = s === 'JEOPARDY' || s === 'WARNING';
-        const isPaused = s === 'PAUSED';
-        const isActive = s === 'IN_PROGRESS';
+        // 005/FR-082: health; a step in fallout is marked separately
+        const h = milestoneHealth({ status: s });
+        const isDone = h === 'COMPLETED';
+        const isFallout = s === 'IN_FALLOUT';
+        const isBlocked = h === 'BREACHED';
+        const isWarn = h === 'AT_RISK';
+        const isActive = h === 'ON_TRACK';
 
         const circleCls = isDone
           ? 'bg-emerald-500 text-white border-emerald-500'
-          : isBlocked
+          : isBlocked || isFallout
             ? 'bg-rose-600 text-white border-rose-600'
             : isWarn
               ? 'bg-amber-500 text-white border-amber-500'
-              : isPaused
-                ? 'bg-violet-600 text-white border-violet-600'
-                : isActive
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white dark:bg-slate-900 text-slate-400 border-slate-300 dark:border-slate-700';
+              : isActive
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white dark:bg-slate-900 text-slate-400 border-slate-300 dark:border-slate-700';
 
-        const statusText = isDone
-          ? 'Done'
-          : isBlocked
-            ? 'Blocked'
-            : isWarn
-              ? 'Delayed'
-              : isPaused
-                ? 'Paused'
-                : isActive
-                  ? 'Active'
-                  : 'Upcoming';
+        const statusText = `${HEALTH_META[h].label}${isFallout ? ' · Fallout' : ''}`;
 
         return (
           <div key={st.stepNumber} className="flex items-center justify-between gap-2 text-[11px]">
@@ -299,10 +266,8 @@ registerA2uiComponent('MilestoneStepper', (def, ctx) => {
               >
                 {isDone ? (
                   <Check className="w-3 h-3 stroke-[2.5]" />
-                ) : isBlocked || isWarn ? (
+                ) : isBlocked || isWarn || isFallout ? (
                   <AlertTriangle className="w-3 h-3" />
-                ) : isPaused ? (
-                  <PauseCircle className="w-3 h-3" />
                 ) : (
                   st.stepNumber
                 )}
