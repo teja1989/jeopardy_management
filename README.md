@@ -14,7 +14,8 @@ engine applies each event in one MongoDB transaction: milestones, SLA timers (in
 team, the console's read model and an outbox. The outbox then sends live updates and Teams alerts through Kafka to the
 console, and history rows to ClickHouse for dashboards. ClickHouse is never on the path: if it is down, journeys and
 alerts carry on. The full walk-through, with the components inside each app, how an order's state is decided and what
-happens when something fails: **[docs/architecture/how-it-works.md](./docs/architecture/how-it-works.md)**.
+happens when something fails: **[docs/architecture/how-it-works.md](./docs/architecture/how-it-works.md)**. New to the
+system? Start with the **[C4 architecture guide](./docs/architecture/c4/README.md)**, which zooms in one level at a time.
 
 ## Run it locally
 
@@ -59,6 +60,7 @@ MongoDB and is reloaded at runtime.
 
 | Read | For |
 |---|---|
+| [Architecture, C4 (start here)](./docs/architecture/c4/README.md) | Context, containers, components, one event's journey, deployment: zoom in level by level |
 | [How it works](./docs/architecture/how-it-works.md) | Components, event flow, how an order's state is decided, failure handling |
 | [ADR-016](./docs/architecture/adr-016-jeopardy-engine-v2.md) | Why this architecture, scaling limits, decisions |
 | [Where data lives](./docs/architecture/data-stores.md) | Which store (MongoDB, ClickHouse, Kafka) each screen reads and writes |

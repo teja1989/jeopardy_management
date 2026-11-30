@@ -23,7 +23,8 @@ outranks everything below: where they differ, the constitution wins.
    - The affected suites pass (`./scripts/dev.sh test all` runs every suite against real MongoDB, Kafka, ClickHouse).
    - `MEMORY.md` has a handoff row: what was delivered, how it was verified, what is next.
    - Docs that describe the changed behaviour are updated in the same pull request (README, how-it-works, data-stores,
-     runbook as relevant).
+     runbook as relevant). A new or changed app, store, topic, external system or main component goes into the C4
+     model `docs/architecture/c4/workspace.dsl`, re-rendered with `render.sh`.
 
 ## 2. Engineering guardrails (v2)
 

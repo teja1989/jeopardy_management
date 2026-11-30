@@ -1,5 +1,8 @@
 # How Jeopardy works
 
+> New here? Start with the [C4 architecture guide](./c4/README.md): context, containers and components, one level at a
+> time. This page is the detailed walk-through behind it.
+
 The current architecture (Jeopardy Engine v2, [ADR-016](./adr-016-jeopardy-engine-v2.md)) in one place: the components,
 how an event travels from an OMS topic to a screen and a Teams card, how an order's state is decided, and what happens
 when something fails. Why it is built this way is in ADR-016; which store serves which screen is in

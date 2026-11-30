@@ -54,4 +54,23 @@ class RepositoryHygieneTest {
                     .doesNotContain("high_level_block_diagram").doesNotContain("detailed_architecture_flow");
         }
     }
+
+    @Test
+    @DisplayName("001/FR-050 every C4 view in the model has its rendered diagram, and the guide shows each one")
+    void c4DiagramsMatchTheModel() throws Exception {
+        Path c4 = REPO.resolve("docs/architecture/c4");
+        String dsl = Files.readString(c4.resolve("workspace.dsl"));
+        String guide = Files.readString(c4.resolve("README.md"));
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?m)^\\s+(?:systemContext|container|component|dynamic|deployment)\\s.*?\"(\\d[\\w-]*)\"\\s+\"").matcher(dsl);
+        List<String> keys = new java.util.ArrayList<>();
+        while (m.find()) {
+            keys.add(m.group(1));
+        }
+        assertThat(keys).as("views in workspace.dsl").hasSize(7);
+        for (String k : keys) {
+            assertThat(c4.resolve("diagrams/" + k + ".svg")).as("rendered " + k).exists();
+            assertThat(guide).as("guide shows " + k).contains("diagrams/" + k + ".svg");
+        }
+    }
 }
