@@ -138,7 +138,7 @@ open" pages Teams at HIGH (default 20 for one milestone). See `docs/architecture
 serves what.
 
 **History** (order view tab) lists every event of the order once, newest first, with what it changed in words
-("Order Payment Capture → Completed") and its raw payload on click (from ClickHouse). Why each step is where it is
+("Order Payment Capture → Completed") and the stored event on click (MongoDB `journey_events`, already redacted). Why each step is where it is
 (waiting for a dependency, at risk, breached, finished late) is a sentence in the Progress tab's step detail, beside
 its warning and breach times.
 

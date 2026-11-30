@@ -68,6 +68,35 @@ public final class TimerStore {
     }
 
     /**
+     * 004/FR-051: writes only the difference between the entity's timer table before and after an event. The table is
+     * saved with the journey in the same transaction, so {@code before} is exactly what {@code sla_timers} holds; most
+     * events change no timer and cost nothing here. Claimed and fired timers are left alone, as in {@link #sync}.
+     */
+    public void syncChanges(ClientSession session, String journeyKey, String entityKey, TimerTable before, TimerTable after) {
+        after.view().forEach((ts, entries) -> {
+            if (!entries.equals(before.get(ts))) {
+                timers.updateOne(session, Filters.eq("_id", id(journeyKey, entityKey, ts)),
+                        Updates.combine(
+                                Updates.setOnInsert("journeyKey", journeyKey),
+                                Updates.setOnInsert("entityKey", entityKey),
+                                Updates.setOnInsert("dueAt", new Date(ts)),
+                                Updates.setOnInsert("state", PENDING),
+                                Updates.set("entries", entries)),
+                        new UpdateOptions().upsert(true));
+            }
+        });
+        List<String> gone = new java.util.ArrayList<>();
+        before.view().keySet().forEach(ts -> {
+            if (!after.contains(ts)) {
+                gone.add(id(journeyKey, entityKey, ts));
+            }
+        });
+        if (!gone.isEmpty()) {
+            timers.deleteMany(session, Filters.and(Filters.in("_id", gone), Filters.in("state", PENDING, CLAIMED)));
+        }
+    }
+
+    /**
      * Claims up to {@code limit} timers due at or before {@code watermarkMs}, plus claims whose lease expired before
      * {@code nowMs}. Ordered by due time.
      */

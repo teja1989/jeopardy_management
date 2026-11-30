@@ -212,8 +212,9 @@ environment; nothing secret is in the repository or the manifests.
 
 About 40M raw messages a day (peak about 3,000/s) reach the processor, which scales with the sum of source partitions.
 About 2M signal events a day (peak about 250/s) reach the engine, which scales to 96 threads and is bounded by MongoDB
-transaction latency. Each event costs one transaction of a few small writes, plus one indexed read and one update over
-the order's records to keep `orderHealth` in step. MongoDB's next step is sharding by `journeyKey`. Details and the
+transaction latency. Each event costs one transaction of about 7 MongoDB commands on average (read the journey, write it, log the event,
+the outbox, the view, and any timers it changed); the order's other records are touched only when the order's state
+changes. A test counts them and fails above 7.5 (004/FR-051). MongoDB's next step is sharding by `journeyKey`. Details and the
 load-test plan: [ADR-016](./adr-016-jeopardy-engine-v2.md#scaling) and spec 007.
 
 ## 8. Where to go next

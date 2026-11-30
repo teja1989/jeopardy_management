@@ -64,27 +64,25 @@ interface Row {
   eventTime: string | null;
   type: string | null;
   source: string | null;
-  noise: boolean;
   payloadJson: string | null;
   effects: ExplainEvent['effects'];
 }
 
 /**
  * The order's history (spec 006, FR-012): every event, newest first, with what it changed on this order in words.
- * Replaces the old "Timeline & why" and "Technical Audit" tabs, which listed the same events twice. The raw payload of
- * an event opens in place; BPMN noise is hidden unless asked for.
+ * Replaces the old "Timeline & why" and "Technical Audit" tabs, which listed the same events twice;
+ * the stored event (already redacted, from MongoDB journey_events) opens in place. Noise never reaches this list: the
+ * event processor drops it before anything is stored.
  */
 export const HistoryPanel: React.FC<{
   entityKey: string;
-  /** the order's events from the audit store (null while loading) */
+  /** the order's stored events, newest first (null while loading) */
   rawEvents: RawEventDto[] | null;
   rawWarning?: string | null;
-  includeNoise: boolean;
-  onIncludeNoise: (v: boolean) => void;
   /** with the replay feature: what each event changed (the explain API) */
   withEffects: boolean;
   meta: Array<{ label: string; value: string }>;
-}> = ({ entityKey, rawEvents, rawWarning, includeNoise, onIncludeNoise, withEffects, meta }) => {
+}> = ({ entityKey, rawEvents, rawWarning, withEffects, meta }) => {
   const [explain, setExplain] = useState<ExplainResponse | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
@@ -113,7 +111,6 @@ export const HistoryPanel: React.FC<{
         eventTime: e.eventTime,
         type: e.eventType,
         source: e.sourceTopic || e.sourceDomain,
-        noise: e.noise,
         payloadJson: e.payloadJson,
         effects: [],
       });
@@ -127,7 +124,6 @@ export const HistoryPanel: React.FC<{
           eventTime: e.eventTime,
           type: e.type,
           source: e.sourceTopic ?? null,
-          noise: false,
           payloadJson: null,
           effects: e.effects,
         });
@@ -143,15 +139,6 @@ export const HistoryPanel: React.FC<{
             {m.label} <span className="font-mono text-[#1F1F1F] dark:text-[#E3E3E3]">{m.value}</span>
           </span>
         ))}
-        <label className="ml-auto inline-flex items-center gap-2 cursor-pointer select-none text-[#444746] dark:text-[#C4C7C5]">
-          <input
-            type="checkbox"
-            checked={includeNoise}
-            onChange={(e) => onIncludeNoise(e.target.checked)}
-            className="rounded border-[#DDE3EA] dark:border-[#333639] text-[#1A73E8] focus:ring-[#1A73E8]"
-          />
-          Show workflow engine detail
-        </label>
       </div>
 
       {rawEvents === null && rows.length === 0 ? (
@@ -175,7 +162,7 @@ export const HistoryPanel: React.FC<{
                   onClick={() => setOpen(expanded ? null : r.eventId)}
                   disabled={!r.payloadJson}
                   className="w-full text-left rounded-xl px-3 py-2 hover:bg-[#F8FAFD] dark:hover:bg-[#131314] disabled:cursor-default"
-                  title={r.payloadJson ? 'Show the raw event' : undefined}
+                  title={r.payloadJson ? 'Show the stored event' : undefined}
                 >
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="tabular-nums text-[#5F6368] dark:text-[#9AA0A6] w-28 shrink-0">
@@ -183,11 +170,6 @@ export const HistoryPanel: React.FC<{
                     </span>
                     <span className="font-semibold text-[#1F1F1F] dark:text-white">{eventLabel(r.type)}</span>
                     {task && <span className="font-mono text-[#444746] dark:text-[#C4C7C5]">{task}</span>}
-                    {r.noise && (
-                      <span className="rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-2 text-[10px] text-[#5F6368]">
-                        engine detail
-                      </span>
-                    )}
                     <span className="ml-auto flex items-center gap-1 text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
                       {r.source}
                       {r.payloadJson &&

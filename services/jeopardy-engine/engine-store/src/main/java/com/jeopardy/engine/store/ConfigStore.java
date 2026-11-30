@@ -3,10 +3,15 @@ package com.jeopardy.engine.store;
 import com.jeopardy.engine.core.engine.CompiledBlueprintRegistry;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Sorts;
 import org.bson.Document;
+import org.bson.conversions.Bson;
+import org.bson.types.ObjectId;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -23,7 +28,15 @@ public final class ConfigStore {
     public record Publication(int bundleVersion, String bundleJson, Date publishedAt, String publishedBy) {
     }
 
+    /** A publication with its document id: the cursor for reading only newer ones (004/FR-052). */
+    public record Stored(ObjectId id, Publication publication) {
+    }
+
     private final MongoCollection<Document> publications;
+    private final Object registryLock = new Object();
+    private CompiledBlueprintRegistry registry;
+    private ObjectId registryLastId;
+    private long registryCount;
 
     public ConfigStore(MongoDatabase db) {
         this.publications = db.getCollection(COLLECTION);
@@ -60,12 +73,45 @@ public final class ConfigStore {
         return out;
     }
 
-    /** Registry holding every published workflow version; the newest publication's versions are the active ones. */
-    public CompiledBlueprintRegistry buildRegistry() {
-        CompiledBlueprintRegistry registry = null;
-        for (Document d : publications.find().sort(Sorts.ascending("publishedAt", "_id"))) {
-            registry = CompiledBlueprintRegistry.parse(d.getString("bundleJson"), registry);
+    /** How many publications exist (an indexed count: cheap enough for every refresh). */
+    public long count() {
+        return publications.countDocuments();
+    }
+
+    /**
+     * Publications inserted after {@code lastId} (all of them when null), oldest first (004/FR-052). Publications are
+     * insert-only, so a refresh reads only what is new instead of every bundle ever published.
+     */
+    public List<Stored> after(ObjectId lastId) {
+        List<Stored> out = new ArrayList<>();
+        Bson filter = lastId == null ? new Document() : Filters.gt("_id", lastId);
+        for (Document x : publications.find(filter).sort(Sorts.ascending("publishedAt", "_id"))) {
+            out.add(new Stored(x.getObjectId("_id"), new Publication(x.getInteger("bundleVersion", 0), x.getString("bundleJson"),
+                    x.getDate("publishedAt"), x.getString("publishedBy"))));
         }
-        return registry != null ? registry : CompiledBlueprintRegistry.empty();
+        return out;
+    }
+
+    /**
+     * Registry holding every published workflow version; the newest publication's versions are the active ones. Kept
+     * between calls and extended with new publications only; rebuilt from scratch when the number of publications is
+     * not what it should be (one was removed or inserted out of order).
+     */
+    public CompiledBlueprintRegistry buildRegistry() {
+        synchronized (registryLock) {
+            List<Stored> fresh = after(registryLastId);
+            long n = count();
+            if (registry == null || n != registryCount + fresh.size()) {
+                fresh = after(null);
+                registry = null;
+                registryCount = 0;
+            }
+            for (Stored st : fresh) {
+                registry = CompiledBlueprintRegistry.parse(st.publication().bundleJson(), registry);
+                registryLastId = st.id();
+                registryCount++;
+            }
+            return registry != null ? registry : CompiledBlueprintRegistry.empty();
+        }
     }
 }
