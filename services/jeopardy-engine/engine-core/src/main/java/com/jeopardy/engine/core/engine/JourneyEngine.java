@@ -834,9 +834,10 @@ public final class JourneyEngine {
         String effectiveSource = firstNonBlank(source, "FALLOUT_BPMN");
         boolean isDomainOrigin = !"FALLOUT_BPMN".equalsIgnoreCase(effectiveSource);
 
-        MilestoneState targetMs = explicitTargetMs != null
-                ? explicitTargetMs
+        Placement placement = explicitTargetMs != null
+                ? new Placement(explicitTargetMs, PLACED_TASK_MATCH)
                 : findFalloutTargetMilestone(state, event, registry);
+        MilestoneState targetMs = placement.milestone();
         String effectiveErrorCode = firstNonBlank(
                 event.getErrorCode(),
                 isDomainOrigin ? event.getEventType() : null);
@@ -976,6 +977,7 @@ public final class JourneyEngine {
         if (targetMs != null) {
             flt.setMilestoneId(targetMs.getMilestoneId());
             flt.setTemplateId(targetMs.getTemplateId());
+            flt.setPlacedBy(placement.placedBy());
         } else if (!isBlank(event.getFailedTemplateId())) {
             flt.setTemplateId(event.getFailedTemplateId());
         }
@@ -1262,6 +1264,7 @@ public final class JourneyEngine {
         mutation.setFalloutProcessInstanceId(flt.getProcessInstanceId());
         mutation.setFalloutParentProcessInstanceId(flt.getParentProcessInstanceId());
         mutation.setFailedActivityId(flt.getFailedActivityId());
+        mutation.setFalloutPlacedBy(flt.getPlacedBy() != null ? flt.getPlacedBy() : PLACED_ORDER_LEVEL);
         mutation.setFalloutStatus(flt.getFalloutStatus());
         mutation.setAssignedQueue(flt.getAssignedQueue());
         mutation.setResolutionAction(flt.getResolutionAction());
@@ -1410,84 +1413,71 @@ public final class JourneyEngine {
         return ms != null ? ms.getSequenceNo() : -1;
     }
 
+    /** Where a fallout is shown and why (004/FR-048). */
+    record Placement(MilestoneState milestone, String placedBy) {
+    }
+
+    public static final String PLACED_TASK_MATCH = "TASK_MATCH";
+    public static final String PLACED_WAITING_SAME_TRACK = "WAITING_SAME_TRACK";
+    public static final String PLACED_WAITING = "WAITING";
+    public static final String PLACED_ORDER_LEVEL = "ORDER_LEVEL";
+
     /**
-     * 5-step deterministic milestone attribution cascade (ADR-014):
-     * 1) Explicit failedTemplateId
-     * 2) failedActivityId / activityId -> pre-compiled templateId index
-     * 3) Source domain match (active steps first, then non-completed steps in same domain)
-     * 4) Any active/at-risk milestone
-     * 5) First non-completed milestone (or null for entity-level fallout)
+     * Places a fallout on a milestone (004/FR-048). A fallout can happen in any task of the workflow, configured as a
+     * milestone or not, so it goes on the milestone the order is waiting on:
+     * <ol>
+     *   <li>the milestone of the failed task (failedTemplateId, or the failed activity through the trigger index), but only
+     *       while it is open: a failure in a task already completed is not shown on a done step;</li>
+     *   <li>else the milestone being waited on in the same track (domain): started and not done, else the earliest not done;</li>
+     *   <li>else the milestone being waited on anywhere, in workflow order: started and not done, else the earliest not done;</li>
+     *   <li>else the order or item itself.</li>
+     * </ol>
+     * Milestones are kept in workflow order, so the choice is deterministic.
      */
-    private MilestoneState findFalloutTargetMilestone(
-            EntityState state,
-            CanonicalEvent event,
-            CompiledBlueprintRegistry registry) {
-        // 1. Exact match by failedTemplateId
-        if (!isBlank(event.getFailedTemplateId())) {
+    private Placement findFalloutTargetMilestone(EntityState state, CanonicalEvent event, CompiledBlueprintRegistry registry) {
+        String template = event.getFailedTemplateId();
+        if (isBlank(template)) {
+            String actId = firstNonBlank(event.getFailedActivityId(), event.getActivityId());
+            template = isBlank(actId) || registry == null ? null : registry.resolveTemplateIdByActivity(actId);
+        }
+        if (!isBlank(template)) {
             for (MilestoneState ms : state.getMilestones().values()) {
-                if (event.getFailedTemplateId().equalsIgnoreCase(ms.getTemplateId())) {
-                    return ms;
+                if (template.equalsIgnoreCase(ms.getTemplateId()) && isOpen(ms)) {
+                    return new Placement(ms, PLACED_TASK_MATCH);
                 }
             }
         }
-        // 2. Match failedActivityId or activityId via pre-compiled template trigger index
-        String actId = firstNonBlank(event.getFailedActivityId(), event.getActivityId());
-        if (!isBlank(actId) && registry != null) {
-            String resolvedTemplateId = registry.resolveTemplateIdByActivity(actId);
-            if (!isBlank(resolvedTemplateId)) {
-                for (MilestoneState ms : state.getMilestones().values()) {
-                    if (resolvedTemplateId.equalsIgnoreCase(ms.getTemplateId())) {
-                        return ms;
-                    }
-                }
+        String domain = event.getDomain();
+        if (!isBlank(domain) && !"FALLOUT".equalsIgnoreCase(domain) && !"GENERAL".equalsIgnoreCase(domain)) {
+            MilestoneState w = waitedOn(state, domain);
+            if (w != null) {
+                return new Placement(w, PLACED_WAITING_SAME_TRACK);
             }
         }
-        // 3. Domain-aware attribution (critical for parallel Fulfillment / Provisioning / Billing tracks)
-        String eventDomain = event.getDomain();
-        if (!isBlank(eventDomain)
-                && !"FALLOUT".equalsIgnoreCase(eventDomain)
-                && !"GENERAL".equalsIgnoreCase(eventDomain)) {
-            for (MilestoneState ms : state.getMilestones().values()) {
-                if (eventDomain.equalsIgnoreCase(ms.getDomain())
-                        && ("IN_FALLOUT".equals(ms.getStatus())
-                            || "JEOPARDY".equals(ms.getStatus())
-                            || "WARNING".equals(ms.getStatus())
-                            || "BREACHED".equals(ms.getStatus())
-                            || "IN_PROGRESS".equals(ms.getStatus())
-                            || "PAUSED".equals(ms.getStatus()))) {
-                    return ms;
-                }
-            }
-            for (MilestoneState ms : state.getMilestones().values()) {
-                if (eventDomain.equalsIgnoreCase(ms.getDomain())
-                        && !"COMPLETED".equals(ms.getStatus())
-                        && !"CANCELLED".equals(ms.getStatus())
-                        && !"SKIPPED".equals(ms.getStatus())) {
-                    return ms;
-                }
-            }
-        }
-        // 4. Match currently failing/in-fallout/jeopardy/in-progress milestone across any domain
+        MilestoneState w = waitedOn(state, null);
+        return w != null ? new Placement(w, PLACED_WAITING) : new Placement(null, PLACED_ORDER_LEVEL);
+    }
+
+    private static boolean isOpen(MilestoneState ms) {
+        String st = ms.getStatus();
+        return !"COMPLETED".equals(st) && !"CANCELLED".equals(st) && !"SKIPPED".equals(st);
+    }
+
+    /** The milestone being waited on (optionally in one domain): started and open first, else the earliest open. */
+    private static MilestoneState waitedOn(EntityState state, String domain) {
+        MilestoneState earliestOpen = null;
         for (MilestoneState ms : state.getMilestones().values()) {
-            if ("IN_FALLOUT".equals(ms.getStatus())
-                    || "JEOPARDY".equals(ms.getStatus())
-                    || "WARNING".equals(ms.getStatus())
-                    || "BREACHED".equals(ms.getStatus())) {
+            if (!isOpen(ms) || (domain != null && !domain.equalsIgnoreCase(ms.getDomain()))) {
+                continue;
+            }
+            if (ms.getStartedAtMs() != null) {
                 return ms;
             }
-        }
-        for (MilestoneState ms : state.getMilestones().values()) {
-            if ("IN_PROGRESS".equals(ms.getStatus()) || "PAUSED".equals(ms.getStatus())) {
-                return ms;
+            if (earliestOpen == null) {
+                earliestOpen = ms;
             }
         }
-        // 5. Fallback to first non-completed milestone (or null for entity-level fallout)
-        for (MilestoneState ms : state.getMilestones().values()) {
-            if (!"COMPLETED".equals(ms.getStatus()) && !"CANCELLED".equals(ms.getStatus())) {
-                return ms;
-            }
-        }
-        return null;
+        return earliestOpen;
     }
 
     // =========================================================================

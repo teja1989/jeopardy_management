@@ -77,6 +77,7 @@ public final class FalloutStore {
             setOrUnset(u, "milestoneId", m.getMilestoneId());
             setOrUnset(u, "errorCode", m.getLastErrorCode());
             setOrUnset(u, "failedActivityId", m.getFailedActivityId());
+            setOrUnset(u, "placedBy", m.getFalloutPlacedBy());
             setOrUnset(u, "processInstanceId", m.getFalloutProcessInstanceId());
             setOrUnset(u, "parentProcessInstanceId", m.getFalloutParentProcessInstanceId());
             setOrUnset(u, "assignedQueue", m.getAssignedQueue());

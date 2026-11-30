@@ -272,6 +272,8 @@ public class EntityState implements Serializable {
         private String processInstanceId;
         private String parentProcessInstanceId;
         private String failedActivityId;
+        /** Why the fallout is on its milestone (004/FR-048): TASK_MATCH, WAITING_SAME_TRACK, WAITING or ORDER_LEVEL. */
+        private String placedBy;
         private String errorCode;
         private String falloutStatus;
         private String assignedQueue;
@@ -312,6 +314,8 @@ public class EntityState implements Serializable {
         public void setProcessInstanceId(String processInstanceId) { this.processInstanceId = processInstanceId; }
         public String getParentProcessInstanceId() { return parentProcessInstanceId; }
         public void setParentProcessInstanceId(String parentProcessInstanceId) { this.parentProcessInstanceId = parentProcessInstanceId; }
+        public String getPlacedBy() { return placedBy; }
+        public void setPlacedBy(String placedBy) { this.placedBy = placedBy; }
         public String getFailedActivityId() { return failedActivityId; }
         public void setFailedActivityId(String failedActivityId) { this.failedActivityId = failedActivityId; }
         public String getErrorCode() { return errorCode; }

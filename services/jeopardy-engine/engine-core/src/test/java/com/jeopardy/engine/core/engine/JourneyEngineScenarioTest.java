@@ -1207,4 +1207,31 @@ class JourneyEngineScenarioTest {
                 && m.getAlertReasonCode() == null && m.isMilestoneBreached()).noneMatch(m -> "JEOPARDY".equals(m.getMilestoneStatus())),
                 "never downgraded to JEOPARDY once breached");
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-048 a fallout is shown on the milestone being waited on: its own task's milestone only while open, else the step in progress; the reason is recorded")
+    void falloutIsPlacedOnTheMilestoneBeingWaitedOn() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_600_000L;
+        CanonicalEvent doneTask = EngineFixtures.falloutEvent("ORD-PL:ITM-1", "FLT-DONE", "FALLOUT_OPENED", "OPEN", "TMPL_ORDER_RECEIVED",
+                "LATE_ORDER_FIX", "ORDER_L2", null, t0 + 20_000);
+        CanonicalEvent unknownTask = EngineFixtures.falloutEvent("ORD-PL:ITM-1", "FLT-UNKNOWN", "FALLOUT_OPENED", "OPEN", null,
+                "INVENTORY_DOWN", "FULFILMENT_L2", null, t0 + 30_000);
+        unknownTask.setFailedActivityId("task_reserve_inventory");
+        CanonicalEvent ownTask = EngineFixtures.falloutEvent("ORD-PL:ITM-1", "FLT-OWN", "FALLOUT_OPENED", "OPEN", "TMPL_FRAUD_CHECK",
+                "FRAUD_API_DOWN", "FRAUD_L2", null, t0 + 40_000);
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-PL:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-PL:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10_000)),
+                new TimedEvent(0, doneTask), new TimedEvent(0, unknownTask), new TimedEvent(0, ownTask));
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        java.util.function.Function<String, EntityMutation> fallout = id -> res.mutations.stream()
+                .filter(m -> id.equals(m.getFalloutId())).findFirst().orElseThrow(() -> new AssertionError("no mutation for " + id));
+        assertEquals("S2", fallout.apply("FLT-DONE").getMilestoneId(), "a failure in a task already completed is shown at the step being waited on");
+        assertEquals(JourneyEngine.PLACED_WAITING, fallout.apply("FLT-DONE").getFalloutPlacedBy());
+        assertEquals("S2", fallout.apply("FLT-UNKNOWN").getMilestoneId(), "a task that is no milestone is shown at the step being waited on");
+        assertEquals("task_reserve_inventory", fallout.apply("FLT-UNKNOWN").getFailedActivityId(), "the failed task is kept");
+        assertEquals(JourneyEngine.PLACED_TASK_MATCH, fallout.apply("FLT-OWN").getFalloutPlacedBy());
+        assertEquals("S2", fallout.apply("FLT-OWN").getMilestoneId());
+    }
 }

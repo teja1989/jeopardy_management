@@ -70,6 +70,7 @@ public class EntityMutation implements Serializable {
     private String falloutProcessInstanceId;
     private String falloutParentProcessInstanceId;
     private String failedActivityId;
+    private String falloutPlacedBy;
     private String falloutStatus;
     private String assignedQueue;
     private String resolutionAction;
@@ -210,6 +211,8 @@ public class EntityMutation implements Serializable {
     public void setFalloutProcessInstanceId(String falloutProcessInstanceId) { this.falloutProcessInstanceId = falloutProcessInstanceId; }
     public String getFalloutParentProcessInstanceId() { return falloutParentProcessInstanceId; }
     public void setFalloutParentProcessInstanceId(String falloutParentProcessInstanceId) { this.falloutParentProcessInstanceId = falloutParentProcessInstanceId; }
+    public String getFalloutPlacedBy() { return falloutPlacedBy; }
+    public void setFalloutPlacedBy(String falloutPlacedBy) { this.falloutPlacedBy = falloutPlacedBy; }
     public String getFailedActivityId() { return failedActivityId; }
     public void setFailedActivityId(String failedActivityId) { this.failedActivityId = failedActivityId; }
     public String getFalloutStatus() { return falloutStatus; }
