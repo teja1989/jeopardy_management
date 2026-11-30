@@ -20,7 +20,8 @@ Check everything at once:
 ./scripts/dev.sh doctor
 ```
 
-It tells you exactly what's missing, and which ports (29092, 27017, 8123, 9000, 5432) are taken by something else.
+It tells you exactly what's missing, and which ports are taken by something else: 29092, 27017, 8123 and 9000 for the containers (must be free), 8081, 8082,
+8083 and 5173 for the apps (a warning). There is no PostgreSQL in v2.
 
 ## Start the stack
 
@@ -179,7 +180,7 @@ mvn -B -f pom.xml -pl services/jeopardy-engine/engine-store -am verify
 
 | Symptom | Fix |
 |---|---|
-| `doctor` says a port is taken | Stop the other process, or set the port in `.env` (copy `.env.example`): `MONGO_PORT`, `KAFKA_EXTERNAL_PORT`, `CLICKHOUSE_HTTP_PORT`. |
+| `doctor` says a port is taken | Stop the other process, or set the port in `.env` (copy `.env.example`): `MONGO_PORT`, `KAFKA_EXTERNAL_PORT`, `CLICKHOUSE_HTTP_PORT`, `CLICKHOUSE_NATIVE_PORT`. `dev.sh` reads the same file, so the apps follow. |
 | ClickHouse fails with `error setting rlimits` | Your Docker host doesn't allow raising the open-file limit. Set `CLICKHOUSE_NOFILE=20000` in `.env`. |
 | `doctor` misreads the Java version | Fixed: it reads the `version "…"` line, so `JAVA_TOOL_OPTIONS` output no longer confuses it. If it still fails, check that `java -version` reports 21. |
 | Integration tests say "Could not find a valid Docker environment" | Start Docker. On Docker 29+ you need Testcontainers 1.21+, which this repo already uses. |
