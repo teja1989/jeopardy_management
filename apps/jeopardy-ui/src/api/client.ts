@@ -1001,6 +1001,11 @@ export function getOpenBreaches(): Promise<OpenBreachesResponse> {
   return fetchJson<OpenBreachesResponse>(`${API_BASE}/breaches/open`);
 }
 
+/** Admin System health: pipeline and configuration checks (005/FR-078). */
+export function getSystemHealth(): Promise<AttentionResponse> {
+  return fetchJson<AttentionResponse>(`${API_BASE}/system-health`);
+}
+
 export function getAttention(): Promise<AttentionResponse> {
   return fetchJson<AttentionResponse>(`${API_BASE}/attention`);
 }

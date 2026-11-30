@@ -105,13 +105,14 @@ YAML in `config/` (see `config/README.md`); download the active config as YAML f
 **Dashboards** read ClickHouse, which the engine fills from its outbox (`analytics.writer-enabled`, on locally). Live
 counts (open fallouts, queues) read MongoDB.
 
-**Attention** is the landing page. Its panel lists what needs a person now, HIGH first, refreshed every 30 s:
-orders stuck in a milestone (overdue by half its SLA with no event since, judged on event time), orders with no
-milestone started 30 minutes after arrival, orders no workflow matched, the engine falling behind, new dead letters,
-undelivered alerts or analytics rows, and live source lanes gone silent. ADMIN tunes every threshold and adds count
-rules (e.g. "port-ins in fallout over 50") under Admin → Anomaly rules; HIGH pages Teams once per rule. Locally,
-lanes with no samples show as "source topic silent" after an hour; that is expected. Admin → Anomaly rules →
-"Check now" runs the checks immediately (they run every minute).
+**Overview** is the landing page, for users. "Orders needing action" lists, HIGH first and refreshed every 30 s,
+milestones breached and still open, orders stuck in a milestone (overdue by half its SLA with no event since,
+judged on event time), orders with no milestone started 30 minutes after arrival, and admins' custom order rules
+(e.g. "port-ins in fallout over 50"). **Admin → System health** holds the platform checks users never see: the
+engine falling behind, new dead letters, undelivered alerts or analytics rows, live source lanes gone silent, and
+orders no workflow matched. ADMIN tunes every threshold under Admin → Anomaly rules; HIGH pages Teams once per rule.
+Locally, lanes with no samples show as "source topic silent" after an hour on System health; that is expected.
+Admin → Anomaly rules → "Check now" runs the checks immediately (they run every minute).
 
 **Incidents** group fallouts with the same step and error (3+ orders in 10 minutes, at twice the previous hour's rate)
 into one incident with one Teams card; order alerts for that pattern are suppressed while it is open. Locally,
@@ -131,7 +132,7 @@ copy of `config/` (`platform-tools config publish --dir=<copy> --force`), run `.
 time. The breach is kept after it completes, so Orders can filter "Breached · still open" and "Breached · completed
 late" (no milestone needs choosing; choosing one narrows it). A completion that arrives after the deadline, before
 the breach timer fired, still counts as breached; it opens a case that closes at once (`COMPLETED_AFTER_BREACH`)
-and pages nobody. The Attention page shows live counts of milestones breached and still open by milestone, team
+and pages nobody. The Overview shows live counts of milestones breached and still open by milestone, team
 (from the routing rules) and order type, read from MongoDB; Admin → Anomaly rules → "Milestones breached and still
 open" pages Teams at HIGH (default 20 for one milestone). See `docs/architecture/data-stores.md` for which store
 serves what.

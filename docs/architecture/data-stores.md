@@ -5,7 +5,7 @@ Jeopardy Engine v2 ([ADR-016](./adr-016-jeopardy-engine-v2.md)) uses three store
 | Store | Its job | On the journey path? | If it is down |
 |---|---|---|---|
 | **MongoDB** (6.0 replica set, database `jeopardy`) | The journey tracker: current state of every order, item and companion, its events, timers, fallouts, cases, configuration, users | **Yes.** Every event is applied in one MongoDB transaction | Processing pauses. Events wait in Kafka and nothing is lost; processing resumes where it stopped |
-| **ClickHouse** (on VMs) | History for dashboards (one row per change, hourly aggregates) and the raw payload archive (audit, re-ingest) | **No.** Written after the fact, from the engine's outbox and the processor's archive | Journeys, orders, work queues, Attention and Teams alerts keep working. Dashboards and the Technical Audit tab show "unavailable". Analytics rows wait in the outbox, and raw archive gaps are re-read from Kafka once ClickHouse is back |
+| **ClickHouse** (on VMs) | History for dashboards (one row per change, hourly aggregates) and the raw payload archive (audit, re-ingest) | **No.** Written after the fact, from the engine's outbox and the processor's archive | Journeys, orders, work queues, Overview, System health and Teams alerts keep working. Dashboards and the Technical Audit tab show "unavailable". Analytics rows wait in the outbox, and raw archive gaps are re-read from Kafka once ClickHouse is back |
 | **Kafka** (MSK) | Moves events: OMS source topics in, canonical events per journey, notifications out | Yes, as transport. It stores nothing long-term for Jeopardy (7 days for journey events, 3 for notifications) | Nothing flows until it is back |
 
 ## How an event flows
@@ -29,7 +29,7 @@ outbox --> analytics writer --> ClickHouse milestone_telemetry / fallout_events 
 | Order tab "Technical Audit" (raw payloads) | **ClickHouse** `raw_events` | n/a | Optional. Shows "unavailable" when ClickHouse is down |
 | Work queues: fallouts, move to team, routing rules, teams | MongoDB `fallouts`, `routing_rules`, `teams` | MongoDB | |
 | Incidents | MongoDB `fallouts`, `incidents` | MongoDB | |
-| Attention panel, anomaly rules, live breach counts | MongoDB `entity_views`, `watermarks`, `outbox`, `dead_letters`, `topic_lanes` | MongoDB `anomalies`, `anomaly_rules` | Real time |
+| Overview (orders needing action, live breach counts), Admin System health, anomaly rules | MongoDB `entity_views`, `watermarks`, `outbox`, `dead_letters`, `topic_lanes` | MongoDB `anomalies`, `anomaly_rules` | Real time |
 | Teams alerts | Kafka `jeopardy.notifications.v1` | MongoDB `alert_deliveries` | |
 | Insights: executive summary, trends, bottlenecks, slice explorer, exports | **ClickHouse** `milestone_telemetry`, `fallout_events`, hourly aggregates | n/a | History. Live tiles on the same pages (open fallouts, queue sizes) read MongoDB |
 | Assistant | MongoDB, plus ClickHouse aggregates for SLA trends | n/a | |
@@ -43,4 +43,4 @@ outbox --> analytics writer --> ClickHouse milestone_telemetry / fallout_events 
 - **"Where is this order now?"** comes from MongoDB, always.
 - **"How did we do last week?"** comes from ClickHouse.
 - ClickHouse is never read to decide a milestone, an SLA or an alert.
-- A number on the Attention page and a number on an Insights chart can differ for a few seconds. The chart is filled after the transaction, by the analytics writer, every few seconds.
+- A number on the Overview and a number on an Insights chart can differ for a few seconds. The chart is filled after the transaction, by the analytics writer, every few seconds.

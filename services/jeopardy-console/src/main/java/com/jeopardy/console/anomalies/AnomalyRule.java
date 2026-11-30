@@ -35,6 +35,16 @@ public record AnomalyRule(String ruleId, String kind, String name, boolean enabl
             "milestoneTemplateId", "milestoneStatus", "slaOutcome", "errorCode", "attributeKey", "attributeValue", "hasActiveFallout",
             "olderThanMinutes");
 
+    /**
+     * Checks about the platform rather than orders (spec 005, FR-078): shown to admins on System health, never on the
+     * users' Overview. "No workflow matched" is here because only an admin can fix it (a configuration gap).
+     */
+    public static final Set<String> SYSTEM_KINDS = Set.of(NO_WORKFLOW, ENGINE_LAG, DEAD_LETTERS, OUTBOX_BACKLOG, SOURCE_SILENT);
+
+    public static boolean isSystemKind(String kind) {
+        return SYSTEM_KINDS.contains(kind);
+    }
+
     /** What the rule's number means, for display. */
     public String unit() {
         return switch (kind) {

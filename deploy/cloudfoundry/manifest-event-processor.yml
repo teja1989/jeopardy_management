@@ -1,0 +1,27 @@
+# jeopardy-event-processor (spec 003; deployed per spec 007). Pushed by push.sh with vars/<env>.yml.
+# No secrets here: they come from Vault through the bound service jeopardy-event-processor-vault.
+applications:
+  - name: jeopardy-event-processor
+    instances: ((processor_instances))
+    memory: ((processor_memory))
+    disk_quota: 1G
+    buildpacks: [((java_buildpack))]
+    # Liveness restarts a hung instance; readiness keeps an instance out of rotation until its lanes run
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health/liveness
+    readiness-health-check-type: http
+    readiness-health-check-http-endpoint: /actuator/health/readiness
+    timeout: 180
+    # Internal route only: metrics scraping over container networking, never exposed
+    routes:
+      - route: jeopardy-event-processor-((env)).apps.internal
+    services: [jeopardy-event-processor-vault]
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      JAVA_OPTS: ((java_opts))
+      JEOPARDY_ENV: ((env))
+      VAULT_ENABLED: "true"
+      VAULT_ADDR: ((vault_addr))
+      KAFKA_SECURITY_PROTOCOL: SSL
+      MONGODB_DATABASE: ((mongodb_database))
+      ARCHIVE_ENABLED: "true"

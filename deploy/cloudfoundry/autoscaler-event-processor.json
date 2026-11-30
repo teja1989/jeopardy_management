@@ -1,0 +1,8 @@
+{
+  "instance_min_count": 3,
+  "instance_max_count": 12,
+  "scaling_rules": [
+    { "metric_type": "cpu", "breach_duration_secs": 120, "threshold": 65, "operator": ">=", "cool_down_secs": 180, "adjustment": "+2" },
+    { "metric_type": "cpu", "breach_duration_secs": 600, "threshold": 25, "operator": "<=", "cool_down_secs": 600, "adjustment": "-1" }
+  ]
+}

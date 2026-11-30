@@ -23,7 +23,6 @@ import com.jeopardy.engineapp.retry.ProcessingRetryWorker;
 import com.jeopardy.engineapp.time.TimerScheduler;
 import com.jeopardy.engineapp.time.WatermarkTracker;
 import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.TopicDescription;
@@ -82,7 +81,9 @@ public final class EngineRuntime implements AutoCloseable {
         this.props = props;
         this.clock = clock;
         this.metrics = metrics;
-        this.mongoClient = MongoClients.create(props.mongo().uri());
+        this.mongoClient = com.jeopardy.engine.store.MongoClientFactory.create(props.mongo().uri(),
+                new io.micrometer.core.instrument.binder.mongodb.MongoMetricsCommandListener(metrics.registry()),
+                new io.micrometer.core.instrument.binder.mongodb.MongoMetricsConnectionPoolListener(metrics.registry()));
         this.db = mongoClient.getDatabase(props.mongo().database());
         new SchemaManager().apply(db); // FR-043
 

@@ -1,0 +1,28 @@
+# jeopardy-engine (spec 004; deployed per spec 007). Pushed by push.sh with vars/<env>.yml.
+# Fixed instance count, no autoscaler: throughput is bounded by the journey topic's 96 partitions, and
+# engine_instances x engine_consumers must stay at or below 96 (runbook: "Scale the engine").
+applications:
+  - name: jeopardy-engine
+    instances: ((engine_instances))
+    memory: ((engine_memory))
+    disk_quota: 1G
+    buildpacks: [((java_buildpack))]
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health/liveness
+    readiness-health-check-type: http
+    readiness-health-check-http-endpoint: /actuator/health/readiness
+    timeout: 180
+    routes:
+      - route: jeopardy-engine-((env)).apps.internal
+    services: [jeopardy-engine-vault]
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      JAVA_OPTS: ((java_opts))
+      JEOPARDY_ENV: ((env))
+      VAULT_ENABLED: "true"
+      VAULT_ADDR: ((vault_addr))
+      KAFKA_SECURITY_PROTOCOL: SSL
+      MONGODB_DATABASE: ((mongodb_database))
+      ENGINE_CONSUMERS: ((engine_consumers))
+      ANALYTICS_WRITER_ENABLED: "true"
+      ROUTING_DEFAULT_TEAM: ((routing_default_team))

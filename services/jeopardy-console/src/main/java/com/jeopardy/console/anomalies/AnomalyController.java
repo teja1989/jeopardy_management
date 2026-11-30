@@ -37,10 +37,20 @@ public class AnomalyController {
         this.service = service;
     }
 
-    /** The Attention panel: open anomalies, HIGH first, with counts per severity. */
+    /** The users' Overview: problems with orders only (spec 005, FR-075, FR-078). */
     @GetMapping("/attention")
     public Map<String, Object> attention() {
-        List<Document> open = store.list(true, 100);
+        return summary(store.list(true, 100).stream().filter(d -> !AnomalyRule.isSystemKind(d.getString("kind"))).toList());
+    }
+
+    /** Admin System health: the pipeline and configuration checks (spec 005, FR-078). */
+    @GetMapping("/system-health")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> systemHealth() {
+        return summary(store.list(true, 100).stream().filter(d -> AnomalyRule.isSystemKind(d.getString("kind"))).toList());
+    }
+
+    private static Map<String, Object> summary(List<Document> open) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("generatedAt", Instant.now());
         out.put("high", open.stream().filter(d -> "HIGH".equals(d.getString("severity"))).count());
@@ -49,7 +59,9 @@ public class AnomalyController {
         return out;
     }
 
+    /** Every anomaly, open or not, order or system: an admin tool (spec 005, FR-078). */
     @GetMapping("/anomalies")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<Map<String, Object>> list(@RequestParam(defaultValue = "false") boolean openOnly,
                                           @RequestParam(defaultValue = "50") int limit) {
         return store.list(openOnly, limit).stream().map(AnomalyController::view).toList();
@@ -58,6 +70,11 @@ public class AnomalyController {
     @PostMapping("/anomalies/{id}/acknowledge")
     @PreAuthorize("hasRole('WRITE')")
     public Map<String, Object> acknowledge(@PathVariable String id) {
+        Document a = store.get(id);
+        if (a != null && AnomalyRule.isSystemKind(a.getString("kind")) && !CurrentUser.hasRole("ADMIN")) {
+            // System health belongs to admins (FR-078)
+            throw new org.springframework.security.access.AccessDeniedException("Only an admin acknowledges a system health item");
+        }
         return store.acknowledge(id, CurrentUser.name(), Instant.now()).map(AnomalyController::view)
                 .orElseThrow(() -> new ResourceNotFoundException("Anomaly not found: " + id));
     }

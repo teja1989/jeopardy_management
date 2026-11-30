@@ -504,7 +504,10 @@ class ConsoleIntegrationTest {
         attention.path("anomalies").forEach(a -> byRule.put(a.path("ruleId").asText(), a));
         assertThat(byRule.get("stuck-in-milestone").path("subjects").toString()).contains("ANOM-STUCK").doesNotContain("ANOM-RECENT");
         assertThat(byRule.get("not-started").path("subjects").toString()).contains("ANOM-NOSTART");
-        assertThat(byRule.get("no-workflow").path("subjects").toString()).contains("ANOM-NOWF");
+        assertThat(byRule).as("a configuration gap is for admins, not on the users' Overview (005/FR-078)").doesNotContainKey("no-workflow");
+        JsonNode system = JSON.readTree(get("/api/v1/system-health", Role.ADMIN).body());
+        assertThat(system.path("anomalies").toString()).contains("\"ruleId\":\"no-workflow\"").contains("ANOM-NOWF");
+        assertThat(get("/api/v1/system-health", Role.WRITE).statusCode()).isEqualTo(403);
         assertThat(byRule.get("anom-test").path("severity").asText()).isEqualTo("HIGH");
         assertThat(byRule.get("anom-test").path("total").asInt()).isEqualTo(3);
         assertThat(attention.path("anomalies").get(0).path("severity").asText()).as("HIGH first").isEqualTo("HIGH");
@@ -531,7 +534,7 @@ class ConsoleIntegrationTest {
 
     @Test
     @Order(7)
-    @DisplayName("005/FR-071 pipeline checks: engine lag, new dead letters, undelivered outbox rows and a silent live lane; thresholds editable (005/FR-072)")
+    @DisplayName("005/FR-071 pipeline checks: engine lag, new dead letters, undelivered outbox rows and a silent live lane, on admin System health only; thresholds editable (005/FR-072, 005/FR-078)")
     void pipelineHealth() throws Exception {
         MongoDatabase db = mongo.getDatabase(DB);
         Date now = new Date();
@@ -550,8 +553,14 @@ class ConsoleIntegrationTest {
 
         write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null);
         java.util.Map<String, JsonNode> byRule = new java.util.HashMap<>();
-        JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies").forEach(a -> byRule.put(a.path("ruleId").asText(), a));
+        JSON.readTree(get("/api/v1/system-health", Role.ADMIN).body()).path("anomalies").forEach(a -> byRule.put(a.path("ruleId").asText(), a));
         assertThat(byRule.get("engine-lag").path("severity").asText()).as("20 min behind").isEqualTo("HIGH");
+        assertThat(JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies").toString())
+                .as("users never see pipeline checks (005/FR-078)").doesNotContain("engine-lag", "dead-letters", "outbox-backlog", "source-silent");
+        String lagId = byRule.get("engine-lag").path("anomalyId").asText();
+        assertThat(write("POST", "/api/v1/anomalies/" + lagId + "/acknowledge", Role.WRITE, null).statusCode())
+                .as("only an admin acknowledges a system item").isEqualTo(403);
+        assertThat(get("/api/v1/anomalies", Role.READ).statusCode()).isEqualTo(403);
         assertThat(byRule.get("dead-letters").path("subjects").toString()).contains("pl-dl-1");
         assertThat(byRule.get("outbox-backlog").path("subjects").toString()).contains("NOTIFICATION");
         assertThat(byRule.get("source-silent").path("subjects").toString()).contains("pl-silent");
@@ -561,7 +570,7 @@ class ConsoleIntegrationTest {
                 "{\"name\":\"Journey engine behind\",\"warnAt\":10,\"highAt\":60}").statusCode()).isEqualTo(200);
         write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null);
         JsonNode lag = null;
-        for (JsonNode a : JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies")) {
+        for (JsonNode a : JSON.readTree(get("/api/v1/system-health", Role.ADMIN).body()).path("anomalies")) {
             if (a.path("ruleId").asText().equals("engine-lag")) {
                 lag = a;
             }

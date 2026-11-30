@@ -1,0 +1,25 @@
+# Non-secret settings for test (spec 007, FR-001). Secrets live in Vault under secret/jeopardy/test/...
+# push.sh refuses this file if a value looks like a password, token, key or a URI with credentials.
+# Values marked CHANGE_ME come from the platform team before the first push.
+java_buildpack: java_buildpack_offline
+java_opts: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+vault_addr: https://vault.CHANGE_ME.internal
+mongodb_database: jeopardy
+routing_default_team: UNASSIGNED
+
+# event processor: reads every raw message (about 40M/day, peak about 3,000 msg/s); CPU-autoscaled
+processor_instances: 2
+processor_memory: 2G
+
+# engine: fixed count; instances x consumers <= 96 (journey topic partitions)
+engine_instances: 2
+engine_consumers: 8
+engine_memory: 2G
+
+# console
+console_instances: 2
+console_memory: 1536M
+console_route: jeopardy-test.CHANGE_ME.example.com
+teams_webhook_hosts: webhook.office.com,logic.azure.com,environment.api.powerplatform.com
+azure_tenant_id: CHANGE_ME-tenant-guid
+azure_client_id: CHANGE_ME-client-guid

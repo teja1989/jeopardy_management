@@ -33,9 +33,9 @@
 | FR-010 | `ReplayWorkerIntegrationTest#jobLifecycleAndResume` (lease, resume on another instance) |
 | FR-011 | `ConsoleIntegrationTest#replayJobs`; `replay.test.ts` (request body, encoded ids, polling) |
 | FR-012 | `ConsoleIntegrationTest#explainWhy`; `replay.test.ts` (explain URL) |
-| FR-020 | manual: batch B |
-| FR-021 | manual: batch B |
-| FR-022 | manual: batch B |
+| FR-020 | manual: future scope (deferred 2026-11-30 for the MVP launch) |
+| FR-021 | manual: future scope (deferred 2026-11-30 for the MVP launch) |
+| FR-022 | manual: future scope (deferred 2026-11-30 for the MVP launch) |
 | SC-001 | `ReplayIntegrationTest` (wrong fraud SLA fixed: ORD-A false breach closed, ORD-B real breach kept, ORD-C open case closed) |
 | SC-002 | `ReplayIntegrationTest` (live event during apply applied once and included) |
-| SC-003 | manual: batch B |
+| SC-003 | manual: future scope (deferred 2026-11-30 for the MVP launch) |

@@ -87,6 +87,10 @@ public class AnomalyStore {
         return ("HIGH".equals(d.getString("severity")) ? 2 : 1) * (OPEN.contains(d.getString("status")) ? 10 : 1);
     }
 
+    public Document get(String id) {
+        return anomalies.find(Filters.eq("_id", id)).first();
+    }
+
     public Optional<Document> acknowledge(String id, String actor, Instant now) {
         anomalies.updateOne(Filters.and(Filters.eq("_id", id), Filters.eq("status", "OPEN")), Updates.combine(
                 Updates.set("status", "ACKNOWLEDGED"), Updates.set("acknowledgedBy", actor), Updates.set("acknowledgedAt", Date.from(now))));

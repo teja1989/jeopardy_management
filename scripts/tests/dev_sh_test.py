@@ -8,7 +8,8 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEV = ROOT / "scripts" / "dev.sh"
-COMMANDS = ["doctor", "up", "status", "schema", "topics", "build", "test", "bench", "api", "ui", "logs", "down", "reset"]
+COMMANDS = ["doctor", "up", "status", "schema", "topics", "build", "test", "bench", "lanes", "processor", "engine", "console",
+            "produce", "scenario", "ui", "logs", "down", "reset"]
 
 
 def run(args, env=None):

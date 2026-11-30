@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acknowledgeAnomaly, getAttention, saveAnomalyRule } from '../client';
+import { acknowledgeAnomaly, getAttention, getSystemHealth, saveAnomalyRule } from '../client';
 
 function captureFetch() {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
@@ -23,6 +23,14 @@ describe('Attention client (spec 005, batch B2)', () => {
     expect(calls[0].url).toBe('/api/v1/attention');
     expect(calls[1].url).toBe('/api/v1/anomalies/stuck-in-milestone%3A123%2Fx/acknowledge');
     expect(calls[1].init?.method).toBe('POST');
+  });
+
+  it('reads admin System health from its own endpoint, never mixed into the users\' Overview (005/FR-078)', async () => {
+    const calls = captureFetch();
+    await getSystemHealth();
+    await getAttention();
+    expect(calls[0].url).toBe('/api/v1/system-health');
+    expect(calls[1].url).toBe('/api/v1/attention');
   });
 
   it('saves a rule with only its editable fields (never builtIn or updatedBy)', async () => {

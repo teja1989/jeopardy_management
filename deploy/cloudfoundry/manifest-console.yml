@@ -1,0 +1,34 @@
+# jeopardy-console (spec 005; deployed per spec 007): API + bundled UI. Pushed by push.sh with vars/<env>.yml.
+applications:
+  - name: jeopardy-console
+    instances: ((console_instances))
+    memory: ((console_memory))
+    disk_quota: 1G
+    buildpacks: [((java_buildpack))]
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health/liveness
+    readiness-health-check-type: http
+    readiness-health-check-http-endpoint: /actuator/health/readiness
+    timeout: 180
+    routes:
+      - route: ((console_route))
+      - route: jeopardy-console-((env)).apps.internal
+    services: [jeopardy-console-vault]
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      JAVA_OPTS: ((java_opts))
+      JEOPARDY_ENV: ((env))
+      VAULT_ENABLED: "true"
+      VAULT_ADDR: ((vault_addr))
+      KAFKA_SECURITY_PROTOCOL: SSL
+      MONGODB_DATABASE: ((mongodb_database))
+      CONSOLE_PUBLIC_URL: https://((console_route))
+      CONSOLE_COOKIE_SECURE: "true"
+      CONSOLE_KAFKA_ENABLED: "true"
+      CONSOLE_WEBHOOK_HOSTS: ((teams_webhook_hosts))
+      AZURE_AD_TENANT_ID: ((azure_tenant_id))
+      AZURE_AD_CLIENT_ID: ((azure_client_id))
+      AZURE_AD_READ_ROLE: Jeopardy.Read
+      AZURE_AD_WRITE_ROLE: Jeopardy.Write
+      AZURE_AD_ADMIN_ROLE: Jeopardy.Admin
+      ROUTING_DEFAULT_TEAM: ((routing_default_team))

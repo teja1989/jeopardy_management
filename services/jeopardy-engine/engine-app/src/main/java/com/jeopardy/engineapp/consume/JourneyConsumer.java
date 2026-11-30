@@ -48,6 +48,12 @@ public final class JourneyConsumer implements Runnable {
                           Duration heartbeat) {
     }
 
+    private io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics bind(Consumer<String, String> c) {
+        io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics m = new io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics(c);
+        m.bindTo(ctx.metrics().registry());
+        return m;
+    }
+
     private final Context ctx;
     private final Supplier<Consumer<String, String>> consumerFactory;
     private final PartitionProgress progress = new PartitionProgress();
@@ -70,7 +76,9 @@ public final class JourneyConsumer implements Runnable {
         }
         long backoffMs = 0;
         long lastHeartbeat = 0;
-        try (Consumer<String, String> c = consumerFactory.get()) {
+        try (Consumer<String, String> c = consumerFactory.get();
+             // consumer lag and fetch rates for this thread (spec 007, FR-005); closed with the consumer
+             io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics kafkaMetrics = bind(c)) {
             consumer = c;
             c.subscribe(List.of(ctx.topic()), new ConsumerRebalanceListener() {
                 @Override

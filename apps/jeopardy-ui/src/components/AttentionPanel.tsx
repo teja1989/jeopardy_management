@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
-import { acknowledgeAnomaly, getAttention, getOpenBreaches } from '../api/client';
+import { acknowledgeAnomaly, getAttention, getOpenBreaches, getSystemHealth } from '../api/client';
 import type { AnomalyDto, AttentionResponse, BreachGroup, OpenBreachesResponse } from '../api/types';
 
 const POLL_MS = 30_000;
@@ -12,6 +12,11 @@ export interface AttentionPanelProps {
   canAcknowledge: boolean;
   /** Opens Orders filtered to milestones breached and still open, optionally one milestone (005/FR-076). */
   onInspectBreaches?: (milestone?: string) => void;
+  /**
+   * orders: the users' Overview (problems with orders, plus the live breach card). system: admin System health
+   * (engine behind, sources silent, dead letters, undelivered outbox rows, no workflow matched). Spec 005, FR-078.
+   */
+  scope?: 'orders' | 'system';
 }
 
 const BreachList: React.FC<{ title: string; groups: BreachGroup[]; onPick?: (g: BreachGroup) => void }> = ({ title, groups, onPick }) => (
@@ -86,7 +91,7 @@ function measureLabel(a: AnomalyDto): string {
 /**
  * What needs attention now (spec 005, FR-075): open anomalies, HIGH first. Refreshes every 30 s without a reload.
  */
-export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, canAcknowledge, onInspectBreaches }) => {
+export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, canAcknowledge, onInspectBreaches, scope = 'orders' }) => {
   const [data, setData] = useState<AttentionResponse | null>(null);
   const [breaches, setBreaches] = useState<OpenBreachesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,16 +102,18 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, ca
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [attention, open] = await Promise.all([getAttention(), getOpenBreaches().catch(() => null)]);
+      const [attention, open] = scope === 'system'
+        ? [await getSystemHealth(), null]
+        : await Promise.all([getAttention(), getOpenBreaches().catch(() => null)]);
       setData(attention);
       setBreaches(open);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load attention items');
+      setError(e instanceof Error ? e.message : 'Could not load the checks');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     void load();
@@ -135,7 +142,7 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, ca
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h2 id="attention-heading" className="font-display text-base font-bold text-[#1F1F1F] dark:text-white">
-            Needs attention
+            {scope === 'system' ? 'System health' : 'Orders needing action'}
           </h2>
           {data && data.high > 0 && (
             <span className="rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-2.5 py-0.5 text-xs font-semibold text-[#C5221F] dark:text-[#F28B82]">
@@ -152,7 +159,7 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, ca
           type="button"
           onClick={() => void load()}
           className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE3EA] dark:border-[#3C4043] px-3 py-1 text-xs text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
-          aria-label="Refresh attention items"
+          aria-label="Refresh"
         >
           {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
           {data ? (elapsed(data.generatedAt) === 'under a minute' ? 'Checked just now' : `Checked ${elapsed(data.generatedAt)} ago`) : 'Refresh'}
@@ -165,12 +172,14 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, ca
         </p>
       )}
 
-      <OpenBreachesCard data={breaches} onInspect={onInspectBreaches} />
+      {scope === 'orders' && <OpenBreachesCard data={breaches} onInspect={onInspectBreaches} />}
 
       {allClear && (
         <div className="mt-4 flex items-center gap-2 text-sm text-[#137333] dark:text-[#81C995]">
           <CheckCircle2 className="w-4 h-4" />
-          Nothing needs attention: no stuck orders and the pipeline is healthy.
+          {scope === 'system'
+            ? 'All checks pass: the engine is keeping up, sources are flowing, nothing is undelivered.'
+            : 'No orders need action right now.'}
         </div>
       )}
 
