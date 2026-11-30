@@ -12,6 +12,7 @@ import type {
   FalloutTeam,
   AlertRoutingRuleDto,
   AnalyticsFacetsResponse,
+  AdminUsersResponse,
   AuthStatusResponse,
   ClusterScanSummary,
   CustomerJourneyResponse,
@@ -40,7 +41,6 @@ import type {
   QueueSearchResponse,
   SliceBreakdownResponse,
   SseConnectionState,
-  SseStatsDto,
   TimelineHistogramResponse,
   UiDeltaEvent,
 } from './types';
@@ -175,7 +175,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-JSON error body
     }
-    if (response.status === 401 && (url.includes('/api/v1/admin/') || url.includes('/api/v1/ops/'))) {
+    if (response.status === 401 && !url.includes('/api/v1/auth/')) {
       window.dispatchEvent(new CustomEvent('jeopardy:auth-required'));
     }
     throw new ApiError(detail, response.status);
@@ -261,6 +261,15 @@ export function invalidateClientReadCaches(): void {
 
 export function getAuthStatus(): Promise<AuthStatusResponse> {
   return fetchJson<AuthStatusResponse>(`${API_BASE}/auth/me`);
+}
+
+/** Starts Azure AD sign-in: the console redirects to Microsoft and back. */
+export function startMicrosoftSignIn(): void {
+  window.location.assign(`${API_BASE}/auth/login`);
+}
+
+export function getAdminUsers(): Promise<AdminUsersResponse> {
+  return fetchJson<AdminUsersResponse>(`${API_BASE}/admin/users`);
 }
 
 export function loginAdmin(username: string, password: string): Promise<LoginResponse> {
@@ -411,7 +420,7 @@ export function searchTrackerQueue(query: TrackerQueueQuery = {}): Promise<Queue
   if (query.dimKey && query.dimKey.trim() && query.dimVal && query.dimVal.trim()) {
     params[`dim.${query.dimKey.trim()}`] = query.dimVal.trim();
   }
-  return fetchJson<QueueSearchResponse>(`${API_BASE}/tracker/queue${buildQueryString(params)}`);
+  return fetchJson<QueueSearchResponse>(`${API_BASE}/journeys${buildQueryString(params)}`);
 }
 
 export function getTimelineHistogram(query: {
@@ -426,7 +435,7 @@ export function getTimelineHistogram(query: {
   to?: string;
 } = {}): Promise<TimelineHistogramResponse> {
   return fetchJson<TimelineHistogramResponse>(
-    `${API_BASE}/tracker/timeline-histogram${buildQueryString(query)}`,
+    `${API_BASE}/journeys/histogram${buildQueryString(query)}`,
   );
 }
 
@@ -468,7 +477,7 @@ export function getSliceBreakdown(query: SliceBreakdownQuery): Promise<SliceBrea
 
 export function getCustomerJourneys(customerId: string): Promise<CustomerJourneyResponse> {
   return fetchJson<CustomerJourneyResponse>(
-    `${API_BASE}/customers/${encodeURIComponent(customerId)}/journeys`,
+    `${API_BASE}/customers/${encodeURIComponent(customerId)}?view=journeys`,
   );
 }
 
@@ -500,13 +509,13 @@ export function getJourney(entityKey: string): Promise<JourneyResponse> {
 
 export function getCustomerOrders(customerId: string): Promise<CustomerOrdersResponse> {
   return fetchJson<CustomerOrdersResponse>(
-    `${API_BASE}/customers/${encodeURIComponent(customerId)}/orders`,
+    `${API_BASE}/customers/${encodeURIComponent(customerId)}`,
   );
 }
 
 export function listPublicTrackerBlueprints(): Promise<JourneyBlueprintRecord[]> {
   return cachedRead(blueprintsReadCache, BLUEPRINTS_CACHE_TTL_MS, () =>
-    fetchJson<JourneyBlueprintRecord[]>(`${API_BASE}/tracker/blueprints`),
+    fetchJson<JourneyBlueprintRecord[]>(`${API_BASE}/workflows`),
   );
 }
 
@@ -516,7 +525,8 @@ export function getEntityTimeline(
   rawLimit = 200,
 ): Promise<EntityTimelineResponse> {
   return fetchJson<EntityTimelineResponse>(
-    `${API_BASE}/entities/${encodeURIComponent(entityKey)}/timeline${buildQueryString({
+    `${API_BASE}/journeys/${encodeURIComponent(entityKey)}${buildQueryString({
+      view: 'timeline',
       includeNoise,
       rawLimit,
     })}`,
@@ -676,9 +686,6 @@ export function listPublishHistory(limit = 10): Promise<PublishResponse[]> {
   );
 }
 
-export function getSseStats(): Promise<SseStatsDto> {
-  return fetchJson<SseStatsDto>(`${API_BASE}/stream/stats`);
-}
 
 // ---------------------------------------------------------------------------
 // Phase 2: Incident Clustering & Microsoft Teams Notifications API
@@ -724,7 +731,7 @@ export function simulateIncidentCluster(body?: {
 }
 
 export function listAlertChannels(): Promise<NotificationChannelDto[]> {
-  return fetchJson<NotificationChannelDto[]>(`${API_BASE}/admin/alerts/channels`);
+  return fetchJson<NotificationChannelDto[]>(`${API_BASE}/alerts/channels`);
 }
 
 export function saveAlertChannel(body: {
@@ -735,28 +742,32 @@ export function saveAlertChannel(body: {
   config?: Record<string, unknown>;
   enabled?: boolean;
 }): Promise<NotificationChannelDto> {
-  return fetchJson<NotificationChannelDto>(`${API_BASE}/admin/alerts/channels`, {
-    method: 'POST',
-    body: JSON.stringify(body),
+  // The console never returns a stored webhook URL (only a masked one): leave it out to keep the stored URL.
+  const channelId = body.channelId?.trim() || `teams-${Math.random().toString(36).slice(2, 10)}`;
+  const webhookUrl = body.webhookUrl && !body.webhookUrl.endsWith('/****') ? body.webhookUrl : undefined;
+  return fetchJson<NotificationChannelDto>(`${API_BASE}/alerts/channels/${encodeURIComponent(channelId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...body, channelId, webhookUrl }),
   });
 }
 
 export function deleteAlertChannel(channelId: string): Promise<{ deleted: boolean }> {
   return fetchJson<{ deleted: boolean }>(
-    `${API_BASE}/admin/alerts/channels/${encodeURIComponent(channelId)}`,
+    `${API_BASE}/alerts/channels/${encodeURIComponent(channelId)}`,
     { method: 'DELETE' },
   );
 }
 
-export function sendTestAlertChannel(channelId: string): Promise<AlertDeliveryDto> {
-  return fetchJson<AlertDeliveryDto>(
-    `${API_BASE}/admin/alerts/channels/${encodeURIComponent(channelId)}/test`,
-    { method: 'POST' },
-  );
+export async function sendTestAlertChannel(channelId: string): Promise<AlertDeliveryDto> {
+  const outcomes = await fetchJson<AlertDeliveryDto[]>(`${API_BASE}/alerts/test`, {
+    method: 'POST',
+    body: JSON.stringify({ channelId }),
+  });
+  return outcomes[0];
 }
 
 export function listAlertRules(): Promise<AlertRoutingRuleDto[]> {
-  return fetchJson<AlertRoutingRuleDto[]>(`${API_BASE}/admin/alerts/rules`);
+  return fetchJson<AlertRoutingRuleDto[]>(`${API_BASE}/alerts/rules`);
 }
 
 export function saveAlertRule(body: {
@@ -769,22 +780,23 @@ export function saveAlertRule(body: {
   quietHours?: Record<string, unknown>;
   enabled?: boolean;
 }): Promise<AlertRoutingRuleDto> {
-  return fetchJson<AlertRoutingRuleDto>(`${API_BASE}/admin/alerts/rules`, {
-    method: 'POST',
-    body: JSON.stringify(body),
+  const ruleId = body.ruleId?.trim() || `rule-${Math.random().toString(36).slice(2, 10)}`;
+  return fetchJson<AlertRoutingRuleDto>(`${API_BASE}/alerts/rules/${encodeURIComponent(ruleId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...body, ruleId }),
   });
 }
 
 export function deleteAlertRule(ruleId: string): Promise<{ deleted: boolean }> {
   return fetchJson<{ deleted: boolean }>(
-    `${API_BASE}/admin/alerts/rules/${encodeURIComponent(ruleId)}`,
+    `${API_BASE}/alerts/rules/${encodeURIComponent(ruleId)}`,
     { method: 'DELETE' },
   );
 }
 
 export function listAlertDeliveries(limit = 50): Promise<AlertDeliveryDto[]> {
   return fetchJson<AlertDeliveryDto[]>(
-    `${API_BASE}/admin/alerts/deliveries${buildQueryString({ limit })}`,
+    `${API_BASE}/alerts/deliveries${buildQueryString({ limit })}`,
   );
 }
 
@@ -803,7 +815,7 @@ export function simulateOrderAlert(body: {
   assignedQueue?: string;
   message?: string;
 }): Promise<AlertDeliveryDto[]> {
-  return fetchJson<AlertDeliveryDto[]>(`${API_BASE}/admin/alerts/simulate`, {
+  return fetchJson<AlertDeliveryDto[]>(`${API_BASE}/alerts/test`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
@@ -895,7 +907,7 @@ export function subscribeOpsAlerts(
   onDelta: (event: UiDeltaEvent) => void,
   onStatusChange?: (state: SseConnectionState) => void,
 ): SseSubscription {
-  return createSseSubscription(`${API_BASE}/stream/ops-alerts`, onDelta, onStatusChange);
+  return createSseSubscription(`${API_BASE}/stream?opsAlerts=true`, onDelta, onStatusChange);
 }
 
 export function subscribeCustomer(
@@ -904,7 +916,7 @@ export function subscribeCustomer(
   onStatusChange?: (state: SseConnectionState) => void,
 ): SseSubscription {
   return createSseSubscription(
-    `${API_BASE}/stream/customers/${encodeURIComponent(customerId)}`,
+    `${API_BASE}/stream?customerId=${encodeURIComponent(customerId)}`,
     onDelta,
     onStatusChange,
   );
@@ -916,7 +928,7 @@ export function subscribeEntity(
   onStatusChange?: (state: SseConnectionState) => void,
 ): SseSubscription {
   return createSseSubscription(
-    `${API_BASE}/stream/entities/${encodeURIComponent(entityKey)}`,
+    `${API_BASE}/stream?entityKey=${encodeURIComponent(entityKey)}`,
     onDelta,
     onStatusChange,
   );
@@ -924,25 +936,25 @@ export function subscribeEntity(
 
 // ---------------------------------------------------------------- fallout routing (admin) + ownership moves (signed in)
 
-const ROUTING = `${API_BASE}/admin/fallout-routing`;
+const ROUTING = `${API_BASE}/routing`;
 
 export function getFalloutRouting(): Promise<FalloutRoutingOverview> {
   return fetchJson<FalloutRoutingOverview>(ROUTING);
 }
 
 export function createFalloutTeam(body: { teamId: string; displayName: string; description?: string | null; active?: boolean }): Promise<FalloutTeam> {
-  return fetchJson<FalloutTeam>(`${ROUTING}/teams`, { method: 'POST', body: JSON.stringify(body) });
+  return fetchJson<FalloutTeam>(`${API_BASE}/teams/${encodeURIComponent(body.teamId)}`, { method: 'PUT', body: JSON.stringify(body) });
 }
 
 export function updateFalloutTeam(
   teamId: string,
   body: { displayName?: string; description?: string | null; active?: boolean },
 ): Promise<FalloutTeam> {
-  return fetchJson<FalloutTeam>(`${ROUTING}/teams/${encodeURIComponent(teamId)}`, { method: 'PUT', body: JSON.stringify(body) });
+  return fetchJson<FalloutTeam>(`${API_BASE}/teams/${encodeURIComponent(teamId)}`, { method: 'PUT', body: JSON.stringify(body) });
 }
 
 export function createFalloutRule(body: { templateId: string; errorCode?: string | null; teamId: string }): Promise<FalloutRuleChangeResult> {
-  return fetchJson<FalloutRuleChangeResult>(`${ROUTING}/rules`, { method: 'POST', body: JSON.stringify(body) });
+  return fetchJson<FalloutRuleChangeResult>(`${ROUTING}/rules/new`, { method: 'PUT', body: JSON.stringify(body) });
 }
 
 export function updateFalloutRule(
@@ -957,23 +969,23 @@ export function deleteFalloutRule(ruleId: number): Promise<{ deleted: number; mo
 }
 
 export function getActiveFalloutTeams(): Promise<FalloutTeam[]> {
-  return fetchJson<FalloutTeam[]>(`${API_BASE}/fallout-teams`);
+  return fetchJson<FalloutTeam[]>(`${API_BASE}/teams`);
 }
 
 export function getFalloutAssignment(falloutId: string): Promise<FalloutAssignment> {
-  return fetchJson<FalloutAssignment>(`${API_BASE}/fallouts/${encodeURIComponent(falloutId)}/assignment`);
+  return fetchJson<FalloutAssignment>(`${API_BASE}/fallouts/${encodeURIComponent(falloutId)}`);
 }
 
 export function moveFallout(falloutId: string, teamId: string, reason: string): Promise<FalloutAssignment> {
-  return fetchJson<FalloutAssignment>(`${API_BASE}/ops/fallouts/${encodeURIComponent(falloutId)}/assignment`, {
+  return fetchJson<FalloutAssignment>(`${API_BASE}/fallouts/${encodeURIComponent(falloutId)}/move`, {
     method: 'POST',
     body: JSON.stringify({ teamId, reason }),
   });
 }
 
 export function clearFalloutMove(falloutId: string, reason: string): Promise<FalloutAssignment> {
-  return fetchJson<FalloutAssignment>(`${API_BASE}/ops/fallouts/${encodeURIComponent(falloutId)}/assignment`, {
-    method: 'DELETE',
-    body: JSON.stringify({ reason }),
+  return fetchJson<FalloutAssignment>(`${API_BASE}/fallouts/${encodeURIComponent(falloutId)}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ teamId: null, reason }),
   });
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Jeopardy local developer script (specs 002 to 004). One entry point for the local stack.
+# Jeopardy local developer script (specs 002 to 005). One entry point for the local stack.
 #
 #   ./scripts/dev.sh doctor            check prerequisites and free ports
 #   ./scripts/dev.sh up [--tools|--bi] start Kafka, MongoDB (+schema), ClickHouse, Postgres; create topics
@@ -13,9 +13,10 @@
 #   ./scripts/dev.sh lanes             publish config/ adapters and apply config/lanes.local.json
 #   ./scripts/dev.sh processor         run jeopardy-event-processor on :8081 (spec 003)
 #   ./scripts/dev.sh engine            run jeopardy-engine on :8082 (spec 004)
+#   ./scripts/dev.sh console           run jeopardy-console with the UI on :8083 (spec 005; local sign-in admin/admin123)
 #   ./scripts/dev.sh produce           send the synthetic OMS samples (samples/oms) to the source topics
-#   ./scripts/dev.sh api               run the current API on :8080 (Postgres-backed until spec 005)
-#   ./scripts/dev.sh ui                run the React UI dev server on :5173
+#   ./scripts/dev.sh api               run the old Postgres API on :8080 (removed in spec 005 batch B)
+#   ./scripts/dev.sh ui                run the React UI dev server on :5173 (proxies /api to the console on :8083)
 #   ./scripts/dev.sh logs [service]    follow container logs
 #   ./scripts/dev.sh down              stop containers, keep data
 #   ./scripts/dev.sh reset [--yes]     stop containers and DELETE local data volumes
@@ -34,6 +35,7 @@ TOOLS_JAR="tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar"
 API_JAR="services/jeopardy-api/target/jeopardy-api-0.1.0-SNAPSHOT.jar"
 PROCESSOR_JAR="services/jeopardy-engine/event-processor/target/event-processor-0.1.0-SNAPSHOT-exec.jar"
 ENGINE_JAR="services/jeopardy-engine/engine-app/target/engine-app-0.1.0-SNAPSHOT-exec.jar"
+CONSOLE_JAR="services/jeopardy-console/target/jeopardy-console-0.1.0-SNAPSHOT-exec.jar"
 CORE_SERVICES=(kafka kafka-init mongo mongo-init clickhouse postgres db-migrate)
 
 if [ -t 1 ]; then
@@ -217,7 +219,7 @@ cmd_status() {
 
 cmd_build() {
   step "Building Java modules (tests skipped)"
-  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-engine/engine-app,services/jeopardy-api -am package -DskipTests
+  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-engine/engine-app,services/jeopardy-console,services/jeopardy-api -am package -DskipTests
   ok "built"
 }
 
@@ -285,6 +287,21 @@ cmd_engine() {
     exec java -jar "$ENGINE_JAR"
 }
 
+cmd_console() {
+  command -v npm >/dev/null 2>&1 || die "Node/npm not found (the console bundles the React UI)"
+  if [ ! -f "$CONSOLE_JAR" ] || [ "${1:-}" = "--rebuild" ]; then
+    step "Building the UI and the console"
+    (cd apps/jeopardy-ui && { [ -d node_modules ] || npm ci; } && npm run build)
+    mvn -B -q -f pom.xml -pl services/jeopardy-console -am package -DskipTests
+  fi
+  step "Console on http://localhost:8083 (local sign-in admin / admin123; Azure AD in every other environment)"
+  SPRING_PROFILES_ACTIVE=local \
+  MONGODB_URI="$MONGO_LOCAL_URI" \
+  KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
+  ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
+    exec java -jar "$CONSOLE_JAR"
+}
+
 cmd_produce() {
   step "Sending samples/oms/*.json to the local source topics"
   python3 - "$ROOT/samples/oms" <<'PY' | while IFS=$'\t' read -r topic line; do
@@ -349,6 +366,7 @@ main() {
     lanes) cmd_lanes "$@" ;;
     processor) cmd_processor "$@" ;;
     engine)    cmd_engine "$@" ;;
+    console)   cmd_console "$@" ;;
     produce) cmd_produce "$@" ;;
     api) cmd_api "$@" ;;
     ui) cmd_ui "$@" ;;

@@ -16,9 +16,12 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Users,
   Waypoints,
 } from 'lucide-react';
 import { getAuthStatus, logoutAdmin } from './api/client';
+import { hasFeature, setFeatures } from './api/features';
+import { ComingSoon } from './components/ComingSoon';
 import type { AuthStatusResponse, AuthUser, EntitySummaryDto } from './api/types';
 import { DashboardsView } from './components/DashboardsView';
 import type { DashboardDrilldownTarget } from './components/DashboardsView';
@@ -48,6 +51,9 @@ const AdminAuthGate = lazy(() =>
 );
 const AiAssistantDrawer = lazy(() =>
   import('./components/AiAssistantDrawer').then((m) => ({ default: m.AiAssistantDrawer })),
+);
+const UsersView = lazy(() =>
+  import('./components/UsersView').then((m) => ({ default: m.UsersView })),
 );
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
@@ -81,8 +87,8 @@ const WorkspaceSkeleton: React.FC = () => (
   </div>
 );
 
-type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'guide' | 'workflows' | 'integrations' | 'routing';
-const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing'];
+type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'users';
+const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'users'];
 
 export const App: React.FC = () => {
   const [workspace, setWorkspace] = useState<WorkspaceTab>('overview');
@@ -119,23 +125,22 @@ export const App: React.FC = () => {
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  const isAdminAuthenticated = Boolean(
-    authStatus && (!authStatus.authEnabled || (authStatus.authenticated && authStatus.user)),
-  );
-  // Moving a fallout between teams: signed-in admin or operator (the API enforces the same on /api/v1/ops/**).
-  const canMoveFallouts = Boolean(
-    authStatus &&
-      (!authStatus.authEnabled ||
-        (authStatus.authenticated &&
-          authStatus.user?.roles?.some((r) =>
-            ['ADMIN', 'WORKFLOW_ADMIN', 'JEOPARDY.ADMIN', 'OPERATOR', 'JEOPARDY.OPERATOR'].includes(r.toUpperCase()),
-          ))),
-  );
+  const isSignedIn = Boolean(authStatus && (!authStatus.authEnabled || (authStatus.authenticated && authStatus.user)));
+  const hasRole = (role: 'READ' | 'WRITE' | 'ADMIN') =>
+    Boolean(authStatus && (!authStatus.authEnabled || authStatus.user?.roles?.some((r) => r.toUpperCase() === role)));
+  // Admin screens (routing, integrations, users): ADMIN. The API enforces the same (spec 005, FR-003).
+  const isAdminAuthenticated = isSignedIn && hasRole('ADMIN');
+  // Moving a fallout between teams: WRITE (ADMIN implies it).
+  const canMoveFallouts = isSignedIn && hasRole('WRITE');
 
   const refreshAuth = useCallback(async () => {
     try {
       const res = await getAuthStatus();
+      setFeatures(res.features);
       setAuthStatus(res);
+      if (!hasFeature('analytics')) {
+        setWorkspace((w) => (w === 'overview' ? 'orders' : w));
+      }
     } catch {
       setAuthStatus({
         authEnabled: true,
@@ -195,6 +200,8 @@ export const App: React.FC = () => {
       azureAdConfigured: prev?.azureAdConfigured ?? false,
       authenticated: true,
       user,
+      features: prev?.features,
+      localLoginEnabled: prev?.localLoginEnabled,
     }));
   };
 
@@ -290,6 +297,12 @@ export const App: React.FC = () => {
       label: 'Fallout routing',
       mobileLabel: 'Routing',
       icon: <Route className="w-[18px] h-[18px] shrink-0" />,
+    },
+    {
+      id: 'users',
+      label: 'Users',
+      mobileLabel: 'Users',
+      icon: <Users className="w-[18px] h-[18px] shrink-0" />,
     },
   ];
 
@@ -439,7 +452,7 @@ export const App: React.FC = () => {
           <div className="my-3 border-t border-[#DDE3EA] dark:border-[#333639]" />
 
           {/* Clean Ask Genie Toggle */}
-          <button
+          {hasFeature('assistant') && (<button
             type="button"
             onClick={() => setAssistantOpen((v) => !v)}
             title="Ask Genie — Order & SLA Assistant (⌘J)"
@@ -453,7 +466,7 @@ export const App: React.FC = () => {
           >
             <Sparkles className="w-[18px] h-[18px] text-[#1A73E8] dark:text-[#8AB4F8] shrink-0" />
             {!effectiveRailCollapsed && <span className="truncate">Ask Genie</span>}
-          </button>
+          </button>)}
         </nav>
       </aside>
 
@@ -490,7 +503,7 @@ export const App: React.FC = () => {
           {/* Right Utilities */}
           <div className="flex items-center gap-2 shrink-0">
             {/* Ask Genie Docked Panel Trigger */}
-            <button
+            {hasFeature('assistant') && (<button
               type="button"
               onClick={() => setAssistantOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all ${
@@ -503,7 +516,7 @@ export const App: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8]" />
               <span className="hidden sm:inline">Ask Genie</span>
               <kbd className="hidden xl:inline text-[10px] font-mono opacity-60">⌘J</kbd>
-            </button>
+            </button>)}
 
             {/* Guide & Playbook Help Button */}
             <button
@@ -594,7 +607,13 @@ export const App: React.FC = () => {
           }`}
         >
           <main className="flex-1 min-w-0">
-            {workspace === 'overview' && (
+            {!authLoading && !isSignedIn ? (
+              <Suspense fallback={<WorkspaceSkeleton />}>
+                <AdminAuthGate authStatus={authStatus} onAuthenticated={handleAuthenticated} />
+              </Suspense>
+            ) : (<>
+            {workspace === 'overview' && !hasFeature('analytics') && <ComingSoon title="Overview dashboards" />}
+            {workspace === 'overview' && hasFeature('analytics') && (
               <DashboardsView
                 onInspectOrders={handleInspectOrders}
                 onOpenFallouts={() => setWorkspace('fallouts')}
@@ -631,7 +650,14 @@ export const App: React.FC = () => {
                   onInspectOrders={handleInspectOrders}
                 />
               )}
-              {workspace === 'workflows' &&
+              {workspace === 'workflows' && !hasFeature('studio') && <ComingSoon title="Workflow Studio" />}
+              {workspace === 'users' &&
+                (isAdminAuthenticated ? (
+                  <UsersView />
+                ) : (
+                  <ComingSoon title="Users" detail="Only admins can see users and sign-in settings." />
+                ))}
+              {workspace === 'workflows' && hasFeature('studio') &&
                 (authLoading ? (
                   <div className="py-20 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
                     Checking admin session...
@@ -678,6 +704,7 @@ export const App: React.FC = () => {
                   />
                 ))}
             </Suspense>
+            </>)}
           </main>
 
           {/* Gemini-in-Workspace Docked AI Side Panel */}

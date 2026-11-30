@@ -19,7 +19,7 @@ function captureFetch() {
 describe('searchTrackerQueue milestone & journey scope query serialization', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('serializes milestone, milestoneStatus, and journeyRole into /api/v1/tracker/queue', async () => {
+  it('serializes milestone, milestoneStatus, and journeyRole into /api/v1/journeys', async () => {
     const urls = captureFetch();
     await searchTrackerQueue({
       milestone: 'TMPL_FULFILLMENT_SHIP',
@@ -27,7 +27,7 @@ describe('searchTrackerQueue milestone & journey scope query serialization', () 
       journeyRole: 'CUSTOMER',
     });
 
-    expect(urls[0]).toContain('/api/v1/tracker/queue?');
+    expect(urls[0]).toContain('/api/v1/journeys?');
     expect(urls[0]).toContain('milestone=TMPL_FULFILLMENT_SHIP');
     expect(urls[0]).toContain('milestoneStatus=ATTENTION');
     expect(urls[0]).toContain('journeyRole=CUSTOMER');
@@ -66,7 +66,7 @@ describe('searchTrackerQueue milestone & journey scope query serialization', () 
       milestoneStatus: 'ANY',
     });
 
-    expect(urls[0]).toContain('/api/v1/tracker/queue?');
+    expect(urls[0]).toContain('/api/v1/journeys?');
     expect(urls[0]).not.toContain('milestone=');
     expect(urls[0]).not.toContain('milestoneStatus=');
     expect(urls[0]).not.toContain('journeyRole=');

@@ -1,3 +1,5 @@
+import { hasFeature } from '../api/features';
+import { ComingSoon } from './ComingSoon';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -339,7 +341,8 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
           subtitle="Refreshing bottlenecks, recovery stats, and active queues"
           className="space-y-6"
         >
-          {tab === 'incidents' && (<>
+          {tab === 'incidents' && !hasFeature('incidents') && <ComingSoon title="Incidents" />}
+          {tab === 'incidents' && hasFeature('incidents') && (<>
           {/* Section 1 — Active Incident Clusters */}
       {activeIncidents.length === 0 ? (
         <div className="rounded-[20px] border border-[#CEEAD6] dark:border-[#1E4620] bg-[#E6F4EA]/70 dark:bg-[#132E1C]/60 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">

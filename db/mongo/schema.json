@@ -1,6 +1,6 @@
 {
   "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
-  "version": 3,
+  "version": 4,
   "database": "jeopardy",
   "collections": [
     {
@@ -70,6 +70,100 @@
             },
             "closedAt": {
               "bsonType": "date"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "entity_views",
+      "indexes": [
+        {
+          "key": {
+            "customerId": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "journeyKey": 1
+          }
+        },
+        {
+          "key": {
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "attention": -1,
+            "hasActiveFallout": -1,
+            "lastEventTime": -1
+          }
+        },
+        {
+          "key": {
+            "status": 1,
+            "lastEventTime": -1
+          }
+        },
+        {
+          "key": {
+            "orderType": 1,
+            "createdAt": -1
+          }
+        },
+        {
+          "key": {
+            "milestones.templateId": 1,
+            "milestones.status": 1
+          }
+        },
+        {
+          "key": {
+            "errorCodes": 1
+          }
+        },
+        {
+          "key": {
+            "links.targetEntityKey": 1
+          }
+        },
+        {
+          "key": {
+            "closedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 15552000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "journeyKey",
+            "createdAt",
+            "updatedAt"
+          ],
+          "properties": {
+            "_id": {
+              "bsonType": "string"
+            },
+            "journeyKey": {
+              "bsonType": "string"
+            },
+            "createdAt": {
+              "bsonType": "date"
+            },
+            "updatedAt": {
+              "bsonType": "date"
+            },
+            "closedAt": {
+              "bsonType": "date"
+            },
+            "milestones": {
+              "bsonType": "array"
             }
           }
         }
@@ -841,6 +935,40 @@
     {
       "name": "schema_migrations",
       "indexes": []
+    },
+    {
+      "name": "users",
+      "indexes": [
+        {
+          "key": {
+            "lastLoginAt": -1
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "roles",
+            "firstLoginAt",
+            "lastLoginAt"
+          ],
+          "properties": {
+            "_id": {
+              "bsonType": "string"
+            },
+            "roles": {
+              "bsonType": "array"
+            },
+            "firstLoginAt": {
+              "bsonType": "date"
+            },
+            "lastLoginAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     }
   ]
 }

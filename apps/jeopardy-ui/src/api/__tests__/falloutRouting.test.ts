@@ -17,22 +17,24 @@ function captureFetch(status = 200) {
 describe('Fallout routing client', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('moves a fallout through the signed-in ops endpoint with the reason in the body', async () => {
+  it('moves a fallout through the console move endpoint (spec 005) with the reason in the body', async () => {
     const calls = captureFetch();
     await moveFallout('FLT/1?x', 'PARTNER_OPS', 'Partner outage');
-    expect(calls[0].url).toBe('/api/v1/ops/fallouts/FLT%2F1%3Fx/assignment');
+    expect(calls[0].url).toBe('/api/v1/fallouts/FLT%2F1%3Fx/move');
     expect(calls[0].init?.method).toBe('POST');
     expect(calls[0].init?.credentials).toBe('include');
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ teamId: 'PARTNER_OPS', reason: 'Partner outage' });
 
     await clearFalloutMove('FLT-1', 'Back to rules');
-    expect(calls[1].init?.method).toBe('DELETE');
+    expect(calls[1].url).toBe('/api/v1/fallouts/FLT-1/move');
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ teamId: null, reason: 'Back to rules' });
   });
 
-  it('sends "any error" rules as a null error code to the admin endpoint', async () => {
+  it('creates "any error" rules with a null error code (PUT /routing/rules/new)', async () => {
     const calls = captureFetch();
     await createFalloutRule({ templateId: 'TMPL_ESIM_ACTIVATION', errorCode: null, teamId: 'PROVISIONING_OPS' });
-    expect(calls[0].url).toBe('/api/v1/admin/fallout-routing/rules');
+    expect(calls[0].url).toBe('/api/v1/routing/rules/new');
+    expect(calls[0].init?.method).toBe('PUT');
     expect(JSON.parse(String(calls[0].init?.body)).errorCode).toBeNull();
   });
 

@@ -17,5 +17,6 @@
         <module>tools/platform-tools</module>
         <module>services/jeopardy-api</module>
         <module>services/jeopardy-engine</module>
+        <module>services/jeopardy-console</module>
     </modules>
 </project>

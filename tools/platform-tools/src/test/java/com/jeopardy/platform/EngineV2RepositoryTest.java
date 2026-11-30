@@ -80,6 +80,14 @@ class EngineV2RepositoryTest {
         assertThat(Files.readString(REPO.resolve("docs/development/local-setup.md"))).contains("./scripts/dev.sh engine");
     }
 
+    @Test
+    @DisplayName("005/FR-050 the local stack runs the console with the UI through dev.sh, documented in the local setup guide")
+    void consoleRunsLocally() throws Exception {
+        String dev = Files.readString(REPO.resolve("scripts/dev.sh"));
+        assertThat(dev).contains("cmd_console()").contains("jeopardy-console-0.1.0-SNAPSHOT-exec.jar").contains("npm run build");
+        assertThat(Files.readString(REPO.resolve("docs/development/local-setup.md"))).contains("./scripts/dev.sh console");
+    }
+
     private static Map<String, TopicDefinitions.Topic> byName(List<TopicDefinitions.Topic> topics) {
         return topics.stream().collect(Collectors.toMap(TopicDefinitions.Topic::name, t -> t));
     }

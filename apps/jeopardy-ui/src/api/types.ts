@@ -688,7 +688,9 @@ export interface AuthUser {
   username: string;
   displayName: string;
   email: string;
+  /** READ, WRITE, ADMIN: the user's role and every role it implies. */
   roles: string[];
+  role?: 'READ' | 'WRITE' | 'ADMIN';
   provider: string;
   expiresAt: string;
 }
@@ -697,8 +699,36 @@ export interface AuthStatusResponse {
   authEnabled: boolean;
   provider: string;
   azureAdConfigured: boolean;
+  /** Local username/password sign-in (local development only). */
+  localLoginEnabled?: boolean;
   authenticated: boolean;
   user: AuthUser | null;
+  /** What this console build serves (spec 005, FR-041). */
+  features?: string[];
+}
+
+/** Admin → Users (spec 005, FR-005). */
+export interface AdminUsersResponse {
+  sso: {
+    provider: string;
+    tenantId: string | null;
+    clientId: string | null;
+    redirectPath: string;
+    roleMapping: { READ: string; WRITE: string; ADMIN: string };
+    noRoleMeans: string;
+    sessionHours: number;
+  };
+  users: Array<{
+    subject: string;
+    name: string;
+    email: string;
+    role: 'READ' | 'WRITE' | 'ADMIN';
+    appRoles: string[];
+    provider: string;
+    firstLoginAt: string;
+    lastLoginAt: string;
+    loginCount: number;
+  }>;
 }
 
 export interface LoginResponse {
