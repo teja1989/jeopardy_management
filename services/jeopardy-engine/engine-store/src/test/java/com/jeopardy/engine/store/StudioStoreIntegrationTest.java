@@ -83,4 +83,18 @@ class StudioStoreIntegrationTest extends MongoTestSupport {
         assertThatThrownBy(() -> studio.publish(a, 1, "admin", "console", Map.of())).hasMessageContaining("does not validate");
         assertThat(db.getCollection("config_publications").countDocuments()).isZero();
     }
+
+    @Test
+    @DisplayName("004/FR-044 a milestone trigger with a malformed nested path is refused at publish, a valid nested or item path is not")
+    void badTriggerPathRefused() throws Exception {
+        StudioStore studio = new StudioStore(db);
+        Document good = Document.parse("{\"templateId\": \"TMPL_OK\", \"triggers\": {\"a\": {\"predicate\": "
+                + "{\"path\": \"@.shipment.carrierStatus\", \"op\": \"EQ\", \"value\": \"DELIVERED\"}}}}");
+        Document bad = Document.parse("{\"templateId\": \"TMPL_BAD\", \"triggers\": {\"a\": {\"predicate\": "
+                + "{\"path\": \"$.order[?(@.x ==\", \"op\": \"EQ\", \"value\": \"Y\"}}}}");
+        studio.newVersion(Kind.TEMPLATE, "TMPL_OK", good, Map.of("defaultDisplayName", "Ok", "domain", "ORDER"), "admin", "console");
+        assertThat(studio.assemble(1, "admin").problems()).noneMatch(p -> p.contains("JSONPath"));
+        studio.newVersion(Kind.TEMPLATE, "TMPL_BAD", bad, Map.of("defaultDisplayName", "Bad", "domain", "ORDER"), "admin", "console");
+        assertThat(studio.assemble(1, "admin").problems()).anyMatch(p -> p.contains("not a valid JSONPath"));
+    }
 }

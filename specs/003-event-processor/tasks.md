@@ -63,6 +63,7 @@ drills in spec 007. They are marked `manual:` below.
 | FR-040 | manual: `dev.sh lanes` (lanes apply) on the local stack |
 | FR-041 | `ConfigBundleBuilderTest` |
 | FR-042 | manual: `archive status` and `archive backfill` not yet run against a real stack; spec 007 drill |
+| FR-043 | `NestedTriggerPathsTest` (engine-core: per-item values, PII marker, no payload on the topic; mutation-checked), `DryRunTriggerParityTest` (console) |
 | FR-050 | `EngineV2RepositoryTest#eventProcessorRunsLocally` |
 | SC-001 | `SamplesIntegrationTest#samplesMatchGoldenFiles` |
 | SC-002 | `LanesAndCorrelationIntegrationTest#lanesChangeAtRuntime` |

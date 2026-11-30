@@ -307,6 +307,15 @@ public final class StudioStore {
         } catch (RuntimeException e) {
             problems.add("workflows: " + e.getMessage());
         }
+        // Every milestone trigger path must be one the processor and engine can resolve (spec 004, FR-044)
+        java.util.Set<String> badPaths = new java.util.TreeSet<>();
+        com.jeopardy.engine.core.engine.TriggerPaths.forEachPath(JSON.readTree(json), path -> {
+            String why = com.jeopardy.engine.core.engine.TriggerPaths.problem(path);
+            if (why != null) {
+                badPaths.add(why);
+            }
+        });
+        problems.addAll(badPaths);
         return new Assembly(json, hash, counts, problems);
     }
 

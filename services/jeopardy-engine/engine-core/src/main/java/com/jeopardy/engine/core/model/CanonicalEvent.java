@@ -65,6 +65,8 @@ public class CanonicalEvent implements Serializable {
     private Map<String, String> dimensions = new HashMap<>();
     /** PII-redacted JSON payload attached only to ~5% signal events for deep JSONPath milestone triggers. */
     private String rawPayloadJson;
+    /** Values of the workflows' nested trigger paths, resolved by the processor (spec 003, FR-043). Key: the path as written. */
+    private Map<String, String> matchFields;
 
     public CanonicalEvent() {}
 
@@ -156,6 +158,8 @@ public class CanonicalEvent implements Serializable {
     public void setRelatedLinks(List<RelatedLink> relatedLinks) { this.relatedLinks = relatedLinks; }
     public Map<String, String> getDimensions() { return dimensions; }
     public void setDimensions(Map<String, String> dimensions) { this.dimensions = dimensions; }
+    public Map<String, String> getMatchFields() { return matchFields; }
+    public void setMatchFields(Map<String, String> matchFields) { this.matchFields = matchFields; }
     public String getRawPayloadJson() { return rawPayloadJson; }
     public void setRawPayloadJson(String rawPayloadJson) { this.rawPayloadJson = rawPayloadJson; }
 }
