@@ -140,20 +140,25 @@ restart, then revoke the old one.
 
 ## Go-live checklist (LIVE from day one)
 
-Tick each with evidence in the go-live ticket. All must be done before lanes go LIVE.
+Tick each with evidence in the go-live ticket. All must be done before lanes go LIVE. Component by component, what
+each one needs and why it matters: [production readiness](../production/PRODUCTION_READINESS_AND_ARCHITECTURE_JUSTIFICATION.md).
 
 | # | Gate | How to check |
 |---|---|---|
 | 1 | Vault paths, policies and AppRoles for prod | `deploy/vault/README.md`; each app logs `Vault` login OK on start |
 | 2 | `jeopardy-<app>-vault` services in the prod space | `cf services` |
 | 3 | MSK: Jeopardy topics created, ACLs for each app (read sources, write journey and notifications) | `platform-tools topics --dry-run`; `platform-tools lanes acl-request` |
-| 4 | MongoDB: one user per app, database `jeopardy`, schema applied | engine start log `MongoDB schema vN applied` |
+| 4 | MongoDB: one user per app with `readWrite` and `dbAdmin` on `jeopardy` (each app applies the schema at start), schema applied | engine start log `MongoDB schema vN applied` |
+| 4a | **MongoDB point-in-time backups of `jeopardy` confirmed by the DBA team** | backup policy in the ticket |
+| 4b | After the first deploy of schema v9: `platform-tools views rebuild` (a second run reports 0) | command output in the ticket |
 | 5 | **MongoDB latency from CF (001/SC-003)** within budget at 10× signal (2,500 events/s) | `platform-tools bench` on CF, result in the ticket. **Not run yet.** |
 | 6 | ClickHouse schema (`db/clickhouse/init.sql`) applied, including the latest `ALTER`s | `DESCRIBE jeopardy.milestone_telemetry` shows `breach_outcome` |
 | 7 | Three apps healthy after `push.sh` | `cf apps`; Grafana shows all three `up` |
 | 8 | Monitoring scrapes the apps and alert rules are loaded | Prometheus targets page; `promtool check rules` |
 | 9 | Teams: a **pilot channel** with one alert rule; "Send test card" works | Admin → Integrations |
-| 10 | Azure AD: app roles Jeopardy.Read/Write/Admin assigned | sign in as each role |
+| 10 | **Azure AD: app registration, redirect `https://<console_route>/login/oauth2/code/azure`, app roles Jeopardy.Read/Write/Admin assigned. Nobody can sign in without it (the local login is off in shared environments)** | sign in as each role |
+| 10a | Adapters: `redactPaths` reviewed for every LIVE topic (READ users can open stored events in the History tab) | Studio → adapters, reviewed by security |
+| 10b | 10× load test and failure drills passed (spec 007b) | results in the ticket |
 | 11 | Lanes applied as LIVE for the MVP topics; configuration published | `platform-tools lanes list`; Admin → Workflows |
 | 12 | Smoke: an order flows end to end and shows on Overview and in Orders | the first real orders after go-live |
 | 13 | After one week: point the alert rules at the real Teams channels | Admin → Integrations |

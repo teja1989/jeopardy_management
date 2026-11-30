@@ -224,5 +224,6 @@ load-test plan: [ADR-016](./adr-016-jeopardy-engine-v2.md#scaling) and spec 007.
 | Know why it is built this way | [ADR-016](./adr-016-jeopardy-engine-v2.md) |
 | Know which store a screen reads | [data-stores.md](./data-stores.md) |
 | Run it on your machine | [local-setup.md](../development/local-setup.md) |
+| Go to production: every component, its importance and settings | [production readiness](../production/PRODUCTION_READINESS_AND_ARCHITECTURE_JUSTIFICATION.md) |
 | Operate it, handle an alert | [runbook.md](../operations/runbook.md), [alerts.md](../operations/alerts.md) |
 | Change behaviour | the spec under [`specs/`](../../specs/README.md) first, then the code |

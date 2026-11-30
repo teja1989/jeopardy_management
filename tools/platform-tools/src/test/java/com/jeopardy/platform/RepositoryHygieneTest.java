@@ -32,7 +32,6 @@ class RepositoryHygieneTest {
         for (String doc : List.of("docs/architecture/architecture_design.md",
                 "docs/architecture/production_review_and_sizing.md",
                 "docs/architecture/resilience_scaling_and_dr.md",
-                "docs/production/PRODUCTION_READINESS_AND_ARCHITECTURE_JUSTIFICATION.md",
                 "docs/plan/EXECUTION_PLAN.md", "docs/plan/NEXT_GOAL_AI_ASSISTANT.md",
                 "docs/plan/PHASE2_PROACTIVE_OPS_PLAN.md")) {
             String head = Files.readString(REPO.resolve(doc)).lines().limit(3).reduce("", String::concat);

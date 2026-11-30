@@ -75,7 +75,8 @@ MongoDB and is reloaded at runtime.
 | [Where data lives](./docs/architecture/data-stores.md) | Which store (MongoDB, ClickHouse, Kafka) each screen reads and writes |
 | [Companion journeys](./docs/architecture/companion_journey_model.md), [fallout routing](./docs/architecture/fallout_routing.md) | Two domain models in depth |
 | [Local setup](./docs/development/local-setup.md) | Running and testing everything on your machine |
-| [Runbook](./docs/operations/runbook.md), [alerts](./docs/operations/alerts.md) | Deploying, operating, on-call |
+| [Production readiness](./docs/production/PRODUCTION_READINESS_AND_ARCHITECTURE_JUSTIFICATION.md) | Every component, its importance, what to configure, go-live blockers, accepted risks |
+| [Runbook](./docs/operations/runbook.md), [alerts](./docs/operations/alerts.md) | Deploying, operating, on-call, go-live checklist |
 | [Specs](./specs/README.md), [constitution](./.specify/memory/constitution.md) | What each phase delivers and the rules every change follows |
 
 Documents marked "Superseded by ADR-016" describe the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and are kept

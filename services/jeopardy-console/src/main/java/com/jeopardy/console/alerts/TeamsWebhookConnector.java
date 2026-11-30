@@ -57,25 +57,81 @@ public class TeamsWebhookConnector {
             return new DeliveryOutcome("FAILED", null, problem);
         }
 
+        String json;
         try {
-            String json = objectMapper.writeValueAsString(payload);
+            json = objectMapper.writeValueAsString(payload);
+        } catch (Exception ex) {
+            return new DeliveryOutcome("FAILED", null, truncate(ex.getMessage(), 240));
+        }
+        // 005/FR-084: a page must not be lost to a blip. Network errors, timeouts, 429 and 5xx are retried with
+        // back-off (honouring Retry-After, at most 30 s); other 4xx (a wrong or revoked webhook) are not.
+        Attempt last = null;
+        for (int attempt = 0; attempt < BACKOFF_MS.length + 1; attempt++) {
+            if (attempt > 0) {
+                long wait = BACKOFF_MS[attempt - 1];
+                if (last != null && last.retryAfterMs() != null) {
+                    wait = Math.min(30_000L, Math.max(wait, last.retryAfterMs()));
+                }
+                if (!sleeper.sleep(wait)) {
+                    break;
+                }
+            }
+            last = attemptOnce(trimmed, json);
+            if (!last.retryable()) {
+                break;
+            }
+        }
+        return last == null ? new DeliveryOutcome("FAILED", null, "interrupted") : last.outcome();
+    }
+
+    /** Waits between attempts; false when interrupted (stop retrying). Replaced in tests. */
+    @FunctionalInterface
+    interface Sleeper {
+        boolean sleep(long ms);
+    }
+
+    static final long[] BACKOFF_MS = {1_000L, 4_000L, 15_000L};
+    Sleeper sleeper = ms -> {
+        try {
+            Thread.sleep(ms);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    };
+
+    private record Attempt(DeliveryOutcome outcome, boolean retryable, Long retryAfterMs) {
+    }
+
+    private Attempt attemptOnce(String url, String json) {
+        try {
             HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(trimmed))
+                    .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(timeoutSeconds))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
-
             HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() >= 200 && res.statusCode() < 300) {
-                return new DeliveryOutcome("SENT", res.statusCode(), null);
+            int code = res.statusCode();
+            if (code >= 200 && code < 300) {
+                return new Attempt(new DeliveryOutcome("SENT", code, null), false, null);
             }
-            return new DeliveryOutcome(
-                    "FAILED",
-                    res.statusCode(),
-                    "HTTP " + res.statusCode() + ": " + truncate(res.body(), 240));
+            Long retryAfter = res.headers().firstValue("Retry-After").map(v -> {
+                try {
+                    return Long.parseLong(v.trim()) * 1000L;
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }).orElse(null);
+            boolean transientFailure = code == 429 || code >= 500;
+            return new Attempt(new DeliveryOutcome("FAILED", code, "HTTP " + code + ": " + truncate(res.body(), 240)),
+                    transientFailure, retryAfter);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return new Attempt(new DeliveryOutcome("FAILED", null, "interrupted"), false, null);
         } catch (Exception ex) {
-            return new DeliveryOutcome("FAILED", null, truncate(ex.getMessage(), 240));
+            return new Attempt(new DeliveryOutcome("FAILED", null, truncate(ex.getMessage(), 240)), true, null);
         }
     }
 
