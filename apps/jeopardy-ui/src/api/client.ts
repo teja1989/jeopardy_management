@@ -1022,3 +1022,179 @@ export function deleteAnomalyRule(ruleId: string): Promise<{ ruleId: string; del
 export function runAnomalyScan(): Promise<{ rules: number; firing: number; opened: number; resolved: number; paged: number; errors: string[] }> {
   return fetchJson(`${API_BASE}/anomalies/scan`, { method: 'POST' });
 }
+
+// ---------------------------------------------------------------------------
+// Replay and the order "why" (spec 006, batch A)
+// ---------------------------------------------------------------------------
+
+export type ReplayStatus =
+  | 'DRY_RUN_REQUESTED'
+  | 'DRY_RUNNING'
+  | 'READY'
+  | 'APPLY_REQUESTED'
+  | 'APPLYING'
+  | 'APPLIED'
+  | 'FAILED';
+
+export interface ReplayFilter {
+  orderType?: string;
+  blueprintId?: string;
+  status?: string;
+  breachedOnly?: boolean;
+  createdFrom?: string;
+  createdTo?: string;
+}
+
+export interface ReplaySummary {
+  journeys?: number;
+  changed?: number;
+  unchanged?: number;
+  refused?: number;
+  breachesClosed?: number;
+  breachesAdded?: number;
+}
+
+export interface ReplayJobDto {
+  jobId: string;
+  status: ReplayStatus;
+  selection?: { orders?: string[]; filter?: ReplayFilter };
+  maxJourneys?: number;
+  /** the published configuration the dry-run used; apply refuses if a newer one was published since */
+  bundleVersion?: number | null;
+  requestedBy?: string;
+  approvedBy?: string | null;
+  dryRun?: ReplaySummary | null;
+  applied?: ReplaySummary | null;
+  error?: string | null;
+  createdAt?: string;
+  dryRunFinishedAt?: string | null;
+  approvedAt?: string | null;
+  finishedAt?: string | null;
+}
+
+export interface MilestoneSide {
+  status?: string;
+  completedAt?: string | number | null;
+  breachAt?: string | number | null;
+  breached?: boolean;
+}
+
+export interface ReplayEntityDiff {
+  entityKey: string;
+  changed?: boolean;
+  statusBefore?: string;
+  statusAfter?: string;
+  workflowBefore?: string;
+  workflowAfter?: string;
+  milestones?: Array<{ milestoneId: string; displayName?: string; changed?: boolean; before?: MilestoneSide; after?: MilestoneSide }>;
+}
+
+/** One journey's dry-run result, stored flat by the engine; {@code refused} carries the reason when it can't be replayed. */
+export interface ReplayDiffDto {
+  _id: string;
+  jobId: string;
+  journeyKey: string;
+  changeType: 'CHANGED' | 'UNCHANGED' | 'REFUSED';
+  changed?: boolean;
+  refused?: string;
+  breachesClosed?: number;
+  breachesAdded?: number;
+  entities?: ReplayEntityDiff[];
+  applied?: boolean;
+}
+
+/** Builds the create body: order numbers (comma, space or newline separated) win over the filter; blanks dropped. */
+export function replayRequestBody(ordersText: string, filter: ReplayFilter): { orders: string[] } | { filter: ReplayFilter } {
+  const orders = Array.from(new Set(ordersText.split(/[\s,]+/).map((o) => o.trim()).filter(Boolean)));
+  if (orders.length > 0) {
+    return { orders };
+  }
+  const clean: ReplayFilter = {};
+  for (const [k, v] of Object.entries(filter) as Array<[keyof ReplayFilter, unknown]>) {
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    (clean as Record<string, unknown>)[k] = v;
+  }
+  if (Object.keys(clean).length === 0) {
+    throw new Error('Enter order numbers or at least one filter');
+  }
+  return { filter: clean };
+}
+
+export function createReplayJob(body: { orders: string[] } | { filter: ReplayFilter }): Promise<ReplayJobDto> {
+  return fetchJson<ReplayJobDto>(`${API_BASE}/replay-jobs`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function listReplayJobs(limit = 30): Promise<ReplayJobDto[]> {
+  return fetchJson<ReplayJobDto[]>(`${API_BASE}/replay-jobs?limit=${limit}`);
+}
+
+export function getReplayJob(jobId: string): Promise<ReplayJobDto> {
+  return fetchJson<ReplayJobDto>(`${API_BASE}/replay-jobs/${encodeURIComponent(jobId)}`);
+}
+
+export function getReplayDiffs(jobId: string, changedOnly = true, limit = 200): Promise<ReplayDiffDto[]> {
+  return fetchJson<ReplayDiffDto[]>(
+    `${API_BASE}/replay-jobs/${encodeURIComponent(jobId)}/diffs?changedOnly=${changedOnly}&limit=${limit}`,
+  );
+}
+
+export function applyReplayJob(jobId: string): Promise<ReplayJobDto> {
+  return fetchJson<ReplayJobDto>(`${API_BASE}/replay-jobs/${encodeURIComponent(jobId)}/apply`, { method: 'POST' });
+}
+
+export interface ExplainMilestone {
+  milestoneId: string;
+  displayName?: string;
+  status?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  warningAt?: string | null;
+  jeopardyAt?: string | null;
+  breachAt?: string | null;
+  startedBy?: string | null;
+  completedBy?: string | null;
+  dependsOn?: string[];
+  slaSource?: string | null;
+  why: string;
+}
+
+export interface ExplainEvent {
+  eventId: string;
+  eventTime: string;
+  receivedAt?: string | null;
+  type: string;
+  sourceTopic?: string | null;
+  effects: Array<{
+    entityKey?: string;
+    change?: string;
+    milestoneId?: string;
+    milestoneStatus?: string;
+    entityStatus?: string;
+    falloutId?: string;
+    falloutStatus?: string;
+    alert?: boolean;
+    paged?: boolean;
+  }>;
+}
+
+export interface ExplainResponse {
+  entityKey: string;
+  journeyKey: string;
+  status?: string;
+  workflow?: string | null;
+  whyNoWorkflow?: string | null;
+  milestones: ExplainMilestone[];
+  timeline: ExplainEvent[];
+}
+
+export function explainEntity(entityKey: string): Promise<ExplainResponse> {
+  const journeyKey = entityKey.split(':')[0];
+  return fetchJson<ExplainResponse>(
+    `${API_BASE}/journeys/${encodeURIComponent(journeyKey)}/explain?entityKey=${encodeURIComponent(entityKey)}`,
+  );
+}
+
+/** True while the engine still has work to do on the job (the screen keeps polling). */
+export function replayInFlight(status: ReplayStatus): boolean {
+  return status === 'DRY_RUN_REQUESTED' || status === 'DRY_RUNNING' || status === 'APPLY_REQUESTED' || status === 'APPLYING';
+}

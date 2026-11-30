@@ -74,6 +74,7 @@ class ConsoleIntegrationTest {
     static final String BUNDLE = EngineFixtures.buildTestBundle(1, "Identity & Device Fraud Check", "3m", "10m", "2h", "3m", "10m", "12h");
     static final ObjectMapper JSON = new ObjectMapper();
     static final AtomicInteger WEBHOOK_HITS = new AtomicInteger();
+    static final List<String> WEBHOOK_BODIES = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
     static HttpServer webhook;
     static EngineRuntime engine;
     static MongoClient mongo;
@@ -89,8 +90,8 @@ class ConsoleIntegrationTest {
         try {
             webhook = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             webhook.createContext("/hook", ex -> {
+                WEBHOOK_BODIES.add(new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
                 WEBHOOK_HITS.incrementAndGet();
-                ex.getRequestBody().readAllBytes();
                 ex.sendResponseHeaders(200, -1);
                 ex.close();
             });
@@ -412,7 +413,6 @@ class ConsoleIntegrationTest {
                     .append("entityKey", "ORD-I" + i + ":ITM-1").append("status", "OPEN").append("openedAt", now)
                     .append("templateId", "TMPL_PORT_IN").append("errorCode", "ERR_DONOR_TIMEOUT").append("orderType", "SALES"));
         }
-        int hitsBefore = WEBHOOK_HITS.get();
         assertThat(write("POST", "/api/v1/incidents/evaluate", Role.WRITE, null).statusCode()).isEqualTo(403);
         HttpResponse<String> first = write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null);
         JsonNode scan = JSON.readTree(first.body());
@@ -420,7 +420,8 @@ class ConsoleIntegrationTest {
         JsonNode again = JSON.readTree(write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null).body());
         assertThat(again.path("newlyOpened").asInt()).as("one active incident per pattern").isZero();
         assertThat(again.path("updatedExisting").asInt()).isEqualTo(1);
-        await(() -> WEBHOOK_HITS.get() == hitsBefore + 1, "one incident card");
+        // count only cards for this pattern: the live test engine may page an SLA alert for ORD-C1 at the same time
+        await(() -> cards("ERR_DONOR_TIMEOUT") == 1, "one incident card");
 
         JsonNode incidents = JSON.readTree(get("/api/v1/incidents", Role.READ).body());
         assertThat(incidents).hasSize(1);
@@ -432,7 +433,7 @@ class ConsoleIntegrationTest {
                 + "\"errorCode\":\"ERR_DONOR_TIMEOUT\",\"orderType\":\"SALES\"}");
         await(() -> db.getCollection("alert_deliveries").countDocuments(new Document("status", "SUPPRESSED_INCIDENT")) == 1,
                 "the order alert suppressed by the incident");
-        assertThat(WEBHOOK_HITS.get()).isEqualTo(hitsBefore + 1);
+        assertThat(cards("ERR_DONOR_TIMEOUT")).as("the suppressed order alert sent nothing").isEqualTo(1);
 
         JsonNode assistant = JSON.readTree(write("POST", "/api/v1/assistant/action", Role.READ,
                 "{\"userAction\":{\"name\":\"get_active_incidents\",\"context\":{}}}").body());
@@ -492,11 +493,11 @@ class ConsoleIntegrationTest {
         assertThat(JSON.readTree(rule.body()).path("enabled").asBoolean()).as("enabled unless said otherwise").isTrue();
         assertThat(db.getCollection("anomaly_rule_history").countDocuments(new Document("ruleId", "anom-test"))).isEqualTo(1);
 
-        int hitsBefore = WEBHOOK_HITS.get();
         JsonNode scan = JSON.readTree(write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null).body());
         assertThat(scan.path("errors")).isEmpty();
         assertThat(scan.path("paged").asInt()).as("only the HIGH custom rule pages").isEqualTo(1);
-        await(() -> WEBHOOK_HITS.get() == hitsBefore + 1, "one anomaly card");
+        // count only this rule's cards: the live test engine may page an SLA alert for ORD-C1 at the same time
+        await(() -> cards("ANOM_TEST orders open") == 1, "one anomaly card");
 
         JsonNode attention = JSON.readTree(get("/api/v1/attention", Role.READ).body());
         java.util.Map<String, JsonNode> byRule = new java.util.HashMap<>();
@@ -569,5 +570,77 @@ class ConsoleIntegrationTest {
         assertThat(JSON.readTree(get("/api/v1/admin/anomaly-rules", Role.ADMIN).body()).path("rules").toString())
                 .contains("\"kind\":\"ENGINE_LAG\"").contains("\"warnAt\":10.0");
         db.getCollection("watermarks").deleteOne(new Document("_id", "global|jeopardy.stalled.cit"));
+    }
+
+    @Test
+    @Order(8)
+    @DisplayName("006/FR-001 replay from the console: anyone signed in starts a dry-run the engine runs, only ADMIN applies, once, audited (006/FR-004, 006/FR-009, 006/FR-010, 006/FR-011)")
+    void replayJobs() throws Exception {
+        assertThat(write("POST", "/api/v1/replay-jobs", null, "{\"orders\":[\"ORD-C1\"]}").statusCode()).isEqualTo(401);
+        assertThat(write("POST", "/api/v1/replay-jobs", Role.READ, "{\"filter\":{\"$where\":\"1\"}}").statusCode())
+                .as("unknown filter field").isEqualTo(400);
+        assertThat(write("POST", "/api/v1/replay-jobs", Role.READ, "{\"filter\":{\"createdFrom\":\"yesterday\"}}").statusCode())
+                .as("bad date").isEqualTo(400);
+        HttpResponse<String> created = write("POST", "/api/v1/replay-jobs", Role.READ, "{\"orders\":[\"ORD-C1\"]}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String id = JSON.readTree(created.body()).path("jobId").asText();
+        assertThat(JSON.readTree(created.body()).path("requestedBy").asText()).isEqualTo("read@example.com");
+
+        await(() -> status(id).equals("READY"), "the engine ran the dry-run");
+        JsonNode job = JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.READ).body());
+        assertThat(job.path("dryRun").path("journeys").asInt()).isEqualTo(1);
+        assertThat(JSON.readTree(get("/api/v1/replay-jobs/" + id + "/diffs?changedOnly=false", Role.READ).body()).get(0)
+                .path("journeyKey").asText()).isEqualTo("ORD-C1");
+
+        assertThat(write("POST", "/api/v1/replay-jobs/" + id + "/apply", Role.WRITE, null).statusCode()).isEqualTo(403);
+        assertThat(write("POST", "/api/v1/replay-jobs/" + id + "/apply", Role.ADMIN, null).statusCode()).isEqualTo(200);
+        assertThat(write("POST", "/api/v1/replay-jobs/" + id + "/apply", Role.ADMIN, null).statusCode())
+                .as("approved once").isEqualTo(409);
+        assertThat(write("POST", "/api/v1/replay-jobs/nope/apply", Role.ADMIN, null).statusCode()).isEqualTo(404);
+        await(() -> status(id).equals("APPLIED"), "the engine applied it");
+        job = JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.READ).body());
+        assertThat(job.path("approvedBy").asText()).isEqualTo("admin@example.com");
+        assertThat(get("/api/v1/replay-jobs", Role.READ).body()).contains(id);
+        assertThat(JSON.readTree(get("/api/v1/auth/me", Role.READ).body()).path("features").toString()).contains("replay");
+    }
+
+    static long cards(String text) {
+        synchronized (WEBHOOK_BODIES) {
+            return WEBHOOK_BODIES.stream().filter(b -> b.contains(text)).count();
+        }
+    }
+
+    String status(String id) {
+        try {
+            return JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.READ).body()).path("status").asText();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Test
+    @Order(9)
+    @DisplayName("006/FR-012 the order timeline lists events in event-time order with their effects and says why each milestone is where it is")
+    void explainWhy() throws Exception {
+        HttpResponse<String> r = get("/api/v1/journeys/ORD-C1/explain?entityKey=ORD-C1:ITM-1", Role.READ);
+        assertThat(r.statusCode()).isEqualTo(200);
+        JsonNode x = JSON.readTree(r.body());
+        assertThat(x.path("workflow").asText()).startsWith("bp-");
+        List<String> ids = new java.util.ArrayList<>();
+        x.path("timeline").forEach(e -> ids.add(e.path("eventId").asText()));
+        assertThat(ids).containsSubsequence("C1#0", "C1#1", "C1#2");
+        JsonNode first = x.path("timeline").get(0);
+        assertThat(first.path("effects").size()).as("the order submission started milestones").isPositive();
+        java.util.Map<String, JsonNode> ms = new java.util.HashMap<>();
+        x.path("milestones").forEach(m -> ms.put(m.path("milestoneId").asText(), m));
+        assertThat(ms).isNotEmpty();
+        assertThat(ms.values()).allMatch(m -> !m.path("why").asText().isBlank());
+        assertThat(ms.values()).anyMatch(m -> m.path("why").asText().startsWith("Started by C1#") || m.path("why").asText().startsWith("Completed by C1#")
+                || m.path("why").asText().startsWith("Breached"));
+        assertThat(ms.values()).anyMatch(m -> m.path("slaSource").asText().startsWith("Static") || m.path("slaSource").asText().startsWith("Predicted"));
+
+        assertThat(get("/api/v1/journeys/ORD-OTHER/explain?entityKey=ORD-C1:ITM-1", Role.READ).statusCode())
+                .as("an entity is only explained inside its own journey").isEqualTo(404);
+        assertThat(get("/api/v1/journeys/ORD-C1/explain?entityKey=ORD-C1:ITM-1", null).statusCode()).isEqualTo(401);
     }
 }

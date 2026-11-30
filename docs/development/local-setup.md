@@ -117,6 +117,20 @@ lanes with no samples show as "source topic silent" after an hour; that is expec
 into one incident with one Teams card; order alerts for that pattern are suppressed while it is open. Locally,
 `POST /api/v1/incidents/simulate` (ADMIN) creates a synthetic one; it is disabled in every other environment.
 
+**Replay** (Admin → Replay; anyone signed in can dry-run) rebuilds orders from their stored events on the latest
+published configuration, after a workflow or SLA fix. The engine runs the dry-run (every 5 s it picks up waiting
+jobs); the screen shows per-order differences and breaches closed or added. An admin applies it: entity state, timers,
+views and fallouts are replaced in one transaction per journey, open cases whose breach no longer exists close as
+`REPLAY_CORRECTED`, nothing is sent to Teams, and the journey's ClickHouse rows are replaced and the hourly aggregates
+recomputed. If a newer configuration is published between dry-run and apply, the apply fails and asks for a new
+dry-run. Orders older than the 90-day stored-event retention are refused. To try it locally: publish a wrong SLA from a
+copy of `config/` (`platform-tools config publish --dir=<copy> --force`), run `./scripts/dev.sh scenario`, publish
+`config/` again with `--force`, then replay the order from the Replay screen.
+
+**Timeline & why** (order view tab) lists the entity's stored events in event-time order with the change each made,
+and per milestone the event that started and completed it, its deadlines, where the SLA came from and, in plain words,
+why it is where it is (waiting for a dependency, close held, breached at, completed late).
+
 **The assistant** needs Azure OpenAI: set `AZURE_OPENAI_ENDPOINT` (https), `AZURE_OPENAI_DEPLOYMENT` and
 `AZURE_OPENAI_API_KEY` before `./scripts/dev.sh console`; in an environment the key is in Vault
 (`secret/jeopardy/<env>/console`, `azure-openai-api-key`). Without them it says it is not configured.

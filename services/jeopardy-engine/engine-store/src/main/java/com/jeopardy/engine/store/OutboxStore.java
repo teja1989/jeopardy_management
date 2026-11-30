@@ -28,6 +28,8 @@ public final class OutboxStore {
     public static final String TYPE_CROSS_ORDER_SIGNAL = "CROSS_ORDER_SIGNAL";
     /** Milestone telemetry and fallout rows for ClickHouse; drained by the analytics writer (spec 007), not the relay. */
     public static final String TYPE_ANALYTICS = "ANALYTICS";
+    /** A replayed journey's complete ClickHouse rows, replacing the ones written before (spec 006, FR-007). */
+    public static final String TYPE_ANALYTICS_REPLACE = "ANALYTICS_REPLACE";
 
     public record Message(ObjectId id, String type, String journeyKey, Document payload, String owner) {
     }

@@ -14,6 +14,7 @@ import org.bson.Document;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The append-only journey event log ({@code journey_events}): the replay backbone (spec 002, FR-023).
@@ -65,6 +66,21 @@ public final class EventLog {
             out.add(StoreCodec.canonicalEvent(d.get("event", Document.class)));
         }
         return out;
+    }
+
+    /** As {@link #forJourney(String)}, read inside a transaction (spec 006: replay apply). */
+    public List<CanonicalEvent> forJourney(com.mongodb.client.ClientSession session, String journeyKey) {
+        List<CanonicalEvent> out = new ArrayList<>();
+        for (Document d : events.find(session, Filters.eq("journeyKey", journeyKey)).sort(Sorts.ascending("eventTime", "_id"))) {
+            out.add(StoreCodec.canonicalEvent(d.get("event", Document.class)));
+        }
+        return out;
+    }
+
+    /** Replaces each event's stored effects with those of a replay, so the "why" panel explains the rebuilt state. */
+    public void replaceEffects(com.mongodb.client.ClientSession session, Map<String, List<EntityMutation>> effectsByEventId) {
+        effectsByEventId.forEach((id, effects) -> events.updateOne(session, Filters.eq("_id", id),
+                com.mongodb.client.model.Updates.set("effects", effectsOf(effects))));
     }
 
     /** The stored effects of one event, for the "why" panel. Empty when the event isn't in the log. */
