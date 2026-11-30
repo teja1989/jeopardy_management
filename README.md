@@ -5,12 +5,27 @@ notices. Built as **Jeopardy Engine v2** ([ADR-016](./docs/architecture/adr-016-
 apps on Cloud Foundry with AWS MSK (TLS), MongoDB 6.0, ClickHouse on VMs and Vault, delivered spec by spec from
 [`specs/`](./specs/README.md).
 
+```mermaid
+flowchart LR
+  SRC["OMS source topics<br/>(MSK)"] --> EP["jeopardy-event-processor<br/>noise filter · adapters ·<br/>journey key"]
+  EP -->|"journey-events.v1<br/>keyed by journey"| ENG["jeopardy-engine<br/>one MongoDB transaction<br/>per event · SLA timers"]
+  EP -.->|raw archive| CH[("ClickHouse")]
+  ENG <--> MDB[("MongoDB 6.0")]
+  ENG -->|"notifications.v1<br/>(outbox)"| CON["jeopardy-console<br/>API + React UI"]
+  ENG -.->|analytics rows| CH
+  CON <--> MDB
+  CON -.-> CH
+  CON --> P["Browser (live SSE)<br/>Microsoft Teams"]
 ```
-source topics ──► jeopardy-event-processor ──► journey lanes ──► jeopardy-engine ──► MongoDB (journeys, fallouts, views)
-   (MSK)            adapters, noise filter         (MSK)          SLA timers, outbox ──► notifications (MSK), ClickHouse
-                                                                                              │
-                                    browser ◄── jeopardy-console (UI, sign-in, studio, alerts, incidents, assistant)
-```
+
+**How an event flows.** The event processor reads each OMS topic through its own lane, drops Flowable noise (about
+95% of 40M messages a day), maps the payload with the topic's adapter and finds the order it belongs to. It publishes
+a compact canonical event keyed by that order, so each order's events are applied in order on one engine thread. The
+engine applies each event in one MongoDB transaction: milestones, SLA timers (in event time), fallouts routed to a
+team, the console's read model and an outbox. The outbox then sends live updates and Teams alerts through Kafka to the
+console, and history rows to ClickHouse for dashboards. ClickHouse is never on the path: if it is down, journeys and
+alerts carry on. The full walk-through, with the components inside each app, how an order's state is decided and what
+happens when something fails: **[docs/architecture/how-it-works.md](./docs/architecture/how-it-works.md)**.
 
 ## Run it locally
 
@@ -50,3 +65,19 @@ Connection settings (MSK bootstrap servers and truststore, MongoDB URI, ClickHou
 Azure OpenAI keys) live in Vault under `secret/jeopardy/<env>/...`. Pointing an app at another cluster is a Vault change
 and a `cf restart`, not a rebuild. Business configuration (workflows, adapters, teams, routing, alert channels) lives in
 MongoDB and is reloaded at runtime.
+
+## Documentation
+
+| Read | For |
+|---|---|
+| [How it works](./docs/architecture/how-it-works.md) | Components, event flow, how an order's state is decided, failure handling |
+| [ADR-016](./docs/architecture/adr-016-jeopardy-engine-v2.md) | Why this architecture, scaling limits, decisions |
+| [Where data lives](./docs/architecture/data-stores.md) | Which store (MongoDB, ClickHouse, Kafka) each screen reads and writes |
+| [Companion journeys](./docs/architecture/companion_journey_model.md), [fallout routing](./docs/architecture/fallout_routing.md) | Two domain models in depth |
+| [Local setup](./docs/development/local-setup.md) | Running and testing everything on your machine |
+| [Runbook](./docs/operations/runbook.md), [alerts](./docs/operations/alerts.md) | Deploying, operating, on-call |
+| [Specs](./specs/README.md), [constitution](./.specify/memory/constitution.md) | What each phase delivers and the rules every change follows |
+
+Documents marked "Superseded by ADR-016" describe the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and are kept
+for history only.
+

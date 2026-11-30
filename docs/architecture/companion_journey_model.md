@@ -69,9 +69,9 @@ order; NULL for a companion whose parent is not known yet):
 
 | Layer | Where |
 |---|---|
-| Engine | `Stage3MilestoneEngineFunction.JourneyRoleCollector` stamps each mutation using `JourneyRoles.classify` (journey id + workflow `linkedOrderConfig.workflowRole`); no keyed-state schema change. |
-| PostgreSQL | `tracked_entities.journey_role / anchor_order_id` (Flyway `V2__journey_role.sql`, with backfill and an open-by-role partial index). |
-| ClickHouse | `milestone_telemetry` / `fallout_events` columns; `exec_summary_hourly_agg_v2` + `mv_exec_summary_hourly_v2` keyed by `journey_role` (v1 MV dropped; one-time guarded backfill). Apply `db/clickhouse/init.sql` with the Flink job stopped. |
+| Engine | `JourneyEngine` (engine-core) stamps each mutation with `journeyRole` and `anchorOrderId` using `JourneyRoles` (journey id + workflow `linkedOrderConfig.workflowRole`). *(v1: Flink Stage 3.)* |
+| MongoDB | `entity_views.journeyRole / anchorOrderId`, written in the event's transaction by `EntityViewStore`. *(v1: PostgreSQL `tracked_entities`, Flyway V2.)* |
+| ClickHouse | `milestone_telemetry` / `fallout_events` columns; `exec_summary_hourly_agg_v2` + `mv_exec_summary_hourly_v2` keyed by `journey_role`, written by the engine's `AnalyticsWriter`. |
 | API | `journeyRole=CUSTOMER|COMPANION|ALL` on `/analytics/exec-summary` and `/analytics/slice-breakdown` (default `CUSTOMER`) and `/tracker/timeline-histogram` (default `ALL`, it also backs the Orders page). Exec summary always returns `companionWorkload` totals next to customer totals. |
 | UI | Overview toggle *Customer orders / Companion orders / All* (default customer) and a *Companion workload (not counted above)* strip. |
 
@@ -82,8 +82,8 @@ operational load, where companion work is real work.
 
 1. **Journey SLA % metric**: report the share of customer journeys (anchor + blocking companions)
    that completed within the journey SLA, per anchor order type.
-2. **Engine-side journey state**: journey status is computed on read. For journey-level alerts
-   ("customer journey will miss its SLA because of INS-77301") Stage 3 should maintain a journey
-   aggregate keyed by `journey_id`.
+2. **Engine-side journey state**: journey status is computed on read by the console (`JourneyService`). For
+   journey-level alerts ("customer journey will miss its SLA because of INS-77301") the engine should maintain a
+   journey aggregate keyed by `journey_id`. (The order's own state is already engine-side: `orderHealth`.)
 3. **Remove keyword classification** in `TrackerService` (fulfilment type / tracks) in favour of
    template- or workflow-level configuration.

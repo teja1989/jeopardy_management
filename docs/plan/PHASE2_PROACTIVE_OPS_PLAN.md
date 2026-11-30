@@ -1,3 +1,5 @@
+> **Superseded by [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2).** This is the v1 Phase 2 plan, written for the v1 stack (Flink, PostgreSQL); kept for history only. What was built is described in [how-it-works.md](../architecture/how-it-works.md) and specs 005.
+
 # Phase 2 Deep Dive & Execution Plan: Proactive Action & Closed-Loop Ops
 
 > **Goal:** Transform Jeopardy Studio from a *real-time visibility & tracking platform* into an **active Jeopardy Management engine** that stops alert storms, diagnoses microservice failures automatically, alerts the right teams on Teams/Slack/ServiceNow, and enables safe 1-click operator remediation & DLQ replay — all 100% open-source, config-driven, and seamlessly integrated with the **A2UI v0.9 AI Assistant**.

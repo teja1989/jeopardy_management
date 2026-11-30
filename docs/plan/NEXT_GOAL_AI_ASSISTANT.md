@@ -1,3 +1,5 @@
+> **Superseded by [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2).** This is the v1 assistant plan, written for the v1 stack (Flink, PostgreSQL); kept for history only. What was built is described in [how-it-works.md](../architecture/how-it-works.md) and specs 005.
+
 # Conversational AI Assistant (A2UI v0.9 Protocol + Azure OpenAI)
 
 **Status:** COMPLETE & LIVE-VERIFIED (`http://localhost:3000` · `⌘J` / Ask AI button)  
