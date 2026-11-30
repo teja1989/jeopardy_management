@@ -45,8 +45,9 @@ An adapter mapped a field wrongly; after the fix, an admin re-ingests one lane's
 - **FR-008:** Journeys whose history is incomplete (older than the stored-event retention, or an entity with no stored events) MUST be refused and listed, never rebuilt.
 - **FR-009:** Every job MUST be audited: requester, approver, selection, workflow version, counts, timestamps; kept one year.
 - **FR-010:** Jobs run in the engine (claimed with a lease, resumable); the console creates and approves them.
-- **FR-011:** The console MUST offer a Replay screen (create with orders or a filter, dry-run summary, per-journey diff, ADMIN apply, job history).
-- **FR-012:** The order view MUST offer a timeline: the entity's events in event-time order with their effects, and per milestone a "why": start and completion events, SLA deadlines and their source, and the reason it is open, held or breached.
+- **FR-011:** The console MUST offer a Replay screen (create with orders or a filter, dry-run summary, per-journey diff, apply, job history), for ADMIN (FR-016).
+- **FR-012:** The order view MUST offer a timeline: the entity's events in event-time order with their effects, and per milestone a "why": start and completion events, SLA deadlines and their source, and the reason it is open, held or breached. *(Amended 2026-11-30: one **History** tab lists every event once, newest first, with its effects in words and its raw payload on demand; it replaces the "Timeline & why" and "Technical Audit" tabs, which listed the same events twice. The per-milestone "why" is a sentence in the Progress step detail, beside its warning and breach times, instead of a second table of the same steps.)*
+- **FR-016:** Replay MUST be ADMIN only, every action: creating a dry-run, listing jobs, reading a job or its diffs, applying. The Replay screen is an admin screen. The order History tab (FR-012) is not a replay and stays readable by anyone signed in. *(Added 2026-11-30 by the product owner: "all the replays should be in admin". The AI assistant stays open to every signed-in user, read-only included.)*
 
 ### Functional requirements: batch B (next PR)
 - **FR-020:** ADMIN MAY re-ingest one lane's raw events from ClickHouse for a time window through the current adapters; the affected journeys are then rebuilt (FR-002..FR-008).

@@ -38,6 +38,9 @@ public final class JourneyStore {
         private final long version;
         private final Date createdAt;
         private final Map<String, JourneySnapshot> entities;
+        /** 005/FR-082: the order's health as stored with the journey when it was read, and as written by save */
+        private String storedOrderHealth;
+        private String orderHealth;
 
         JourneyDocument(String journeyKey, long version, Date createdAt, Map<String, JourneySnapshot> entities) {
             this.journeyKey = journeyKey;
@@ -74,6 +77,16 @@ public final class JourneyStore {
 
         public Map<String, JourneySnapshot> entities() {
             return entities;
+        }
+
+        /** The order's health when the journey was read (null for a journey stored before it was kept). */
+        public String storedOrderHealth() {
+            return storedOrderHealth;
+        }
+
+        /** The order's health as written by the last {@link JourneyStore#save}. */
+        public String orderHealth() {
+            return orderHealth;
         }
     }
 
@@ -123,7 +136,9 @@ public final class JourneyStore {
             }
             entities.put(entityKey, new JourneySnapshot(state, timers));
         }
-        return new JourneyDocument(journeyKey, d.get("version", Number.class).longValue(), d.getDate("createdAt"), entities);
+        JourneyDocument doc = new JourneyDocument(journeyKey, d.get("version", Number.class).longValue(), d.getDate("createdAt"), entities);
+        doc.storedOrderHealth = d.getString("orderHealth");
+        return doc;
     }
 
     /**
@@ -154,7 +169,11 @@ public final class JourneyStore {
             }
         }
         long next = doc.version() + 1;
+        // 004/FR-049: the whole order's health, kept with the journey so the views are touched only when it changes
+        doc.orderHealth = com.jeopardy.engine.store.engine.EntityViewStore.orderHealth(doc.entities().values().stream()
+                .map(JourneySnapshot::state).filter(java.util.Objects::nonNull).toList());
         Document body = new Document("version", next)
+                .append("orderHealth", doc.orderHealth)
                 .append("entities", entities)
                 .append("createdAt", doc.createdAt != null ? doc.createdAt : now)
                 .append("updatedAt", now);

@@ -1,50 +1,75 @@
-# Jeopardy Management & Predictive SLA Tracker — Agent Operating Rules
+# Jeopardy Management — Rules for anyone changing this repository
 
-> **Jeopardy Engine v2 (ADR-016) is the current architecture.** Before any work, read the [constitution](./.specify/memory/constitution.md), the [spec roadmap](./specs/README.md) and the active spec under `specs/NNN-*/`. Work is spec-driven (GitHub spec-kit layout): one pull request per phase, holding `spec.md`, `plan.md`, `tasks.md`, the code and its tests. Where the v1 rules below mention Flink, PostgreSQL, Valkey, the internal Kafka cluster or Kubernetes, they are superseded by ADR-016 and the constitution, and are kept only while that v1 code still exists (PostgreSQL until spec 005; Flink was removed in spec 002).
+These rules apply to every contributor, human or agent, primary or sub-agent. The architecture is **Jeopardy Engine
+v2** ([ADR-016](./docs/architecture/adr-016-jeopardy-engine-v2.md)); how it works end to end is in
+[docs/architecture/how-it-works.md](./docs/architecture/how-it-works.md). The [constitution](./.specify/memory/constitution.md)
+outranks everything below: where they differ, the constitution wins.
 
+## 1. Before and after a piece of work
 
-These rules apply to **every** primary agent and sub-agent working in `/Users/tejatatini/Documents/git/jeopardy_management`.
+1. **Before planning or writing code**
+   - Read [`MEMORY.md`](./MEMORY.md): the current phase, decisions already taken, completed work, known quirks.
+   - Read the [spec roadmap](./specs/README.md) and the active spec under `specs/NNN-*/` (`spec.md`, `plan.md`,
+     `tasks.md`). Work is spec-driven: a behaviour change starts with its requirement (`FR-NNN`) in the spec.
+   - Use the matching skill under `.agents/skills/`:
+     - architecture and reviews → `jeopardy-architect`
+     - MongoDB schema, ClickHouse DDL, configs, local stack, Cloud Foundry deploy → `jeopardy-infra-data`
+     - engine-core, engine-store, event processor, engine app → `jeopardy-engine`
+     - console API, SSE, React UI, ML/ONNX → `jeopardy-api-ui`
+     - UI/UX, Material 3 tokens, layout and accessibility → `google-ux-design`
+2. **Before calling a phase or milestone done**
+   - Every `FR`/`SC` it touches is covered by a test that names the ID, listed in the spec's `tasks.md`;
+     `python3 scripts/check-spec-trace.py` passes.
+   - The affected suites pass (`./scripts/dev.sh test all` runs every suite against real MongoDB, Kafka, ClickHouse).
+   - `MEMORY.md` has a handoff row: what was delivered, how it was verified, what is next.
+   - Docs that describe the changed behaviour are updated in the same pull request (README, how-it-works, data-stores,
+     runbook as relevant).
 
-## 1. Mandatory Session Start & End Protocol
+## 2. Engineering guardrails (v2)
 
-1. **Before Planning or Writing Code:**
-   - Read [`MEMORY.md`](./MEMORY.md) to check the current phase, locked ADRs, completed work, and known environment quirks.
-   - Read [`docs/plan/EXECUTION_PLAN.md`](./docs/plan/EXECUTION_PLAN.md) to verify your track's owned file paths and verification gates.
-   - Activate the matching specialized skill under `.agents/skills/`:
-     - Architecture & reviews → `jeopardy-architect`
-     - Docker Compose, DB DDLs, Configs, Simulator, K8s/CF deploy → `jeopardy-infra-data`
-     - Jeopardy engine v2 (engine-core, engine-store, event processor, engine apps) → `jeopardy-engine`
-     - Console (Spring Boot 3), SSE, React UI, Python ML/ONNX → `jeopardy-api-ui`
-     - UI/UX redesign, Google Material 3 Expressive tokens, layout & accessibility → `google-ux-design`
-2. **Before Finishing Any Phase or Major Milestone:**
-   - Run the phase's verification gate (build/tests/schema checks) and confirm zero regressions.
-   - Update [`MEMORY.md`](./MEMORY.md) with completed deliverables, new ADRs/deviations, verification results, and exact next-step handoff notes.
+1. **Three apps, three stores.** `jeopardy-event-processor`, `jeopardy-engine`, `jeopardy-console` on Cloud Foundry,
+   with MSK, MongoDB 6.0 and ClickHouse, secrets in Vault. A new app, datastore or framework needs an ADR. Open source
+   or the platform's existing services only.
+2. **Configuration first.** Never hard-code order types, item types, topics, JSON paths, SLAs, teams or routing in code.
+   They come from Workflow Studio / Admin (MongoDB, published as versioned bundles in `config_publications`) or from
+   `config/` seed YAML. New topics are new `topic_lanes` documents, not deploys.
+3. **The journey path.** One canonical event, keyed by journey, is applied in **one MongoDB transaction** by
+   `JourneyUnitOfWork`: dedupe on event `_id`, version-checked journey save, timers, fallouts, cases, `entity_views`,
+   outbox. Anything else that must change with the journey goes in that transaction as a side effect, never after it.
+4. **ClickHouse stays off the path.** It is written from the outbox (`AnalyticsWriter`) and the raw archive, in batches
+   with deduplication tokens; it is never read to decide a milestone, an SLA or an alert. Live screens read MongoDB.
+5. **Event time only.** SLA timers, pauses and watchdogs run in event time and fire only behind the watermark. Handle
+   out-of-order events (complete before start). Replays never re-page past breaches.
+6. **engine-core is pure.** No I/O, no clock reads, no randomness. Live processing and replay call the same code.
+7. **Background work uses leases.** Timers, outbox, retries, replays, anomaly scans: claimed with a lease in MongoDB so
+   any number of instances can run.
+8. **Fail safe, never silently.** An event that can't be handled is parked in `dead_letters` with a reason and retried;
+   offsets are committed only after the work is durable. Never log-and-drop.
+9. **Secure by default.** Secrets only from Vault or the environment. Every console endpoint states its role
+   (`READ`/`WRITE`/`ADMIN`). Validate inputs against allow-lists; build MongoDB filters from typed values, never from
+   query text. Redact PII before anything is stored.
+10. **Schema changes are versioned.** MongoDB collections, indexes and validators change only in
+    `db/mongo/schema.json` with its `version` bumped (applied idempotently at startup); ClickHouse changes stay
+    idempotent in `db/clickhouse/`. A field added to existing documents ships with a backfill
+    (`platform-tools views rebuild` is the pattern) and a runbook step.
 
-## 2. Non-Negotiable Engineering Guardrails
+## 3. Before claiming done: systems checklist
 
-1. **100% Open-Source Only:** Every new component MUST be pure open source (Apache Kafka KRaft, Apache Flink 1.20 OSS, PostgreSQL 16 OSS, ClickHouse OSS, Valkey 8 OSS, Spring Boot 3, React, Python XGBoost/LightGBM/ONNX, Apache Superset/Grafana OSS). Never introduce proprietary SaaS dependencies (no ClickHouse Cloud, no Aurora-only SQL extensions, no Managed Flink lock-in).
-2. **Local-First Kafka Simulation:** Local development runs **Apache Kafka KRaft** in Docker Compose (no AWS MSK required). Simulators MUST publish with default/round-robin (unpartitioned) keys to faithfully test out-of-order handling.
-3. **Configuration-First (Zero Hardcoding):** Never hardcode order types (60+), item types, donor carriers, or domain JSON paths in Java code. Everything flows through the 3-block Admin Config model (1-to-N Event Adapters → Reusable Milestone Templates → Order-Type Blueprints with custom `displayName` & SLA overrides) hot-reloaded via `jeopardy.config.updates`.
-4. **Protect OLTP & ClickHouse:**
-   - Never write all 1,000 raw Flowable/domain events per order to PostgreSQL. Drop ~95% noise in Flink Stage 1; batch-write signal upserts to monthly partitioned PostgreSQL (`200ms` / `200 rows`, key-sorted, monotonic `last_event_time` guard).
-   - Never single-row insert into ClickHouse; always batch-flush (`5–10s` / `10k–20k rows`).
-   - Query **PostgreSQL partial indexes** for exact *live current open* Jeopardy/Fallout counts; query **ClickHouse Materialized Views** for historical trends, percentiles, error spikes & MTTR.
-5. **Non-Blocking Flink & Safe Correlation:**
-   - Flowable events carry `(processInstanceId, parentProcessInstanceId)` (NO `rootProcessInstanceId`). Resolve via Flink `AsyncDataStream` + Caffeine LRU + Single-Flight coalescing against `bpmn_process_registry` (+ 15s OOO buffer & `jeopardy.dlq.uncorrelated`). Never run blocking JDBC inside Flink operators.
-   - Route malformed JSON to `jeopardy.dlq.parse-errors` and apply `redactPaths` PII scrubbing before writing `raw_events` to ClickHouse.
-6. **Three-Tier Safe ML & Zero-Refresh UX:**
-   - Never let ML overwrite Tier-1 Hard Min/Max guardrails. Serve `.onnx` in-process inside Java Flink with instant fallback to Tier-2 learned/static baselines.
-   - Stream live UI deltas from `jeopardy.ui.updates` via Spring Boot HTTP/2 **SSE (`text/event-stream`, 25s heartbeat)** for Cloud Foundry GoRouter compatibility.
-7. **Sub-Agent File Ownership Discipline:** When running parallel sub-agents, strictly edit only the directories assigned to your track in `EXECUTION_PLAN.md` so parallel branches merge cleanly without conflicts.
+1. **One vocabulary.** A concept has one name and one set of values from Kafka to MongoDB to API to UI (journey role,
+   fallout status, health). Shared constants live in `engine-core`; the UI maps them in one place
+   (`apps/jeopardy-ui/src/utils/health.ts` for states).
+2. **What users see is decided once.** An order's state (`health`, `orderHealth`) is computed by the engine and stored;
+   the console and UI read it, with one fallback rule for records stored before it existed. Tiles and the list they
+   open must count the same thing.
+3. **Measure business reality.** Count customer orders, with items as detail; keep companion workload separate
+   (`journeyRole`).
+4. **Failure modes.** For every change, say what happens on redelivery, on a crash mid-way, when MongoDB or ClickHouse
+   is down, and on replay. Test the ones that matter.
+5. **Tests against real dependencies.** MongoDB, Kafka and ClickHouse via Testcontainers; mocks only for code we don't
+   own and can't run. A bug fix includes a test that fails on the old code (mutation check).
+6. **Lossless config round-trips.** Editors keep unknown keys and percentage SLAs when loading and saving; serializers
+   have round-trip tests.
+7. **Check it running.** For anything a user sees, run the stack (`./scripts/dev.sh`), look at the screen, and compare
+   it with what the API and the Overview say.
 
-## 3. Production-Grade Systems-Thinking Checklist (Mandatory Before Claiming Done)
-
-Codified from PR #1 ([`docs/architecture/companion_journey_model.md`](./docs/architecture/companion_journey_model.md), ADR-012, ADR-013) so every agent designs for **failure modes, replay, and end-to-end semantic correctness** — not just happy-path features:
-
-1. **Zero Silent Data Loss in Sinks:** Any buffered Flink sink MUST implement `CheckpointedFunction.snapshotState()` (`CheckpointedBatchFlusher`), flush synchronously on checkpoint, rethrow persistent write failures to trigger Flink replay, and isolate bad rows by bisection (`BAD_DATA` vs `RETRYABLE` vs `FATAL`). Never log-and-drop a failed batch.
-2. **Event-Time Correctness & Replay Safety:** SLA timers, pause budgets, and watchdogs MUST run on **event time** (watermarks), never wall-clock processing time. Every side/broadcast input in a two-input Flink operator MUST emit `Long.MAX_VALUE` watermarks (`NonBlockingWatermarks`) so it never pins event time. Always handle out-of-order `COMPLETE`-before-`START` (backfill `startedAt` + re-anchor deadlines) and suppress paging for stale/replayed breaches (`shouldPage()`).
-3. **Fail-Fast Production Runtime Guarantees:** Never silently fall back from RocksDB to heap state, and never hardcode local paths (e.g. `file:///tmp`) that override cluster/K8s checkpoint storage.
-4. **Single Canonical Vocabulary Across Boundaries:** Never let Producer/Adapter, Sink, API, and UI invent slightly different string constants for the same concept (e.g. `entity_relationships.relation_type` → `JourneyRelations`, customer vs companion → `JourneyRoles`). Trace every value end-to-end from Kafka → Flink → DB column → SQL query → JSON response → UI render.
-5. **Measure Business Reality, Not Raw Row Counts:** Always separate customer-facing order volume (`journey_role = 'CUSTOMER'`) from internal/companion workload (`COMPANION`) in executive KPIs, and roll up companion blocking/pausing impact onto the customer journey (`GET /api/v1/journeys/{entityKey}`).
-6. **Lossless Config Round-Tripping:** Admin UI editors MUST preserve unknown/advanced JSON/YAML keys and percentage-based SLA fields when loading and re-saving blueprints; back every serializer with Vitest round-trip unit tests.
-7. **Versioned Schema & Mutation-Checked Tests:** Every MongoDB collection, index or validator change goes in `db/mongo/schema.json` with its `version` bumped (applied idempotently at startup by `SchemaManager`), and ClickHouse changes stay guarded/idempotent in `db/clickhouse/init.sql`. Verify critical bug-fix tests against real failure scenarios (real MongoDB/Kafka via Testcontainers, and mutation checks proving the test fails on the old code).
+Documents marked "Superseded by ADR-016" (v1: Flink, PostgreSQL, Valkey, Kubernetes) are history; do not follow them.

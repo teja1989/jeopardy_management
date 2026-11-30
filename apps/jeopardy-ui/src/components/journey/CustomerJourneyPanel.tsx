@@ -444,6 +444,8 @@ export const CustomerJourneyPanel: React.FC<CustomerJourneyPanelProps> = ({
         </p>
 
         <div className="space-y-1.5">
+          {/* a bar only means something against a journey SLA: without one it is always full */}
+          {(j.dueAt || j.completedAt) && (
           <div className="relative h-2.5 rounded-full bg-slate-100 dark:bg-slate-800" role="img"
                aria-label={`Journey elapsed ${relDuration(j.elapsedMs)}. ${dueText}.`}>
             <div
@@ -462,6 +464,7 @@ export const CustomerJourneyPanel: React.FC<CustomerJourneyPanelProps> = ({
               <div className="absolute -top-1 -bottom-1 w-0.5 bg-slate-900 dark:bg-white" style={{ left: `${duePct}%` }} title="Journey SLA due" />
             )}
           </div>
+          )}
           <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-1">
               <Clock className="w-3.5 h-3.5" aria-hidden="true" />

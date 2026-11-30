@@ -276,4 +276,25 @@ class StoresIntegrationTest extends MongoTestSupport {
         assertThat(config.latest().orElseThrow().bundleVersion()).isEqualTo(2);
         assertThat(r.getBundleVersion()).isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("004/FR-052 the registry is kept and extended with new publications only; rebuilt when one disappears")
+    void configRegistryIsIncremental() {
+        ConfigStore config = new ConfigStore(db);
+        config.publish(1, BUNDLE, "admin", new Date(T0));
+        CompiledBlueprintRegistry r1 = config.buildRegistry();
+        assertThat(config.buildRegistry()).as("nothing new: the same registry, not re-read").isSameAs(r1);
+        config.publish(2, EngineFixtures.buildTestBundle(2, "v2 Enhanced", "3m", "10m", "2h", "3m", "10m", "12h"), "admin", new Date(T0 + 1));
+        CompiledBlueprintRegistry r2 = config.buildRegistry();
+        assertThat(r2).isNotSameAs(r1);
+        assertThat(r2.getExactBlueprintVersion("bp-sales-iphone-upgrade", 1)).isNotNull();
+        assertThat(r2.getExactBlueprintVersion("bp-sales-iphone-upgrade", 2)).isNotNull();
+        assertThat(config.after(config.after(null).get(0).id())).extracting(st -> st.publication().bundleVersion()).containsExactly(2);
+        assertThat(config.count()).isEqualTo(2);
+
+        db.getCollection(ConfigStore.COLLECTION).deleteOne(new org.bson.Document("bundleVersion", 2));
+        CompiledBlueprintRegistry r3 = config.buildRegistry();
+        assertThat(r3.getExactBlueprintVersion("bp-sales-iphone-upgrade", 2)).as("rebuilt without the removed one").isNull();
+        assertThat(r3.getExactBlueprintVersion("bp-sales-iphone-upgrade", 1)).isNotNull();
+    }
 }

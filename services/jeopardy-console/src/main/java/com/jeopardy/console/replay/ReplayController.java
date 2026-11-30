@@ -25,11 +25,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Replay jobs (spec 006, FR-001, FR-004, FR-009, FR-011). Anyone signed in creates a dry-run and reads results; only
- * ADMIN applies. The engine runs the jobs; this only records requests and approvals, always as the signed-in user.
+ * Replay jobs (spec 006, FR-001, FR-004, FR-009, FR-011, FR-016). ADMIN only, every action: a dry-run reads up to
+ * 10,000 journeys' events and its diffs show order data, so starting, reading and applying replays is an admin task. The engine runs the jobs; this only records requests and approvals, always as the signed-in user.
  */
 @RestController
 @RequestMapping("/api/v1/replay-jobs")
+@PreAuthorize("hasRole('ADMIN')")
 public class ReplayController {
 
     /** A dry-run request: {@code orders} or {@code filter}, not both. */
@@ -104,7 +105,6 @@ public class ReplayController {
     }
 
     @PostMapping("/{id}/apply")
-    @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> apply(@PathVariable String id) {
         if (jobs.get(id) == null) {
             throw new ResourceNotFoundException("Replay job not found: " + id);

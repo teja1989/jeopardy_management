@@ -98,7 +98,7 @@ const WorkspaceSkeleton: React.FC = () => (
 );
 
 type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'insights' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'anomalies' | 'replay' | 'health' | 'users';
-const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'anomalies', 'health', 'users'];
+const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'anomalies', 'replay', 'health', 'users'];
 
 export const App: React.FC = () => {
   const [workspace, setWorkspace] = useState<WorkspaceTab>('overview');
@@ -750,7 +750,16 @@ export const App: React.FC = () => {
                     onCancelToTracker={() => setWorkspace('overview')}
                   />
                 ))}
-              {workspace === 'replay' && <ReplayView isAdmin={isAdminAuthenticated} />}
+              {workspace === 'replay' &&
+                (isAdminAuthenticated ? (
+                  <ReplayView isAdmin />
+                ) : (
+                  <AdminAuthGate
+                    authStatus={authStatus}
+                    onAuthenticated={handleAuthenticated}
+                    onCancelToTracker={() => setWorkspace('overview')}
+                  />
+                ))}
               {workspace === 'health' &&
                 (isAdminAuthenticated ? (
                   <AttentionPanel scope="system" onOpenEntity={openEntity} canAcknowledge />

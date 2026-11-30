@@ -109,7 +109,7 @@
         },
         {
           "key": {
-            "health": 1,
+            "orderHealth": 1,
             "lastEventTime": -1
           }
         },
@@ -171,6 +171,17 @@
           "key": {
             "milestones.slaOutcome": 1,
             "milestones.templateId": 1
+          }
+        },
+        {
+          "key": {
+            "subscriberId": 1
+          }
+        },
+        {
+          "key": {
+            "itemType": 1,
+            "createdAt": -1
           }
         }
       ],
@@ -263,6 +274,17 @@
         },
         {
           "key": {
+            "openedAt": -1
+          }
+        },
+        {
+          "key": {
+            "falloutId": 1
+          }
+        },
+        {
+          "key": {
+            "customerId": 1,
             "openedAt": -1
           }
         }

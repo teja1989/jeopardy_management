@@ -108,6 +108,8 @@ class SalesOrderScenarioIntegrationTest {
                 Document v = view(ns, x.get("entityKey").asText());
                 assertThat(v.getString("journeyKey")).as(x.get("entityKey").asText()).isEqualTo(x.get("journeyKey").asText());
                 assertThat(v.getString("blueprintId")).as(x.get("entityKey").asText()).isEqualTo(x.get("blueprintId").asText());
+                // 004/FR-049: written per event, the whole order's health on each of its records
+                assertThat(v.getString("orderHealth")).as(x.get("entityKey").asText() + " order health").isEqualTo("COMPLETED");
                 List<Document> ms = v.getList("milestones", Document.class);
                 assertThat(ms).as(x.get("entityKey").asText()).hasSize(x.get("milestones").asInt())
                         .allSatisfy(m -> assertThat(m.getString("status")).as(x.get("entityKey").asText() + " " + m.getString("milestoneId"))

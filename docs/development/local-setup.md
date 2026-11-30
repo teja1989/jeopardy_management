@@ -137,9 +137,10 @@ and pages nobody. The Overview shows live counts of milestones breached and stil
 open" pages Teams at HIGH (default 20 for one milestone). See `docs/architecture/data-stores.md` for which store
 serves what.
 
-**Timeline & why** (order view tab) lists the entity's stored events in event-time order with the change each made,
-and per milestone the event that started and completed it, its deadlines, where the SLA came from and, in plain words,
-why it is where it is (waiting for a dependency, close held, breached at, completed late).
+**History** (order view tab) lists every event of the order once, newest first, with what it changed in words
+("Order Payment Capture → Completed") and the stored event on click (MongoDB `journey_events`, already redacted). Why each step is where it is
+(waiting for a dependency, at risk, breached, finished late) is a sentence in the Progress tab's step detail, beside
+its warning and breach times.
 
 **The assistant** needs Azure OpenAI: set `AZURE_OPENAI_ENDPOINT` (https), `AZURE_OPENAI_DEPLOYMENT` and
 `AZURE_OPENAI_API_KEY` before `./scripts/dev.sh console`; in an environment the key is in Vault

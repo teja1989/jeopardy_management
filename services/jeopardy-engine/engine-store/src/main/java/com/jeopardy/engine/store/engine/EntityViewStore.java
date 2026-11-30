@@ -5,6 +5,7 @@ import com.jeopardy.engine.core.engine.EntityState;
 import com.jeopardy.engine.core.engine.Health;
 import com.jeopardy.engine.core.model.EntityMutation;
 import com.jeopardy.engine.core.model.RelatedLink;
+import com.jeopardy.engine.store.JourneyStore;
 import com.jeopardy.engine.store.JourneyUnitOfWork;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoCollection;
@@ -12,6 +13,7 @@ import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.ReplaceOptions;
 import org.bson.Document;
+import org.bson.conversions.Bson;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -40,9 +42,30 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
         // all the work happens per entity, in afterEntity
     }
 
+    /**
+     * The journey path (004/FR-051): the order's health comes from the journey just saved (all its records are in it),
+     * is written on this record's view, and the order's other views are touched only when it changed.
+     */
+    @Override
+    public void afterEntity(ClientSession session, JourneyStore.JourneyDocument doc, String entityKey, EntityState s,
+                            EngineResult result, Date now) {
+        write(session, doc.journeyKey(), entityKey, s, result, now, doc.orderHealth());
+        if (doc.orderHealth() != null && !doc.orderHealth().equals(doc.storedOrderHealth())) {
+            views.updateMany(session, Filters.and(Filters.eq("journeyKey", doc.journeyKey()),
+                    Filters.ne("orderHealth", doc.orderHealth())), new Document("$set", new Document("orderHealth", doc.orderHealth())));
+        }
+    }
+
+    /** Without the journey (replay): reads the order's views to work out its health. */
     @Override
     public void afterEntity(ClientSession session, String journeyKey, String entityKey, EntityState s, EngineResult result,
                             Date now) {
+        write(session, journeyKey, entityKey, s, result, now, null);
+        stampOrderHealth(views, session, journeyKey);
+    }
+
+    private void write(ClientSession session, String journeyKey, String entityKey, EntityState s, EngineResult result,
+                       Date now, String orderHealth) {
         String role = null;
         String anchor = null;
         for (EntityMutation m : result.mutations()) {
@@ -60,29 +83,81 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                 anchor = anchor != null ? anchor : existing.getString("anchorOrderId");
             }
         }
-        views.replaceOne(session, Filters.eq("_id", entityKey), toDocument(journeyKey, entityKey, s, role, anchor, now),
-                new ReplaceOptions().upsert(true));
+        Document view = toDocument(journeyKey, entityKey, s, role, anchor, now);
+        if (orderHealth != null) {
+            view.append("orderHealth", orderHealth);
+        }
+        views.replaceOne(session, Filters.eq("_id", entityKey), view, new ReplaceOptions().upsert(true));
+    }
+
+    /** 004/FR-049: one record's health, as stored on its view. */
+    public static String entityHealth(EntityState s) {
+        List<String> ms = new ArrayList<>();
+        boolean late = false;
+        for (EntityState.MilestoneState m : s.getMilestones().values()) {
+            ms.add(Health.of(m, s.getLastEventTimeMs()));
+            late |= "COMPLETED_LATE".equals(slaOutcome(m));
+        }
+        return Health.ofEntity(s.getEntityStatus(), ms, late);
+    }
+
+    /** 004/FR-049, 005/FR-082: the whole order's health from the states of all its records (the order and its items). */
+    public static String orderHealth(java.util.Collection<EntityState> states) {
+        List<Health.Part> parts = new ArrayList<>();
+        for (EntityState s : states) {
+            boolean late = s.getMilestones().values().stream().anyMatch(m -> "COMPLETED_LATE".equals(slaOutcome(m)));
+            parts.add(new Health.Part(entityHealth(s), s.getClosedAtMs() == null, late));
+        }
+        return parts.isEmpty() ? null : Health.ofOrder(parts);
+    }
+
+    /**
+     * 004/FR-049, 005/FR-082: the order's health, from all its records, on every record of the order, so the Orders
+     * filters match whole orders exactly as the Overview tiles count them. Only records whose value changed are
+     * written. @return how many records changed
+     */
+    static long stampOrderHealth(MongoCollection<Document> views, ClientSession session, String journeyKey) {
+        List<Health.Part> parts = new ArrayList<>();
+        Bson ofOrder = Filters.eq("journeyKey", journeyKey);
+        Document fields = new Document("health", 1).append("closedAt", 1).append("breachedLate", 1);
+        (session == null ? views.find(ofOrder) : views.find(session, ofOrder)).projection(fields).forEach(d ->
+                parts.add(new Health.Part(d.getString("health"), d.get("closedAt") == null,
+                        Boolean.TRUE.equals(d.getBoolean("breachedLate")))));
+        if (parts.isEmpty()) {
+            return 0;
+        }
+        String h = Health.ofOrder(parts);
+        Bson stale = Filters.and(ofOrder, Filters.ne("orderHealth", h));
+        Bson set = new Document("$set", new Document("orderHealth", h));
+        return (session == null ? views.updateMany(stale, set) : views.updateMany(session, stale, set)).getModifiedCount();
     }
 
     /**
      * Builds missing entity views from the journey documents (journeys written before the read model existed, spec
      * 005). Existing views are left alone. The journey role is not stored on the journey, so rebuilt views have none
-     * until the entity's next event. Views stored before 004/FR-049 get their {@code health} added. @return how many
-     * views were written
+     * until the entity's next event. Views stored before 004/FR-049 get their {@code health} added, and so do running
+     * orders that missed an SLA but are not yet shown as breached;
+     * every record gets its order's {@code orderHealth}. @return how many views were written or changed
      */
     public static long rebuild(MongoDatabase db) {
         MongoCollection<Document> views = db.getCollection(COLLECTION);
         java.util.Set<String> have = new java.util.HashSet<>();
         java.util.Set<String> noHealth = new java.util.HashSet<>();
-        views.find().projection(new Document("_id", 1).append("health", 1)).forEach(d -> {
+        views.find().projection(new Document("_id", 1).append("health", 1).append("breachedLate", 1).append("closedAt", 1))
+                .forEach(d -> {
             have.add(d.getString("_id"));
-            if (d.get("health") == null) {
+            // no health yet, or a running order that finished a step late but is not shown as breached (the rule
+            // before a missed SLA kept the order breached)
+            if (d.get("health") == null || Boolean.TRUE.equals(d.getBoolean("breachedLate")) && d.get("closedAt") == null
+                    && !"BREACHED".equals(d.getString("health"))) {
                 noHealth.add(d.getString("_id"));
             }
         });
         long written = 0;
         Date now = new Date();
+        java.util.Set<String> journeyKeys = new java.util.LinkedHashSet<>();
         for (Document j : db.getCollection("journeys").find()) {
+            journeyKeys.add(j.getString("_id"));
             for (Document e : j.getList("entities", Document.class, List.of())) {
                 String entityKey = e.getString("entityKey");
                 Document state = e.get("state", Document.class);
@@ -101,7 +176,11 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                 written++;
             }
         }
-        return written;
+        long stamped = 0;
+        for (String jk : journeyKeys) {
+            stamped += stampOrderHealth(views, null, jk); // 005/FR-082: the order's health on each of its records
+        }
+        return written + stamped;
     }
 
     static Document toDocument(String journeyKey, String entityKey, EntityState s, String role, String anchor, Date now) {
@@ -172,11 +251,13 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                     milestones.add(m);
                 });
         d.append("milestones", milestones);
-        // 004/FR-049: the order's health, ignoring fallouts (shown as their own badge, from hasActiveFallout)
+        boolean breachedLate = milestones.stream().anyMatch(x -> "COMPLETED_LATE".equals(x.getString("slaOutcome")));
+        // 004/FR-049: the order's health, ignoring fallouts (shown as their own badge, from hasActiveFallout); a
+        // milestone finished late keeps the running order breached
         d.append("health", Health.ofEntity(s.getEntityStatus(),
-                milestones.stream().map(x -> x.getString("health")).toList()));
+                milestones.stream().map(x -> x.getString("health")).toList(), breachedLate));
         d.append("breachedOpen", milestones.stream().anyMatch(x -> "BREACHED_OPEN".equals(x.getString("slaOutcome"))));
-        d.append("breachedLate", milestones.stream().anyMatch(x -> "COMPLETED_LATE".equals(x.getString("slaOutcome"))));
+        d.append("breachedLate", breachedLate);
         s.getFallouts().values().forEach(f -> {
             if (f.getErrorCode() != null) {
                 errorCodes.add(f.getErrorCode());

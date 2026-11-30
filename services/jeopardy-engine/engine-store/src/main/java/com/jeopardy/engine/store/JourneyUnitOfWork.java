@@ -4,6 +4,7 @@ import com.jeopardy.engine.core.engine.CompiledBlueprintRegistry;
 import com.jeopardy.engine.core.engine.EngineResult;
 import com.jeopardy.engine.core.engine.JourneyEngine;
 import com.jeopardy.engine.core.engine.JourneySnapshot;
+import com.jeopardy.engine.core.engine.TimerTable;
 import com.jeopardy.engine.core.model.CanonicalEvent;
 import com.jeopardy.engine.core.model.CrossOrderSignal;
 import com.jeopardy.engine.core.model.EntityMutation;
@@ -57,6 +58,12 @@ public final class JourneyUnitOfWork {
         default void afterEntity(ClientSession session, String journeyKey, String entityKey,
                                  com.jeopardy.engine.core.engine.EntityState state, EngineResult result, Date now) {
         }
+
+        /** As {@link #afterEntity(ClientSession, String, String, com.jeopardy.engine.core.engine.EntityState, EngineResult, Date)}, with the saved journey. */
+        default void afterEntity(ClientSession session, JourneyStore.JourneyDocument doc, String entityKey,
+                                 com.jeopardy.engine.core.engine.EntityState state, EngineResult result, Date now) {
+            afterEntity(session, doc.journeyKey(), entityKey, state, result, now);
+        }
     }
 
     private static final TransactionOptions TX = TransactionOptions.builder()
@@ -102,13 +109,14 @@ public final class JourneyUnitOfWork {
         return retrying(journeyKey, session -> {
             JourneyDocument doc = journeys.load(session, journeyKey, registry.get());
             JourneySnapshot snap = doc.entity(event.getEntityKey());
+            TimerTable before = snap.timers().copy();
             EngineResult result = engine.onEvent(snap, event, nowMs);
             Date now = new Date(nowMs);
             if (!events.append(session, journeyKey, event, result.mutations(), now)) {
                 // A failed insert aborts the transaction server-side, so leave it by throwing (nothing is written).
                 throw new NothingToWrite(new Outcome(Status.DUPLICATE, result, doc.version()));
             }
-            return persist(session, doc, event.getEntityKey(), snap, result, now, null);
+            return persist(session, doc, event.getEntityKey(), snap, before, result, now, null);
         });
     }
 
@@ -117,6 +125,7 @@ public final class JourneyUnitOfWork {
         return retrying(timer.journeyKey(), session -> {
             JourneyDocument doc = journeys.load(session, timer.journeyKey(), registry.get());
             JourneySnapshot snap = doc.entity(timer.entityKey());
+            TimerTable before = snap.timers().copy();
             EngineResult result = engine.onTimer(snap, timer.dueAtMs(), nowMs);
             Date now = new Date(nowMs);
             if (!timers.markFired(session, timer, now)) {
@@ -124,14 +133,15 @@ public final class JourneyUnitOfWork {
             }
             // The engine consumes the fired deadline; make sure it's gone even when the engine ignored it.
             snap.timers().remove(timer.dueAtMs());
-            return persist(session, doc, timer.entityKey(), snap, result, now, timer);
+            return persist(session, doc, timer.entityKey(), snap, before, result, now, timer);
         });
     }
 
     private Outcome persist(ClientSession session, JourneyDocument doc, String entityKey, JourneySnapshot snap,
-                            EngineResult result, Date now, TimerStore.ClaimedTimer fired) {
+                            TimerTable before, EngineResult result, Date now, TimerStore.ClaimedTimer fired) {
         long version = journeys.save(session, doc, now);
-        timers.sync(session, doc.journeyKey(), entityKey, snap.timers());
+        // 004/FR-051: only the timers this event added, changed or removed (sla_timers mirrors the journey's table)
+        timers.syncChanges(session, doc.journeyKey(), entityKey, before, snap.timers());
         for (EntityMutation m : result.mutations()) {
             outbox.add(session, OutboxStore.TYPE_MUTATION, doc.journeyKey(), StoreCodec.toDocument(m), now);
         }
@@ -141,7 +151,7 @@ public final class JourneyUnitOfWork {
         for (SideEffect effect : sideEffects) {
             effect.apply(session, doc.journeyKey(), result, now);
             if (snap.state() != null) {
-                effect.afterEntity(session, doc.journeyKey(), entityKey, snap.state(), result, now);
+                effect.afterEntity(session, doc, entityKey, snap.state(), result, now);
             }
         }
         beforeCommit.accept(session);
