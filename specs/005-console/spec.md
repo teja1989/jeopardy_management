@@ -149,7 +149,7 @@
 - **FR-050:** `dev.sh console` MUST run the console locally (local login enabled) with the UI, documented in the local setup guide.
 - **FR-051:** `platform-tools views rebuild` MUST build missing `entity_views` from existing journeys, for journeys written before the read model existed (for example by a 004 engine).
 
-### Functional requirements: batch B (next PR)
+### Functional requirements: batch B1 (backend)
 - **FR-060:** Workflow Studio:
   - workflows, adapters, templates and order families are stored as drafts in MongoDB;
   - validate (dry-run);
@@ -162,6 +162,24 @@
 - **FR-065:** The assistant MUST be ported with its tools reading MongoDB and ClickHouse.
 - **FR-066:** Postgres, `services/jeopardy-api` and their compose services MUST be removed.
 
+### Functional requirements: batch B2 (attention and anomalies)
+
+Goal: every order, item and companion order is tracked, and anything that silently stops is caught.
+
+- **FR-070:** The console MUST detect silently stuck work, judged against the event-time watermark (never the wall clock, so a backlog raises nothing):
+  - **Stuck in a milestone:** a milestone in progress whose breach time passed by more than 50% of that step's SLA, with no event for the entity since the breach time.
+  - **Not started:** an open order or item with no milestone started 30 minutes after it was first seen.
+  - **No workflow:** an order or item tracked for 30 minutes without a matching workflow.
+- **FR-071:** The console MUST detect pipeline problems:
+  - **Engine lag:** the global watermark behind the wall clock (WARN 5 min, HIGH 15 min).
+  - **Dead letters:** new dead letters in the last 15 minutes (WARN 1, HIGH 50).
+  - **Outbox backlog:** notification or analytics rows unsent for 10 minutes (WARN 1, HIGH 500).
+  - **Source silent:** a LIVE lane with no records for 60 minutes (WARN).
+- **FR-072:** Every rule MUST be editable by ADMIN in the console (enabled, thresholds, severity), every change audited. ADMIN MUST be able to add rules: a count of tracked orders or items matching a structured filter (order type, item type, status, severity, milestone, error code, attribute) above WARN/HIGH thresholds. No free-form database queries.
+- **FR-073:** Detection MUST run on one console instance at a time (lease), keep one open anomaly per rule listing its subjects (orders, items or lanes, first 50 and the total), update it while it persists and resolve it when it clears. WRITE MAY acknowledge an anomaly.
+- **FR-074:** A rule reaching HIGH MUST page Teams once per rule (one card summarising the count and the first subjects), through the existing channels and alert rules, and again only if the rule clears and returns.
+- **FR-075:** The UI MUST be organised in five areas: Attention (Overview with the Attention panel), Orders, Work queues (fallouts and incidents), Insights (dashboards and trends), Admin (workflows, integrations, routing, anomaly rules, users). Global search stays at the top. The Attention panel MUST list open anomalies by severity with a link to each subject, refresh without a page reload, and make no API calls before sign-in.
+
 ### Key entities
 - **Entity view:** one per entity, flattened for queries (written by the engine).
 - **User:** someone who signed in, with roles from Azure AD.
@@ -173,6 +191,7 @@
 - **SC-001:** The samples, through the processor and the engine, are found by the console's queue search and shown in the journey view, with their fallouts in the work queue.
 - **SC-002:** A READ user can view and cannot change anything. A WRITE user can move a fallout. Only an ADMIN can change routing, alert channels and see users.
 - **SC-003:** A paging alert produces exactly one Teams delivery across two console instances. A UI update produces none.
+- **SC-005 (batch B2):** A stuck order, a not-started order, an order with no workflow and an engine stall are each shown in the Attention panel within two detection cycles, and a HIGH rule pages Teams once.
 - **SC-004 (batch B):** Every screen of today's UI works against the console, and Postgres is gone.
 
 ## Assumptions

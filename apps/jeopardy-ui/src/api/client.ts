@@ -43,6 +43,10 @@ import type {
   SseConnectionState,
   TimelineHistogramResponse,
   UiDeltaEvent,
+  AnomalyDto,
+  AnomalyRuleDto,
+  AnomalyRulesResponse,
+  AttentionResponse,
 } from './types';
 
 const API_BASE = '/api/v1';
@@ -984,4 +988,37 @@ export function clearFalloutMove(falloutId: string, reason: string): Promise<Fal
     method: 'POST',
     body: JSON.stringify({ teamId: null, reason }),
   });
+}
+
+
+// ---------------------------------------------------------------------------
+// Attention & anomalies (spec 005, batch B2)
+// ---------------------------------------------------------------------------
+
+export function getAttention(): Promise<AttentionResponse> {
+  return fetchJson<AttentionResponse>(`${API_BASE}/attention`);
+}
+
+export function acknowledgeAnomaly(anomalyId: string): Promise<AnomalyDto> {
+  return fetchJson<AnomalyDto>(`${API_BASE}/anomalies/${encodeURIComponent(anomalyId)}/acknowledge`, { method: 'POST' });
+}
+
+export function listAnomalyRules(): Promise<AnomalyRulesResponse> {
+  return fetchJson<AnomalyRulesResponse>(`${API_BASE}/admin/anomaly-rules`);
+}
+
+export function saveAnomalyRule(rule: Partial<AnomalyRuleDto> & { ruleId: string }): Promise<AnomalyRuleDto> {
+  const { ruleId, kind, name, enabled, warnAt, highAt, params, filter } = rule;
+  return fetchJson<AnomalyRuleDto>(`${API_BASE}/admin/anomaly-rules/${encodeURIComponent(ruleId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ kind, name, enabled, warnAt, highAt, params, filter }),
+  });
+}
+
+export function deleteAnomalyRule(ruleId: string): Promise<{ ruleId: string; deleted: boolean }> {
+  return fetchJson(`${API_BASE}/admin/anomaly-rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+}
+
+export function runAnomalyScan(): Promise<{ rules: number; firing: number; opened: number; resolved: number; paged: number; errors: string[] }> {
+  return fetchJson(`${API_BASE}/anomalies/scan`, { method: 'POST' });
 }

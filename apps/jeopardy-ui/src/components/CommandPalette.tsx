@@ -241,7 +241,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] transition"
               >
                 <ShieldAlert className="w-3.5 h-3.5 text-[#C5221F] dark:text-[#F28B82] shrink-0" />
-                <span>Fallouts &amp; Incidents</span>
+                <span>Work queues</span>
               </button>
               <button
                 type="button"

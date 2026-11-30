@@ -856,7 +856,7 @@ export const GuidePlaybookView: React.FC<GuidePlaybookViewProps> = ({
               onClick={() => onNavigate('fallouts')}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#FCE8E6] hover:bg-[#FAD2CF] dark:bg-[#3C1919] dark:hover:bg-[#4D2222] px-4 py-2 text-xs font-semibold text-[#C5221F] dark:text-[#F28B82] transition"
             >
-              Open Fallouts &amp; Incidents
+              Open Work queues
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1096,7 +1096,7 @@ export const GuidePlaybookView: React.FC<GuidePlaybookViewProps> = ({
                     event arrives within 15 minutes, the watchdog fires automatically — raising a{' '}
                     <code className="font-mono font-semibold">POST_FALLOUT_STALL</code> Jeopardy
                     alert and lighting up the <strong>Stalled Post-Resolve</strong> counter in
-                    Fallouts &amp; Incidents.
+                    Work queues.
                   </p>
                 </div>
               )}

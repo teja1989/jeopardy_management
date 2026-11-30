@@ -1,0 +1,201 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertOctagon, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
+import { acknowledgeAnomaly, getAttention } from '../api/client';
+import type { AnomalyDto, AttentionResponse } from '../api/types';
+
+const POLL_MS = 30_000;
+
+export interface AttentionPanelProps {
+  /** Opens an order or item in the Orders view. */
+  onOpenEntity: (entityKey: string) => void;
+  /** WRITE or ADMIN: may acknowledge. */
+  canAcknowledge: boolean;
+}
+
+/** Elapsed time, e.g. "under a minute", "12 min", "3.5 h", "2 d". */
+export function elapsed(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (mins < 1) return 'under a minute';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.round(mins / 6) / 10;
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
+}
+
+function measureLabel(a: AnomalyDto): string {
+  const n = Number.isInteger(a.measure) ? a.measure : Math.round(a.measure * 10) / 10;
+  return a.unit === 'minutes' ? `${n} min` : `${n}`;
+}
+
+/**
+ * What needs attention now (spec 005, FR-075): open anomalies, HIGH first. Refreshes every 30 s without a reload.
+ */
+export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, canAcknowledge }) => {
+  const [data, setData] = useState<AttentionResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [acking, setAcking] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await getAttention());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load attention items');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(), POLL_MS);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  const ack = async (a: AnomalyDto) => {
+    setAcking(a.anomalyId);
+    try {
+      await acknowledgeAnomaly(a.anomalyId);
+      await load();
+    } finally {
+      setAcking(null);
+    }
+  };
+
+  const items = data?.anomalies ?? [];
+  const allClear = data !== null && items.length === 0;
+
+  return (
+    <section
+      aria-labelledby="attention-heading"
+      className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-5 sm:p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h2 id="attention-heading" className="font-display text-base font-bold text-[#1F1F1F] dark:text-white">
+            Needs attention
+          </h2>
+          {data && data.high > 0 && (
+            <span className="rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-2.5 py-0.5 text-xs font-semibold text-[#C5221F] dark:text-[#F28B82]">
+              {data.high} high
+            </span>
+          )}
+          {data && data.warn > 0 && (
+            <span className="rounded-full bg-[#FEF7E0] dark:bg-[#332609] px-2.5 py-0.5 text-xs font-semibold text-[#B06000] dark:text-[#FDD663]">
+              {data.warn} warning
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE3EA] dark:border-[#3C4043] px-3 py-1 text-xs text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+          aria-label="Refresh attention items"
+        >
+          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          {data ? (elapsed(data.generatedAt) === 'under a minute' ? 'Checked just now' : `Checked ${elapsed(data.generatedAt)} ago`) : 'Refresh'}
+        </button>
+      </div>
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-[#C5221F] dark:text-[#F28B82]">
+          {error}
+        </p>
+      )}
+
+      {allClear && (
+        <div className="mt-4 flex items-center gap-2 text-sm text-[#137333] dark:text-[#81C995]">
+          <CheckCircle2 className="w-4 h-4" />
+          Nothing needs attention: no stuck orders and the pipeline is healthy.
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <ul className="mt-4 divide-y divide-[#EEF1F5] dark:divide-[#2A2C2E]">
+          {items.map((a) => {
+            const high = a.severity === 'HIGH';
+            const expanded = open[a.anomalyId] ?? high;
+            const entities = a.subjects.filter((s) => s.type === 'ENTITY');
+            const others = a.subjects.filter((s) => s.type !== 'ENTITY');
+            return (
+              <li key={a.anomalyId} className="py-3">
+                <div className="flex flex-wrap items-start gap-3">
+                  <span
+                    className={`mt-0.5 shrink-0 ${high ? 'text-[#C5221F] dark:text-[#F28B82]' : 'text-[#B06000] dark:text-[#FDD663]'}`}
+                    aria-label={high ? 'High severity' : 'Warning'}
+                  >
+                    {high ? <AlertOctagon className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOpen((o) => ({ ...o, [a.anomalyId]: !expanded }))}
+                    className="flex-1 min-w-0 text-left"
+                    aria-expanded={expanded}
+                  >
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-sm font-semibold text-[#1F1F1F] dark:text-white">{a.name}</span>
+                      <span className="font-display text-sm font-bold tabular-nums text-[#1F1F1F] dark:text-white">
+                        {measureLabel(a)}
+                      </span>
+                      <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">open for {elapsed(a.openedAt)}</span>
+                      {a.status === 'ACKNOWLEDGED' && (
+                        <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">· acknowledged by {a.acknowledgedBy}</span>
+                      )}
+                      {a.pagedAt && <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">· Teams paged</span>}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1 text-xs text-[#444746] dark:text-[#C4C7C5]">
+                      {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                      {a.detail}
+                    </div>
+                  </button>
+                  {canAcknowledge && a.status === 'OPEN' && (
+                    <button
+                      type="button"
+                      disabled={acking === a.anomalyId}
+                      onClick={() => void ack(a)}
+                      className="rounded-full border border-[#DDE3EA] dark:border-[#3C4043] px-3 py-1 text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] disabled:opacity-50"
+                    >
+                      Acknowledge
+                    </button>
+                  )}
+                </div>
+                {expanded && (entities.length > 0 || others.length > 0) && (
+                  <div className="mt-2 ml-8 flex flex-wrap gap-1.5">
+                    {entities.slice(0, 12).map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        title={s.detail ?? undefined}
+                        onClick={() => onOpenEntity(s.key)}
+                        className="rounded-md bg-[#E8F0FE] dark:bg-[#004A77]/50 px-2 py-0.5 font-mono text-[11px] text-[#1967D2] dark:text-[#C2E7FF] hover:underline"
+                      >
+                        {s.key}
+                      </button>
+                    ))}
+                    {a.total > Math.min(12, entities.length) && entities.length > 0 && (
+                      <span className="px-1 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                        and {a.total - Math.min(12, entities.length)} more
+                      </span>
+                    )}
+                    {others.map((s) => (
+                      <span
+                        key={s.type + s.key}
+                        className="rounded-md bg-[#F1F3F4] dark:bg-[#2A2C2E] px-2 py-0.5 text-[11px] text-[#444746] dark:text-[#C4C7C5]"
+                      >
+                        <span className="font-mono">{s.key}</span>
+                        {s.detail ? ` · ${s.detail}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+};

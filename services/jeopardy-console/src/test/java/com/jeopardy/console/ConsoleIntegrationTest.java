@@ -111,6 +111,7 @@ class ConsoleIntegrationTest {
         r.add("jeopardy.console.alerts.channel-key", () -> "integration-test-channel-key-0123456789");
         r.add("jeopardy.console.alerts.allowed-hosts", () -> "localhost");
         r.add("jeopardy.incidents.enabled", () -> "false"); // the test runs the scan itself
+        r.add("jeopardy.anomalies.enabled", () -> "false");
     }
 
     @LocalServerPort
@@ -449,5 +450,124 @@ class ConsoleIntegrationTest {
                 .path("status").asText()).isEqualTo("RESOLVED");
         assertThat(JSON.readTree(get("/api/v1/incidents", Role.READ).body())).isEmpty();
         assertThat(db.getCollection("incidents").find(new Document("_id", id)).first().containsKey("activeFingerprint")).isFalse();
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("005/SC-005 stuck, not-started and unworkflowed orders reach the Attention panel; a HIGH rule pages Teams once and resolves when cleared (005/FR-070, 005/FR-072, 005/FR-073, 005/FR-074)")
+    void attentionAndAnomalies() throws Exception {
+        MongoDatabase db = mongo.getDatabase(DB);
+        // The test engine has idle partitions, so its global watermark may not exist yet; it only ever moves forward.
+        db.getCollection("watermarks").updateOne(new Document("_id", "global|" + JOURNEY_TOPIC),
+                new Document("$max", new Document("watermark", new Date(System.currentTimeMillis() - 120_000)))
+                        .append("$set", new Document("updatedAt", new Date())), new com.mongodb.client.model.UpdateOptions().upsert(true));
+        long wm = db.getCollection("watermarks").find(new Document("_id", "global|" + JOURNEY_TOPIC)).first().getDate("watermark").getTime();
+        Date now = new Date();
+        Date twoHoursAgo = new Date(now.getTime() - 7_200_000);
+        // In progress since wm-3h, breach at wm-2h (SLA 1 h), silent since: stuck (grace 50% => wm-1.5h has passed)
+        db.getCollection("entity_views").insertMany(List.of(
+                new Document("_id", "ANOM-STUCK").append("journeyKey", "ANOM-STUCK").append("orderType", "ANOM_TEST")
+                        .append("blueprintId", "bp").append("status", "IN_PROGRESS").append("createdAt", twoHoursAgo).append("updatedAt", now)
+                        .append("lastEventTime", new Date(wm - 10_800_000))
+                        .append("milestones", List.of(new Document("milestoneId", "S1").append("displayName", "Port-in").append("status", "IN_PROGRESS")
+                                .append("startedAt", new Date(wm - 10_800_000)).append("slaBreachAt", new Date(wm - 7_200_000)))),
+                // breached only 10 minutes ago on a 1 h SLA: not yet "silent"
+                new Document("_id", "ANOM-RECENT").append("journeyKey", "ANOM-RECENT").append("orderType", "OTHER").append("blueprintId", "bp")
+                        .append("createdAt", twoHoursAgo).append("updatedAt", now).append("lastEventTime", new Date(wm - 4_200_000))
+                        .append("milestones", List.of(new Document("milestoneId", "S1").append("status", "BREACHED")
+                                .append("startedAt", new Date(wm - 4_200_000)).append("slaBreachAt", new Date(wm - 600_000)))),
+                new Document("_id", "ANOM-NOSTART").append("journeyKey", "ANOM-NOSTART").append("orderType", "ANOM_TEST").append("blueprintId", "bp")
+                        .append("createdAt", twoHoursAgo).append("updatedAt", now)
+                        .append("milestones", List.of(new Document("milestoneId", "S1").append("status", "PENDING"))),
+                new Document("_id", "ANOM-NOWF").append("journeyKey", "ANOM-NOWF").append("orderType", "ANOM_TEST")
+                        .append("createdAt", twoHoursAgo).append("updatedAt", now)));
+
+        // ADMIN adds a custom rule; bad input and other roles are refused
+        assertThat(write("PUT", "/api/v1/admin/anomaly-rules/anom-test", Role.WRITE, "{}").statusCode()).isEqualTo(403);
+        assertThat(write("PUT", "/api/v1/admin/anomaly-rules/anom-test", Role.ADMIN,
+                "{\"name\":\"x\",\"highAt\":1,\"filter\":{\"$where\":\"1\"}}").statusCode()).as("unknown filter field").isEqualTo(400);
+        HttpResponse<String> rule = write("PUT", "/api/v1/admin/anomaly-rules/anom-test", Role.ADMIN,
+                "{\"name\":\"ANOM_TEST orders open\",\"highAt\":1,\"filter\":{\"orderType\":\"ANOM_TEST\"}}");
+        assertThat(rule.statusCode()).as(rule.body()).isEqualTo(200);
+        assertThat(JSON.readTree(rule.body()).path("enabled").asBoolean()).as("enabled unless said otherwise").isTrue();
+        assertThat(db.getCollection("anomaly_rule_history").countDocuments(new Document("ruleId", "anom-test"))).isEqualTo(1);
+
+        int hitsBefore = WEBHOOK_HITS.get();
+        JsonNode scan = JSON.readTree(write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null).body());
+        assertThat(scan.path("errors")).isEmpty();
+        assertThat(scan.path("paged").asInt()).as("only the HIGH custom rule pages").isEqualTo(1);
+        await(() -> WEBHOOK_HITS.get() == hitsBefore + 1, "one anomaly card");
+
+        JsonNode attention = JSON.readTree(get("/api/v1/attention", Role.READ).body());
+        java.util.Map<String, JsonNode> byRule = new java.util.HashMap<>();
+        attention.path("anomalies").forEach(a -> byRule.put(a.path("ruleId").asText(), a));
+        assertThat(byRule.get("stuck-in-milestone").path("subjects").toString()).contains("ANOM-STUCK").doesNotContain("ANOM-RECENT");
+        assertThat(byRule.get("not-started").path("subjects").toString()).contains("ANOM-NOSTART");
+        assertThat(byRule.get("no-workflow").path("subjects").toString()).contains("ANOM-NOWF");
+        assertThat(byRule.get("anom-test").path("severity").asText()).isEqualTo("HIGH");
+        assertThat(byRule.get("anom-test").path("total").asInt()).isEqualTo(3);
+        assertThat(attention.path("anomalies").get(0).path("severity").asText()).as("HIGH first").isEqualTo("HIGH");
+
+        // still firing: updated, not paged again
+        JsonNode again = JSON.readTree(write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null).body());
+        assertThat(again.path("paged").asInt()).isZero();
+        assertThat(again.path("opened").asInt()).isZero();
+
+        String id = byRule.get("anom-test").path("anomalyId").asText();
+        assertThat(write("POST", "/api/v1/anomalies/" + id + "/acknowledge", Role.READ, null).statusCode()).isEqualTo(403);
+        assertThat(JSON.readTree(write("POST", "/api/v1/anomalies/" + id + "/acknowledge", Role.WRITE, null).body())
+                .path("acknowledgedBy").asText()).isEqualTo("write@example.com");
+
+        // cleared: resolved, and the rule pages again only if it comes back
+        db.getCollection("entity_views").deleteMany(new Document("_id", new Document("$regex", "^ANOM-")));
+        JsonNode cleared = JSON.readTree(write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null).body());
+        assertThat(cleared.path("resolved").asInt()).isGreaterThanOrEqualTo(4);
+        assertThat(JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies").toString())
+                .doesNotContain("anom-test").doesNotContain("stuck-in-milestone");
+        assertThat(write("DELETE", "/api/v1/admin/anomaly-rules/stuck-in-milestone", Role.ADMIN, null).statusCode())
+                .as("built-in rules are disabled, not deleted").isEqualTo(400);
+    }
+
+    @Test
+    @Order(7)
+    @DisplayName("005/FR-071 pipeline checks: engine lag, new dead letters, undelivered outbox rows and a silent live lane; thresholds editable (005/FR-072)")
+    void pipelineHealth() throws Exception {
+        MongoDatabase db = mongo.getDatabase(DB);
+        Date now = new Date();
+        // a second journey topic whose watermark stalled 20 minutes ago: the engine is behind
+        db.getCollection("watermarks").insertOne(new Document("_id", "global|jeopardy.stalled.cit")
+                .append("watermark", new Date(now.getTime() - 1_200_000)).append("updatedAt", new Date(now.getTime() - 1_200_000)));
+        db.getCollection("dead_letters").insertOne(new Document("_id", "pl-dl-1").append("laneId", "orders")
+                .append("stage", "PARSE").append("reason", "Malformed JSON").append("status", "PARKED").append("createdAt", now));
+        db.getCollection("outbox").insertOne(new Document("_id", "pl-ob-1").append("type", "NOTIFICATION").append("journeyKey", "X")
+                .append("state", "PENDING").append("createdAt", new Date(now.getTime() - 1_800_000)));
+        db.getCollection("topic_lanes").insertOne(new Document("_id", "pl-silent").append("topic", "domain.silent.events")
+                .append("mode", "LIVE").append("enabled", true).append("consumers", 1).append("maxPollRecords", 100)
+                .append("maxFetchBytes", 1_048_576).append("startFrom", "latest").append("revision", 1L)
+                .append("updatedAt", new Date(now.getTime() - 7_200_000)));
+        db.getCollection("lane_stats").insertOne(new Document("_id", "pl-silent").append("updatedAt", new Date(now.getTime() - 7_200_000)));
+
+        write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null);
+        java.util.Map<String, JsonNode> byRule = new java.util.HashMap<>();
+        JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies").forEach(a -> byRule.put(a.path("ruleId").asText(), a));
+        assertThat(byRule.get("engine-lag").path("severity").asText()).as("20 min behind").isEqualTo("HIGH");
+        assertThat(byRule.get("dead-letters").path("subjects").toString()).contains("pl-dl-1");
+        assertThat(byRule.get("outbox-backlog").path("subjects").toString()).contains("NOTIFICATION");
+        assertThat(byRule.get("source-silent").path("subjects").toString()).contains("pl-silent");
+
+        // ADMIN raises the lag thresholds: the same 20 minutes is now only a warning
+        assertThat(write("PUT", "/api/v1/admin/anomaly-rules/engine-lag", Role.ADMIN,
+                "{\"name\":\"Journey engine behind\",\"warnAt\":10,\"highAt\":60}").statusCode()).isEqualTo(200);
+        write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null);
+        JsonNode lag = null;
+        for (JsonNode a : JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies")) {
+            if (a.path("ruleId").asText().equals("engine-lag")) {
+                lag = a;
+            }
+        }
+        assertThat(lag.path("severity").asText()).isEqualTo("WARN");
+        assertThat(JSON.readTree(get("/api/v1/admin/anomaly-rules", Role.ADMIN).body()).path("rules").toString())
+                .contains("\"kind\":\"ENGINE_LAG\"").contains("\"warnAt\":10.0");
+        db.getCollection("watermarks").deleteOne(new Document("_id", "global|jeopardy.stalled.cit"));
     }
 }

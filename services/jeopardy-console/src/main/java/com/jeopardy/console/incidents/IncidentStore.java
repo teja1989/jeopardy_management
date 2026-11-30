@@ -40,28 +40,10 @@ public class IncidentStore {
 
     private final MongoCollection<Document> incidents;
     private final MongoCollection<Document> fallouts;
-    private final MongoCollection<Document> leases;
 
     public IncidentStore(MongoDatabase db) {
         this.incidents = db.getCollection("incidents");
         this.fallouts = db.getCollection("fallouts");
-        this.leases = db.getCollection("console_leases");
-    }
-
-    /** One console instance runs the scan at a time: a lease that expires, so a stopped instance never blocks it. */
-    public boolean tryLease(String name, String owner, Duration ttl, Instant now) {
-        try {
-            Document d = leases.findOneAndUpdate(
-                    Filters.and(Filters.eq("_id", name), Filters.or(Filters.lt("until", Date.from(now)), Filters.eq("owner", owner))),
-                    Updates.combine(Updates.set("owner", owner), Updates.set("until", Date.from(now.plus(ttl)))),
-                    new FindOneAndUpdateOptions().upsert(true).returnDocument(ReturnDocument.AFTER));
-            return d != null && owner.equals(d.getString("owner"));
-        } catch (MongoWriteException e) {
-            if (e.getError().getCategory() == ErrorCategory.DUPLICATE_KEY) {
-                return false; // held by another instance
-            }
-            throw e;
-        }
     }
 
     /**

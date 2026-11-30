@@ -30,6 +30,8 @@ import { FalloutWorkQueue } from './fallouts/FalloutWorkQueue';
 import { RefreshingOverlay } from './RefreshingOverlay';
 
 export interface FalloutsIncidentsViewProps {
+  /** work: queue and incidents (Work queues area); insights: trends only (Insights area). */
+  mode?: 'work' | 'insights';
   onInspectOrders: (target: DashboardDrilldownTarget) => void;
   isAdminAuthenticated?: boolean;
   /** Signed-in admin/operator: may move fallouts between teams. */
@@ -46,6 +48,7 @@ function prettifyLabel(raw: string): string {
 }
 
 export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
+  mode = 'work',
   onInspectOrders,
   isAdminAuthenticated = false,
   canMoveFallouts = false,
@@ -184,14 +187,15 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
 
   // Three jobs, three tabs: what to work on (agents), what is on fire (leads), are we improving (weekly).
   type Tab = 'queue' | 'incidents' | 'trends';
-  const [tab, setTabState] = useState<Tab>(() => {
+  const [workTab, setTabState] = useState<Tab>(() => {
     try {
       const saved = window.localStorage.getItem('jeopardy-fallouts-tab');
-      return saved === 'incidents' || saved === 'trends' ? saved : 'queue';
+      return saved === 'incidents' ? saved : 'queue';
     } catch {
       return 'queue';
     }
   });
+  const tab: Tab = mode === 'insights' ? 'trends' : workTab;
   const [queuePreset, setQueuePreset] = useState<{ errorCode: string; nonce: number } | null>(null);
   const setTab = (t: Tab) => {
     // The work queue remounts per tab visit; a stale incident preset must not re-apply on a manual tab switch.
@@ -211,7 +215,7 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[#1F1F1F] dark:text-white">
-            Fallouts &amp; Incidents
+            {mode === 'insights' ? 'Insights' : 'Work queues'}
           </h1>
           <p className="mt-0.5 text-sm text-[#5F6368] dark:text-[#9AA0A6]">
             {tab === 'queue'
@@ -252,12 +256,11 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
         </div>
       </div>
 
-      <div role="tablist" aria-label="Fallouts and incidents views" className="flex gap-1 border-b border-[#E0E6F0] dark:border-[#333639]">
+      {mode === 'work' && <div role="tablist" aria-label="Fallouts and incidents views" className="flex gap-1 border-b border-[#E0E6F0] dark:border-[#333639]">
         {(
           [
             ['queue', 'Work queue', recovery ? recovery.openFallouts : null],
             ['incidents', 'Incidents', activeIncidents.length],
-            ['trends', 'Trends', null],
           ] as const
         ).map(([id, label, count]) => (
           <button
@@ -284,7 +287,7 @@ export const FalloutsIncidentsView: React.FC<FalloutsIncidentsViewProps> = ({
             )}
           </button>
         ))}
-      </div>
+      </div>}
 
       {tab === 'queue' && (
         <FalloutWorkQueue
