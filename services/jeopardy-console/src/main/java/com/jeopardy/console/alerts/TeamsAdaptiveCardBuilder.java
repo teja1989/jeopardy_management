@@ -77,6 +77,45 @@ public class TeamsAdaptiveCardBuilder {
 
 
     /**
+     * Builds a high-impact Clustered Incident Adaptive Card (Anti-Alert-Storm).
+     */
+    public Map<String, Object> buildIncidentClusterCard(com.jeopardy.console.incidents.IncidentDto inc) {
+        String sev = safe(inc.severity(), "HIGH").toUpperCase();
+        String style = "CRITICAL".equals(sev) ? "attention" : "warning";
+        String badge = "🔥 ACTIVE INCIDENT CLUSTER · " + sev + " ("
+                + String.format("%.1fx normal", inc.spikeMultiplier()) + ")";
+
+        List<Map<String, Object>> facts = new ArrayList<>();
+        facts.add(fact("Incident ID", inc.incidentId()));
+        facts.add(fact("Impacted Orders", inc.impactedEntityCount() + " orders"));
+        facts.add(fact("Spike Rate", String.format("%.1fx vs baseline (5m: %d vs avg %.1f)",
+                inc.spikeMultiplier(), inc.current5mCount(), inc.baseline5mAvg())));
+        facts.add(fact("Error Code", safe(inc.errorCode(), "UNKNOWN")));
+        facts.add(fact("Failing Step", safe(inc.templateId(), "UNKNOWN")));
+        facts.add(fact("Order Type", safe(inc.orderType(), "ALL")));
+        if (inc.sampleEntityKeys() != null && !inc.sampleEntityKeys().isEmpty()) {
+            facts.add(fact("Sample Orders", String.join(", ", inc.sampleEntityKeys())));
+        }
+
+        List<Map<String, Object>> body = new ArrayList<>();
+        body.add(headerBanner(badge, style, inc.title()));
+        body.add(textBlock(
+                "Alert-Storm Suppression is ACTIVE: individual per-order alerts matching this failure pattern are automatically suppressed while this incident remains open.",
+                false, "accent", true));
+        body.add(Map.of("type", "FactSet", "facts", facts));
+
+        List<Map<String, Object>> actions = new ArrayList<>();
+        actions.add(openUrlAction("Inspect Incident in Overview", uiBaseUrl));
+        if (inc.sampleEntityKeys() != null && !inc.sampleEntityKeys().isEmpty()) {
+            String first = inc.sampleEntityKeys().get(0);
+            actions.add(openUrlAction("Track Sample Order (" + first + ")",
+                    uiBaseUrl + "/?entityKey=" + encode(first)));
+        }
+
+        return wrapTeamsEnvelope(buildCardBody(body, actions));
+    }
+
+    /**
      * Builds a clean verification Adaptive Card for the 1-click "Send Test Card" button.
      */
     public Map<String, Object> buildTestCard(String channelName, String triggeredBy) {

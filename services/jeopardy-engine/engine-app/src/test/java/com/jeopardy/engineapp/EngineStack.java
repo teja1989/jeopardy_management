@@ -91,7 +91,7 @@ final class EngineStack {
                     new EngineProperties.Relay(Duration.ofMillis(100), Duration.ofSeconds(30), 500),
                     new EngineProperties.Retry(Duration.ofMillis(500), Duration.ofSeconds(30), 100, Duration.ofHours(1)),
                     new EngineProperties.Routing("UNASSIGNED", Duration.ofSeconds(30)),
-                    new EngineProperties.Analytics(true),
+                    EngineProperties.Analytics.rowsOnly(true),
                     new EngineProperties.Actuator("ops", "secret"),
                     Duration.ofSeconds(1));
         }

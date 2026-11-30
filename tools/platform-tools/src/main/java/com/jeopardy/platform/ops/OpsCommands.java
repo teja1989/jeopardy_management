@@ -151,32 +151,48 @@ public final class OpsCommands {
 
     // ------------------------------------------------------------------ config
 
-    /** {@code config publish --dir=config}: validates and publishes, skipping when the content is unchanged. */
-    public int configPublish(Path dir, boolean dryRun) throws IOException {
+    /**
+     * {@code config publish --dir=config [--force] [--dry-run]} (spec 005, FR-061). The YAML in git holds defaults;
+     * MongoDB, edited in the console's Workflow Studio, takes precedence. Items MongoDB doesn't have yet are imported
+     * from the YAML (an item already there is left alone unless {@code --force}, which saves the YAML as a new
+     * version); then the bundle is assembled from MongoDB, validated and published, unless it is unchanged.
+     */
+    public int configPublish(Path dir, boolean dryRun, boolean force) throws Exception {
         new SchemaManager().apply(db);
-        ConfigStore config = new ConfigStore(db);
-        Optional<ConfigStore.Publication> latest = config.latest();
-        int next = latest.map(p -> p.bundleVersion() + 1).orElse(1);
+        com.jeopardy.engine.store.config.StudioStore studio = new com.jeopardy.engine.store.config.StudioStore(db);
         ConfigBundleBuilder.Bundle b;
         try {
-            b = ConfigBundleBuilder.build(dir, next, actor);
+            b = ConfigBundleBuilder.build(dir, 0, actor);
         } catch (ConfigBundleBuilder.InvalidConfigException e) {
             out.println(e.getMessage());
             out.println("Nothing published.");
             return 2;
         }
-        out.printf("Bundle: %d adapters, %d templates, %d blueprints, %d order types (%d KB)%n", b.adapters(),
-                b.templates(), b.blueprints(), b.orderTypes(), b.json().length() / 1024);
-        if (latest.isPresent() && b.contentHash().equals(ConfigBundleBuilder.contentHashOf(latest.get().bundleJson()))) {
-            out.println("Unchanged since v" + latest.get().bundleVersion() + ": nothing published.");
-            return 0;
-        }
+        out.printf("YAML: %d adapters, %d templates, %d workflows, %d order types%n", b.adapters(), b.templates(),
+                b.blueprints(), b.orderTypes());
         if (dryRun) {
-            out.println("Dry run: would publish v" + next + ".");
+            out.println("Dry run: the YAML validates. MongoDB items take precedence; nothing was imported or published.");
             return 0;
         }
-        config.publish(next, b.json(), actor, new Date());
-        out.println("Published v" + next + ". Running processors pick it up within their bundle refresh (30 s).");
+        java.util.Map<String, Integer> imported = studio.importMissing(b.json(), actor, "yaml", force);
+        out.println((force ? "Imported from YAML (forced, new versions): " : "Imported from YAML (missing in MongoDB only): ") + imported);
+        if (!force && imported.getOrDefault("keptFromMongo", 0) > 0) {
+            out.println("MongoDB takes precedence: " + imported.get("keptFromMongo")
+                    + " item(s) already in MongoDB were left as they are (use --force to add the YAML as new versions).");
+        }
+        int next = studio.nextBundleVersion();
+        com.jeopardy.engine.store.config.StudioStore.Assembly a = studio.assemble(next, actor);
+        if (!a.valid()) {
+            a.problems().forEach(p -> out.println("  - " + p));
+            out.println("Nothing published.");
+            return 2;
+        }
+        if (studio.latestContentHash().filter(h -> h.equals(a.contentHash())).isPresent()) {
+            out.println("Unchanged since the latest publication: nothing published.");
+            return 0;
+        }
+        studio.publish(a, next, actor, "cli", java.util.Map.of("imported", imported));
+        out.println("Published v" + next + " " + a.counts() + ". Running apps pick it up within their bundle refresh (30 s).");
         return 0;
     }
 

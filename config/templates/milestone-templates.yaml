@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 2: Reusable Milestone Template Library (Define Once, Reuse Everywhere)
 # Stored in PostgreSQL `config_milestone_templates` and hot-reloaded to Flink.

@@ -4,7 +4,7 @@
 
 **Test scope (agreed):**
 - **Batch A:** lean; one console integration test on real MongoDB and Kafka with the real engine in front, plus unit tests for the security pieces. Two old pure-logic tests are reused (`JourneyServiceTest`, `SseHubTest`).
-- **Batch B:** its requirements are marked `manual: batch B` below until that PR delivers and tests them.
+- **Batch B (005b-1):** delivered and tested below. The UX rework (navigation, Attention panel, anomaly detectors) is 005b-2.
 
 ## Batch A
 - [x] T001 Engine read model: `EntityViewStore` side effect (one flat view per entity, in the event's transaction); `schema.json` v4 (`entity_views`, `users`)
@@ -51,14 +51,14 @@
 | FR-041 | manual: local stack 2026-11-30, batch B screens show "coming in the next release" and `/auth/me` lists the features |
 | FR-050 | `EngineV2RepositoryTest#consoleRunsLocally` |
 | FR-051 | manual: local stack 2026-11-30, `views rebuild` built 7 views from journeys written by the 004 engine |
-| FR-060 | manual: batch B |
-| FR-061 | manual: batch B |
-| FR-062 | manual: batch B |
-| FR-063 | manual: batch B |
-| FR-064 | manual: batch B |
-| FR-065 | manual: batch B |
-| FR-066 | manual: batch B |
+| FR-060 | `ConsoleIntegrationTest#workflowStudio`, `StudioStoreIntegrationTest` |
+| FR-061 | `StudioStoreIntegrationTest` (MongoDB wins, `--force` adds a version), `ConsoleIntegrationTest#workflowStudio`; `config/README.md` and YAML headers |
+| FR-062 | `AnalyticsRowsTest` (rows match the ClickHouse columns), `EnginePropertiesBindingTest` (shipped config binds); manual: local stack 2026-11-30, 8 outbox rows written to ClickHouse after a failed attempt kept them |
+| FR-063 | `AnalyticsQueryBuilderTest`, `JourneyScopeQueryTest` (reused); manual: dashboards on the local stack |
+| FR-064 | `ConsoleIntegrationTest#incidentsAndAssistant` |
+| FR-065 | `AssistantServiceTest` (reused), `ConsoleIntegrationTest#incidentsAndAssistant` |
+| FR-066 | manual: `services/jeopardy-api`, Postgres compose services, CI job and CF manifests removed; `grep -ri postgres` finds only history notes |
 | SC-001 | `ConsoleIntegrationTest#journeysAndFalloutsAreServed` |
 | SC-002 | `ConsoleIntegrationTest#rolesAreEnforced` |
 | SC-003 | `ConsoleIntegrationTest#alertsDeliveredOnce` |
-| SC-004 | manual: batch B |
+| SC-004 | manual: local stack 2026-11-30, every UI screen opened in Chromium against the console (none 'coming soon'), every screen's API 200, engine filled ClickHouse from the outbox, dashboards read it; Postgres removed |

@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 3: Journey Blueprint — Consumer & Enterprise Mobile Port-In
 # Demonstrates carrier-segmented Tier-2 SLA fallbacks (Verizon 5m vs.

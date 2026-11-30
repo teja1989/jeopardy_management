@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 1: Event Adapters — Downstream Domain Systems
 # Covers: Fraud, Payment, Fulfillment, Provisioning, and Billing Kafka topics.

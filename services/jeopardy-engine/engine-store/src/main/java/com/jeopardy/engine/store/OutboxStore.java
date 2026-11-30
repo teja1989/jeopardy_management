@@ -71,6 +71,18 @@ public final class OutboxStore {
         return out;
     }
 
+    /** Marks every message still claimed by its owner as SENT, in one round trip. @return how many */
+    public long markAllSent(List<Message> messages, Date sentAt) {
+        if (messages.isEmpty()) {
+            return 0;
+        }
+        String owner = messages.get(0).owner();
+        return outbox.updateMany(Filters.and(Filters.in("_id", messages.stream().map(Message::id).toList()),
+                        Filters.eq("state", "CLAIMED"), Filters.eq("leaseOwner", owner)),
+                Updates.combine(Updates.set("state", "SENT"), Updates.set("sentAt", sentAt), Updates.unset("leaseUntil")))
+                .getModifiedCount();
+    }
+
     /** Messages not yet sent (pending or claimed) of one type. */
     public long unsentCount(String type) {
         return outbox.countDocuments(Filters.and(Filters.in("state", "PENDING", "CLAIMED"), Filters.eq("type", type)));

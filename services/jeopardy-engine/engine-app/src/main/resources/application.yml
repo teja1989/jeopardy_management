@@ -15,9 +15,9 @@ spring:
       kv:
         enabled: true
         backend: secret
-        # secret/jeopardy/<env>/{kafka,engine} (deploy/vault/README.md)
+        # secret/jeopardy/<env>/{kafka,clickhouse,engine} (deploy/vault/README.md)
         default-context: jeopardy/${JEOPARDY_ENV:local}/engine
-        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/engine
+        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/clickhouse,jeopardy/${JEOPARDY_ENV:local}/engine
         profile-separator: "-"
 
 server:
@@ -62,6 +62,15 @@ jeopardy:
       refresh: 30s
     analytics:
       enabled: ${ANALYTICS_OUTBOX_ENABLED:true}
+      # Drains the rows into ClickHouse (spec 005, FR-062). Off: rows wait in the outbox.
+      writer-enabled: ${ANALYTICS_WRITER_ENABLED:true}
+      url: ${CLICKHOUSE_URL:${url:http://localhost:8123}}
+      username: ${CLICKHOUSE_USER:${username:jeopardy}}
+      password: ${CLICKHOUSE_PASSWORD:${password:}}
+      database: jeopardy
+      interval: 2s
+      batch-size: 1000
+      lease: 60s
     actuator:
       username: ${ACTUATOR_USERNAME:ops}
       password: ${ACTUATOR_PASSWORD:${actuator-password:}}

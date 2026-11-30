@@ -32,9 +32,8 @@ It tells you exactly what's missing, and which ports (29092, 27017, 8123, 9000, 
 `up` does the following:
 1. Starts the containers and waits until each one is healthy.
 2. Applies the MongoDB schema from `db/mongo/schema.json`, using the same script the DBAs run.
-3. Runs the Postgres migrations for the current API.
-4. Creates the OMS source topics.
-5. Creates the Jeopardy topics with the real `platform-tools topics` command (from `infra/msk/topics.local.json`).
+3. Creates the OMS source topics.
+4. Creates the Jeopardy topics with the real `platform-tools topics` command (from `infra/msk/topics.local.json`).
 
 Optional extras:
 - `--tools` adds Kafka UI on http://localhost:8085.
@@ -45,7 +44,6 @@ Optional extras:
 | Kafka (KRaft, plaintext) | `localhost:29092` | AWS MSK over TLS |
 | MongoDB 6.0, single-node replica set | `mongodb://localhost:27017/?replicaSet=rs0&directConnection=true` | enterprise MongoDB 6.0 |
 | ClickHouse | `http://localhost:8123`, user `jeopardy` / `jeopardy` | ClickHouse on VMs |
-| Postgres | `localhost:5432/jeopardy`, user `jeopardy` / `jeopardy` | none: only the current API uses it, until spec 005 |
 
 MongoDB runs as a replica set because the engine uses multi-document transactions, which a standalone server doesn't support. Use `directConnection=true` from your machine, so drivers and Compass don't try to resolve the container's internal host name.
 
@@ -57,8 +55,7 @@ MongoDB runs as a replica set because the engine uses multi-document transaction
 ./scripts/dev.sh engine      # jeopardy-engine on http://localhost:8082 (actuator user ops / password local)
 ./scripts/dev.sh console     # jeopardy-console with the UI on http://localhost:8083 (sign in admin / admin123, local only)
 ./scripts/dev.sh produce     # send the synthetic OMS samples in samples/oms to the source topics
-./scripts/dev.sh api         # current API on http://localhost:8080, local sign-in admin / admin123
-./scripts/dev.sh ui          # React UI on http://localhost:5173, proxies /api to :8080
+./scripts/dev.sh ui          # React UI dev server on http://localhost:5173, proxies /api to the console on :8083
 ```
 
 **See the event processor work:**
@@ -100,7 +97,20 @@ MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
   java -jar tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar views rebuild
 ```
 
-Dashboards, Workflow Studio, Incidents and the assistant show "coming in the next release" until spec 005 batch B.
+**Workflow Studio** edits adapters, templates and workflows in MongoDB (ADMIN). Publishing validates the whole bundle
+and records who published it; the processor and engine pick it up within 30 seconds. MongoDB takes precedence over the
+YAML in `config/` (see `config/README.md`); download the active config as YAML from the studio to commit it.
+
+**Dashboards** read ClickHouse, which the engine fills from its outbox (`analytics.writer-enabled`, on locally). Live
+counts (open fallouts, queues) read MongoDB.
+
+**Incidents** group fallouts with the same step and error (3+ orders in 10 minutes, at twice the previous hour's rate)
+into one incident with one Teams card; order alerts for that pattern are suppressed while it is open. Locally,
+`POST /api/v1/incidents/simulate` (ADMIN) creates a synthetic one; it is disabled in every other environment.
+
+**The assistant** needs Azure OpenAI: set `AZURE_OPENAI_ENDPOINT` (https), `AZURE_OPENAI_DEPLOYMENT` and
+`AZURE_OPENAI_API_KEY` before `./scripts/dev.sh console`; in an environment the key is in Vault
+(`secret/jeopardy/<env>/console`, `azure-openai-api-key`). Without them it says it is not configured.
 
 ## Tests
 
@@ -124,7 +134,7 @@ mvn -B -f pom.xml -pl services/jeopardy-engine/engine-store -am verify
 |---|---|
 | `./scripts/dev.sh schema` / `schema verify` | Re-apply, or check, the MongoDB schema after editing `db/mongo/schema.json` |
 | `./scripts/dev.sh topics` | Create or check the Jeopardy topics |
-| `./scripts/dev.sh logs mongo` | Follow one container's logs (`kafka`, `mongo`, `clickhouse`, `postgres`, …) |
+| `./scripts/dev.sh logs mongo` | Follow one container's logs (`kafka`, `mongo`, `clickhouse`, …) |
 | `./scripts/dev.sh build` | Build all Java modules without tests |
 | `./scripts/dev.sh down` | Stop everything; data is kept |
 | `./scripts/dev.sh reset` | Stop everything and **delete** local data (asks you to type `reset`) |
@@ -133,7 +143,7 @@ mvn -B -f pom.xml -pl services/jeopardy-engine/engine-store -am verify
 
 | Symptom | Fix |
 |---|---|
-| `doctor` says a port is taken | Stop the other process, or set the port in `.env` (copy `.env.example`): `MONGO_PORT`, `KAFKA_EXTERNAL_PORT`, `CLICKHOUSE_HTTP_PORT`, `POSTGRES_PORT`. |
+| `doctor` says a port is taken | Stop the other process, or set the port in `.env` (copy `.env.example`): `MONGO_PORT`, `KAFKA_EXTERNAL_PORT`, `CLICKHOUSE_HTTP_PORT`. |
 | ClickHouse fails with `error setting rlimits` | Your Docker host doesn't allow raising the open-file limit. Set `CLICKHOUSE_NOFILE=20000` in `.env`. |
 | `doctor` misreads the Java version | Fixed: it reads the `version "…"` line, so `JAVA_TOOL_OPTIONS` output no longer confuses it. If it still fails, check that `java -version` reports 21. |
 | Integration tests say "Could not find a valid Docker environment" | Start Docker. On Docker 29+ you need Testcontainers 1.21+, which this repo already uses. |
@@ -150,7 +160,7 @@ mvn -B -f pom.xml -pl services/jeopardy-engine/engine-store -am verify
 | `services/jeopardy-engine/engine-store` | MongoDB data access and the per-event transaction |
 | `services/jeopardy-engine/event-processor` | `jeopardy-event-processor`: lanes, journey keys, re-key publish, dead letters, raw archive |
 | `config/lanes.local.json`, `samples/oms` | Local topic lanes; synthetic OMS samples with their expected canonical events |
-| `services/jeopardy-api`, `apps/jeopardy-ui` | The current API and UI. They become `jeopardy-console` in spec 005. |
+| `services/jeopardy-console`, `apps/jeopardy-ui` | The console (API, sign-in, studio, alerts, incidents, assistant) and the UI it serves |
 | `tools/platform-tools` | Latency benchmark, topic provisioning, `lanes`, `config publish`, `archive status/backfill` |
 | `db/mongo` | Schema definition and the mongosh apply/verify script |
 | `specs/` | Specs per phase; start with `specs/README.md` |

@@ -29,6 +29,16 @@ public final class ConfigStore {
         this.publications = db.getCollection(COLLECTION);
     }
 
+    /** Publishes with audit fields (source, content hash, counts, change summary: spec 005, FR-060). */
+    public void publish(int bundleVersion, String bundleJson, String publishedBy, Date at, Document audit) {
+        Document d = new Document("bundleVersion", bundleVersion).append("bundleJson", bundleJson)
+                .append("publishedBy", publishedBy).append("publishedAt", at);
+        if (audit != null) {
+            d.append("audit", audit);
+        }
+        publications.insertOne(d);
+    }
+
     public void publish(int bundleVersion, String bundleJson, String publishedBy, Date at) {
         publications.insertOne(new Document("bundleVersion", bundleVersion).append("bundleJson", bundleJson)
                 .append("publishedBy", publishedBy).append("publishedAt", at));

@@ -120,7 +120,7 @@ export const WorkflowOverviewPanel: React.FC<WorkflowOverviewPanelProps> = ({
               Identity &amp; Grouping
             </h3>
             <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-              Controls how Flink matches incoming events to this workflow and how it rolls up in analytics.
+              Controls how the engine matches incoming events to this workflow and how it rolls up in analytics.
             </p>
           </div>
         </div>
@@ -482,7 +482,7 @@ export const WorkflowOverviewPanel: React.FC<WorkflowOverviewPanelProps> = ({
                 Overall Journey SLA &amp; Retention
               </h3>
               <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                End-to-end duration thresholds across the entire journey plus Flink RocksDB state TTL.
+                End-to-end duration thresholds across the entire journey plus how long journey state is kept.
               </p>
             </div>
           </div>

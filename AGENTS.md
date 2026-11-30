@@ -14,7 +14,7 @@ These rules apply to **every** primary agent and sub-agent working in `/Users/te
      - Architecture & reviews → `jeopardy-architect`
      - Docker Compose, DB DDLs, Configs, Simulator, K8s/CF deploy → `jeopardy-infra-data`
      - Jeopardy engine v2 (engine-core, engine-store, event processor, engine apps) → `jeopardy-engine`
-     - Spring Boot 3 API, SSE, React UI, Python ML/ONNX → `jeopardy-api-ui`
+     - Console (Spring Boot 3), SSE, React UI, Python ML/ONNX → `jeopardy-api-ui`
      - UI/UX redesign, Google Material 3 Expressive tokens, layout & accessibility → `google-ux-design`
 2. **Before Finishing Any Phase or Major Milestone:**
    - Run the phase's verification gate (build/tests/schema checks) and confirm zero regressions.
@@ -47,4 +47,4 @@ Codified from PR #1 ([`docs/architecture/companion_journey_model.md`](./docs/arc
 4. **Single Canonical Vocabulary Across Boundaries:** Never let Producer/Adapter, Sink, API, and UI invent slightly different string constants for the same concept (e.g. `entity_relationships.relation_type` → `JourneyRelations`, customer vs companion → `JourneyRoles`). Trace every value end-to-end from Kafka → Flink → DB column → SQL query → JSON response → UI render.
 5. **Measure Business Reality, Not Raw Row Counts:** Always separate customer-facing order volume (`journey_role = 'CUSTOMER'`) from internal/companion workload (`COMPANION`) in executive KPIs, and roll up companion blocking/pausing impact onto the customer journey (`GET /api/v1/journeys/{entityKey}`).
 6. **Lossless Config Round-Tripping:** Admin UI editors MUST preserve unknown/advanced JSON/YAML keys and percentage-based SLA fields when loading and re-saving blueprints; back every serializer with Vitest round-trip unit tests.
-7. **Versioned Schema Migrations & Mutation-Checked Tests:** Every PostgreSQL schema change MUST be a versioned Flyway migration under `services/jeopardy-api/src/main/resources/db/migration/V*__*.sql` (never edit `V1__baseline.sql` for existing DBs), and ClickHouse rollups MUST be guarded/idempotent via `jeopardy.schema_migrations`. Verify critical bug-fix tests against real failure scenarios (MiniCluster outage/poison-row, real PG integration tests, and mutation checks proving the test fails on the old code).
+7. **Versioned Schema & Mutation-Checked Tests:** Every MongoDB collection, index or validator change goes in `db/mongo/schema.json` with its `version` bumped (applied idempotently at startup by `SchemaManager`), and ClickHouse changes stay guarded/idempotent in `db/clickhouse/init.sql`. Verify critical bug-fix tests against real failure scenarios (real MongoDB/Kafka via Testcontainers, and mutation checks proving the test fails on the old code).

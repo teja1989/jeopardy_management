@@ -20,7 +20,7 @@ spring:
         enabled: true
         backend: secret
         default-context: jeopardy/${JEOPARDY_ENV:local}/console
-        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/console
+        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/clickhouse,jeopardy/${JEOPARDY_ENV:local}/console
         profile-separator: "-"
 
 server:
@@ -66,6 +66,29 @@ jeopardy:
       password: ${ACTUATOR_PASSWORD:${actuator-password:}}
   alerts:
     http-timeout-seconds: 10
+  # Analytics reads (spec 005, FR-063). From Vault secret/jeopardy/<env>/clickhouse: url, username, password.
+  datasources:
+    clickhouse:
+      url: ${CLICKHOUSE_JDBC_URL:jdbc:clickhouse:${url:http://localhost:8123}/jeopardy}
+      username: ${CLICKHOUSE_USER:${username:jeopardy}}
+      password: ${CLICKHOUSE_PASSWORD:${password:}}   # from Vault; dev.sh passes the local one
+      maximum-pool-size: 10
+  incidents:                       # spec 005, FR-064: clusters of the same failure become one incident
+    enabled: true
+    poll-interval-ms: 30000
+    min-impacted-entities: 3
+    spike-multiplier: 2.0
+    window-minutes: 10
+    resolve-quiet-minutes: 10
+    simulate-enabled: false        # synthetic incidents page Teams and suppress alerts: local only
+  ai:                              # spec 005, FR-065: assistant; off until all three are set (key in Vault)
+    provider: azure-openai
+    timeout-seconds: 25
+    azure-openai:
+      endpoint: ${AZURE_OPENAI_ENDPOINT:${azure-openai-endpoint:}}     # https only
+      deployment: ${AZURE_OPENAI_DEPLOYMENT:${azure-openai-deployment:}}
+      api-version: ${AZURE_OPENAI_API_VERSION:2024-10-21}
+      api-key: ${AZURE_OPENAI_API_KEY:${azure-openai-api-key:}}  # secret/jeopardy/<env>/console
   sse:
     heartbeat-interval-ms: 25000
 
@@ -100,3 +123,5 @@ jeopardy:
     alerts:
       channel-key: ${CONSOLE_CHANNEL_KEY:local-only-channel-key-not-for-any-environment}
       allowed-hosts: ${CONSOLE_WEBHOOK_HOSTS:webhook.office.com,logic.azure.com,localhost}
+  incidents:
+    simulate-enabled: true

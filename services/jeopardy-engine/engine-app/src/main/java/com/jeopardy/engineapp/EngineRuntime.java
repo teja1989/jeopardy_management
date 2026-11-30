@@ -70,6 +70,7 @@ public final class EngineRuntime implements AutoCloseable {
     private final OutboxRelay relay;
     private final ProcessingRetryWorker retryWorker;
     private final OutboxStore outbox;
+    private final com.jeopardy.engineapp.analytics.AnalyticsWriter analyticsWriter;
     private final ScheduledExecutorService scheduler;
     private final List<JourneyConsumer> consumers = new ArrayList<>();
     private final List<Thread> threads = new ArrayList<>();
@@ -102,10 +103,20 @@ public final class EngineRuntime implements AutoCloseable {
         effects.add((s, journeyKey, result, now) -> cases.apply(s, journeyKey, result.mutations(), now));
         effects.add(new EntityViewStore(db)); // spec 005: the console's read model, in the same transaction
         if (props.analytics().enabled()) {
+            com.mongodb.client.MongoCollection<org.bson.Document> falloutDocs = db.getCollection(FalloutStore.COLLECTION);
             effects.add((s, journeyKey, result, now) -> {
                 for (EntityMutation m : result.mutations()) {
                     if (m.isEmitTelemetry() || m.isHasFalloutUpdate()) {
-                        outbox.add(s, OutboxStore.TYPE_ANALYTICS, journeyKey, StoreCodec.toDocument(m), now);
+                        org.bson.Document payload = StoreCodec.toDocument(m);
+                        if (m.isHasFalloutUpdate() && m.getFalloutId() != null) {
+                            // the routed team, written by the fallout side effect just before (same transaction)
+                            org.bson.Document f = falloutDocs.find(s, com.mongodb.client.model.Filters.eq("_id",
+                                    FalloutStore.id(journeyKey, m.getEntityKey(), m.getFalloutId()))).first();
+                            if (f != null && f.getString("team") != null) {
+                                payload.append("routedTeam", f.getString("team"));
+                            }
+                        }
+                        outbox.add(s, OutboxStore.TYPE_ANALYTICS, journeyKey, payload, now);
                     }
                 }
             });
@@ -123,6 +134,13 @@ public final class EngineRuntime implements AutoCloseable {
                 props.kafka().ackTimeout());
         this.retryWorker = new ProcessingRetryWorker(new DeadLetterStore(db), newEngine(), metrics, clock,
                 props.retry().lease().toMillis(), props.retry().batchSize());
+
+        EngineProperties.Analytics a = props.analytics();
+        this.analyticsWriter = a.enabled() && a.writerEnabled()
+                ? new com.jeopardy.engineapp.analytics.AnalyticsWriter(outbox,
+                        new com.jeopardy.engine.store.analytics.ClickHouseHttp(a.url(), a.username(), a.password(), a.database(),
+                                Duration.ofSeconds(10)), metrics, clock, props.instanceId(), a.lease().toMillis(), a.batchSize())
+                : null;
 
         for (int i = 0; i < props.consumers(); i++) {
             int n = i;
@@ -169,6 +187,9 @@ public final class EngineRuntime implements AutoCloseable {
         schedule("timer scheduler", timerScheduler::runOnce, props.timers().interval());
         schedule("outbox relay", relay::runOnce, props.relay().interval());
         schedule("processing retry", retryWorker::runOnce, props.retry().interval());
+        if (analyticsWriter != null) {
+            schedule("analytics writer", analyticsWriter::runOnce, props.analytics().interval());
+        }
         LOG.info("Journey engine {} started: {} consumers on {}, notifications to {}", props.instanceId(),
                 consumers.size(), props.kafka().journeyTopic(), props.kafka().notificationsTopic());
     }
@@ -279,6 +300,10 @@ public final class EngineRuntime implements AutoCloseable {
 
     public TimerScheduler timers() {
         return timerScheduler;
+    }
+
+    public com.jeopardy.engineapp.analytics.AnalyticsWriter analyticsWriter() {
+        return analyticsWriter;
     }
 
     public OutboxRelay relay() {

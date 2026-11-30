@@ -177,7 +177,8 @@ public final class PlatformTools {
                 case "lanes acl-request" -> ops.lanesAclRequest(Path.of(required(flags, "file")),
                         flags.getOrDefault("principal", "<event-processor principal>"),
                         flags.getOrDefault("group-prefix", "jeopardy-ep-"));
-                case "config publish" -> ops.configPublish(Path.of(flags.getOrDefault("dir", "config")), flags.containsKey("dry-run"));
+                case "config publish" -> ops.configPublish(Path.of(flags.getOrDefault("dir", "config")), flags.containsKey("dry-run"),
+                        flags.containsKey("force"));
                 case "archive status" -> ops.archiveStatus();
                 case "archive backfill" -> ops.archiveBackfill(flags);
                 case "views rebuild" -> {
@@ -233,7 +234,7 @@ public final class PlatformTools {
                                         reads KAFKA_BOOTSTRAP_SERVERS and KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* from the environment
                   platform-tools lanes apply --file=config/lanes.json [--dry-run] [--prune]
                   platform-tools lanes list | lanes report --lane=ID | lanes acl-request --file=... [--principal=P]
-                  platform-tools config publish [--dir=config] [--dry-run]
+                  platform-tools config publish [--dir=config] [--dry-run] [--force]   YAML fills gaps; MongoDB (Studio) wins unless --force
                   platform-tools archive status
                   platform-tools archive backfill --topic=T (--partition=P --from-offset=A --to-offset=B | --from=ISO --to=ISO)
                   platform-tools views rebuild        build missing entity_views from journeys (spec 005)

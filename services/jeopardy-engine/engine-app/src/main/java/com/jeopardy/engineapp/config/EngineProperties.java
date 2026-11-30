@@ -53,7 +53,19 @@ public record EngineProperties(
     public record Routing(String defaultTeam, Duration refresh) {
     }
 
-    public record Analytics(boolean enabled) {
+    /**
+     * @param enabled       write ANALYTICS outbox rows (004/FR-030)
+     * @param writerEnabled drain them into ClickHouse (005/FR-062); off when ClickHouse isn't reachable from here
+     */
+    public record Analytics(boolean enabled, boolean writerEnabled, String url, String username, String password,
+                            String database, Duration interval, int batchSize, Duration lease) {
+        /**
+         * Rows only, no writer (tests and environments without ClickHouse). A factory, not a second constructor:
+         * a record with two constructors is not bound from configuration by Spring.
+         */
+        public static Analytics rowsOnly(boolean enabled) {
+            return new Analytics(enabled, false, null, null, null, "jeopardy", Duration.ofSeconds(2), 1000, Duration.ofSeconds(60));
+        }
     }
 
     public record Actuator(String username, String password) {
