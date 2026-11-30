@@ -159,7 +159,9 @@ public class IncidentStore {
     /** Inserts a new active incident; empty when another instance opened one for the same fingerprint first. */
     public Optional<IncidentDto> insertActive(IncidentDto inc) {
         try {
-            incidents.insertOne(toDoc(inc).append("activeFingerprint", inc.fingerprint()));
+            Document d = toDoc(inc).append("activeFingerprint", inc.fingerprint());
+            d.values().removeIf(java.util.Objects::isNull); // unset, not null: the validator types resolvedAt as a date
+            incidents.insertOne(d);
             return Optional.of(inc);
         } catch (MongoWriteException e) {
             if (e.getError().getCategory() == ErrorCategory.DUPLICATE_KEY) {

@@ -161,6 +161,10 @@ cmd_up() {
   wait_healthy jeopardy-mongo 180 && ok "MongoDB replica set on localhost:27017"
   wait_completed jeopardy-mongo-init 120 && ok "MongoDB schema applied (db/mongo/schema.json)"
   wait_healthy jeopardy-clickhouse 180 && ok "ClickHouse on localhost:8123"
+  # init.sql is idempotent; re-applying it keeps an older local volume in step with new tables and views.
+  docker exec -i jeopardy-clickhouse clickhouse-client --user "${CLICKHOUSE_USER:-jeopardy}" \
+    --password "${CLICKHOUSE_PASSWORD:-jeopardy}" --multiquery < db/clickhouse/init.sql \
+    && ok "ClickHouse DDL applied (db/clickhouse/init.sql)"
   wait_completed jeopardy-kafka-init 120 && ok "Source topics created"
   cmd_topics
   step "Local stack is up"
@@ -275,6 +279,7 @@ cmd_engine() {
   [ -f "$ENGINE_JAR" ] || { step "Building the journey engine"; mvn -B -q -f pom.xml -pl services/jeopardy-engine/engine-app -am package -DskipTests; }
   step "Journey engine on http://localhost:8082 (actuator user ops / local-only password 'local')"
   MONGODB_URI="$MONGO_LOCAL_URI" \
+  CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-jeopardy}" \
   KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
   ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
     exec java -jar "$ENGINE_JAR"
@@ -290,6 +295,7 @@ cmd_console() {
   step "Console on http://localhost:8083 (local sign-in admin / admin123; Azure AD in every other environment)"
   SPRING_PROFILES_ACTIVE=local \
   MONGODB_URI="$MONGO_LOCAL_URI" \
+  CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-jeopardy}" \
   KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
   ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
     exec java -jar "$CONSOLE_JAR"

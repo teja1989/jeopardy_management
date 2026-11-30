@@ -53,7 +53,7 @@
 | FR-051 | manual: local stack 2026-11-30, `views rebuild` built 7 views from journeys written by the 004 engine |
 | FR-060 | `ConsoleIntegrationTest#workflowStudio`, `StudioStoreIntegrationTest` |
 | FR-061 | `StudioStoreIntegrationTest` (MongoDB wins, `--force` adds a version), `ConsoleIntegrationTest#workflowStudio`; `config/README.md` and YAML headers |
-| FR-062 | `AnalyticsRowsTest` (rows match the ClickHouse columns); manual: ClickHouse end to end on the local stack (ClickHouse testing kept aside by agreement) |
+| FR-062 | `AnalyticsRowsTest` (rows match the ClickHouse columns), `EnginePropertiesBindingTest` (shipped config binds); manual: local stack 2026-11-30, 8 outbox rows written to ClickHouse after a failed attempt kept them |
 | FR-063 | `AnalyticsQueryBuilderTest`, `JourneyScopeQueryTest` (reused); manual: dashboards on the local stack |
 | FR-064 | `ConsoleIntegrationTest#incidentsAndAssistant` |
 | FR-065 | `AssistantServiceTest` (reused), `ConsoleIntegrationTest#incidentsAndAssistant` |
@@ -61,4 +61,4 @@
 | SC-001 | `ConsoleIntegrationTest#journeysAndFalloutsAreServed` |
 | SC-002 | `ConsoleIntegrationTest#rolesAreEnforced` |
 | SC-003 | `ConsoleIntegrationTest#alertsDeliveredOnce` |
-| SC-004 | manual: local stack check of every screen against the console |
+| SC-004 | manual: local stack 2026-11-30, every UI screen opened in Chromium against the console (none 'coming soon'), every screen's API 200, engine filled ClickHouse from the outbox, dashboards read it; Postgres removed |

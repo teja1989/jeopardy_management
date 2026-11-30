@@ -141,7 +141,7 @@ class ConsoleIntegrationTest {
                 new EngineProperties.Timers(Duration.ofMillis(500), Duration.ofSeconds(30), 200), Duration.ofMinutes(30),
                 new EngineProperties.Relay(Duration.ofMillis(100), Duration.ofSeconds(30), 500),
                 new EngineProperties.Retry(Duration.ofSeconds(1), Duration.ofSeconds(30), 100, Duration.ofHours(1)),
-                new EngineProperties.Routing("UNASSIGNED", Duration.ofSeconds(1)), new EngineProperties.Analytics(false),
+                new EngineProperties.Routing("UNASSIGNED", Duration.ofSeconds(1)), EngineProperties.Analytics.rowsOnly(false),
                 new EngineProperties.Actuator("ops", "x"), Duration.ofSeconds(1)), new Properties(), EngineMetrics.noop(),
                 Clock.systemUTC());
         engine.start();
@@ -391,6 +391,9 @@ class ConsoleIntegrationTest {
         assertThat(latest.getString("publishedBy")).isEqualTo("admin@example.com");
         assertThat(latest.get("audit", Document.class).getString("source")).isEqualTo("console");
         assertThat(latest.getString("bundleJson")).contains("Edited in studio");
+        JsonNode again = JSON.readTree(write("POST", "/api/v1/admin/configs/publish", Role.ADMIN, null).body());
+        assertThat(again.path("status").asText()).as("unchanged config is not republished").isEqualTo("UNCHANGED");
+        assertThat(mongo.getDatabase(DB).getCollection("config_publications").countDocuments()).isEqualTo(2);
 
         HttpResponse<String> yaml = get("/api/v1/admin/configs/export", Role.ADMIN);
         assertThat(yaml.statusCode()).isEqualTo(200);
@@ -410,8 +413,9 @@ class ConsoleIntegrationTest {
         }
         int hitsBefore = WEBHOOK_HITS.get();
         assertThat(write("POST", "/api/v1/incidents/evaluate", Role.WRITE, null).statusCode()).isEqualTo(403);
-        JsonNode scan = JSON.readTree(write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null).body());
-        assertThat(scan.path("newlyOpened").asInt()).isEqualTo(1);
+        HttpResponse<String> first = write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null);
+        JsonNode scan = JSON.readTree(first.body());
+        assertThat(scan.path("newlyOpened").asInt()).as(first.statusCode() + " " + first.body()).isEqualTo(1);
         JsonNode again = JSON.readTree(write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null).body());
         assertThat(again.path("newlyOpened").asInt()).as("one active incident per pattern").isZero();
         assertThat(again.path("updatedExisting").asInt()).isEqualTo(1);

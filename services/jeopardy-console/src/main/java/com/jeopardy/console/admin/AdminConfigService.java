@@ -312,7 +312,11 @@ public class AdminConfigService {
         summary.put("transport", "MONGODB");
         summary.put("contentHash", a.contentHash());
         if (studio.latestContentHash().filter(h -> h.equals(a.contentHash())).isPresent()) {
-            summary.put("unchanged", true);
+            // Nothing changed since the latest publication: no new version, nothing for the apps to reload.
+            int current = bundleVersion - 1;
+            return new PublishResponse("pub-v" + current, current, "mongodb://config_publications", null, "UNCHANGED",
+                    actor, Instant.now(), a.counts().getOrDefault("orderFamilies", 0), a.counts().getOrDefault("adapters", 0),
+                    a.counts().getOrDefault("templates", 0), a.counts().getOrDefault("blueprints", 0), summary);
         }
         studio.publish(a, bundleVersion, actor, "console", Map.of("counts", a.counts()));
         log.info("Published config bundle v{} from Workflow Studio by {} {}", bundleVersion, actor, a.counts());

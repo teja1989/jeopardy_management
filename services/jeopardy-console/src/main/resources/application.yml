@@ -71,7 +71,7 @@ jeopardy:
     clickhouse:
       url: ${CLICKHOUSE_JDBC_URL:jdbc:clickhouse:${url:http://localhost:8123}/jeopardy}
       username: ${CLICKHOUSE_USER:${username:jeopardy}}
-      password: ${CLICKHOUSE_PASSWORD:${password:jeopardy}}
+      password: ${CLICKHOUSE_PASSWORD:${password:}}   # from Vault; dev.sh passes the local one
       maximum-pool-size: 10
   incidents:                       # spec 005, FR-064: clusters of the same failure become one incident
     enabled: true
