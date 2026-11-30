@@ -25,7 +25,6 @@ import {
   Search,
   ShieldAlert,
   SlidersHorizontal,
-  Sparkles,
   Store,
   Truck,
   User,
@@ -64,7 +63,6 @@ import {
   formatDurationMs,
   formatElapsedBetween,
   formatShortTime,
-  formatTimestamp,
   formatDayTime,
   companionParentOrderId,
 } from '../utils/format';
@@ -74,11 +72,11 @@ import {
   createPresetRange,
   type TimeRangeValue,
 } from './DateRangePicker';
-import { entityHealth, worstHealth, HEALTH_META, FALLOUT_BADGE, milestoneHealth, healthLabel, falloutPlacementText } from '../utils/health';
+import { entityHealth, worstHealth, isHealth, stepWhy, codeText, riskCause, HEALTH_META, FALLOUT_BADGE, milestoneHealth, healthLabel, falloutPlacementText } from '../utils/health';
 import type { Health } from '../utils/health';
 import { RefreshingOverlay } from './RefreshingOverlay';
 import { CustomerJourneyPanel } from './journey/CustomerJourneyPanel';
-import { WhyPanel } from './journey/WhyPanel';
+import { HistoryPanel } from './journey/HistoryPanel';
 import { hasFeature } from '../api/features';
 import { FalloutFocusCard } from './fallouts/FalloutFocusCard';
 import { ScopeToggle, scopeLabel } from './filters/ScopeToggle';
@@ -127,7 +125,7 @@ export function overdueLabel(deadline: string, now = Date.now()): string {
   return ms > 0 ? formatLateBy(ms) : '';
 }
 
-type OrderDetailTab = 'progress' | 'linked' | 'account' | 'why' | 'audit';
+type OrderDetailTab = 'progress' | 'linked' | 'account' | 'history';
 
 const MILESTONE_STATE_PILLS: Array<{ id: MilestoneStatusFilter; label: string }> = [
   { id: 'ANY', label: 'Any State' },
@@ -219,7 +217,9 @@ function friendlyEntityTitle(ent: EntitySummaryDto): string {
  * fallout is a separate red badge beside it, never instead of it.
  */
 function humanStatusLabel(status: string, hasActiveFallout?: boolean, health?: string | null): {
+  health: Health;
   label: string;
+  hint: string;
   badgeClass: string;
   dotClass: string;
   fallout: boolean;
@@ -227,7 +227,9 @@ function humanStatusLabel(status: string, hasActiveFallout?: boolean, health?: s
   const h = entityHealth({ health, status });
   const meta = HEALTH_META[h];
   return {
+    health: h,
     label: meta.label,
+    hint: meta.hint,
     badgeClass: meta.pillClass,
     dotClass: meta.dotClass,
     fallout: Boolean(hasActiveFallout) || (status || '').toUpperCase() === 'IN_FALLOUT',
@@ -563,9 +565,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     'ALL' | 'Fulfillment' | 'Provisioning' | 'Billing' | 'Order'
   >('ALL');
 
-  // Technical Audit tab state (only fetches ClickHouse when detailTab === 'audit')
+  // History tab state (only fetches the audit store when detailTab === 'history')
   const [includeNoise, setIncludeNoise] = useState(false);
-  const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
 
   // Overflow menu & copy feedback
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
@@ -912,14 +913,14 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       return;
     }
     rawAuditLoadedKeyRef.current = null;
-    if (detailTabRef.current !== 'audit') {
+    if (detailTabRef.current !== 'history') {
       void loadTimeline(selectedEntityKey, false, includeNoiseRef.current);
     }
   }, [selectedEntityKey, loadTimeline]);
 
   // Bug 1 Fix: Fetch raw ClickHouse audit events ONLY when Audit tab is opened (or noise toggled) and not yet cached
   useEffect(() => {
-    if (!selectedEntityKey || detailTab !== 'audit') return;
+    if (!selectedEntityKey || detailTab !== 'history') return;
     const auditCacheKey = `${selectedEntityKey}|${includeNoise}`;
     if (rawAuditLoadedKeyRef.current === auditCacheKey) return;
     void loadTimeline(selectedEntityKey, true, includeNoise);
@@ -946,7 +947,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           if (selectedEntityKeyRef.current) {
             void loadTimeline(
               selectedEntityKeyRef.current,
-              detailTabRef.current === 'audit',
+              detailTabRef.current === 'history',
               includeNoiseRef.current,
             );
           }
@@ -966,7 +967,6 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     setSelectedEntityKey(entityKey);
     setDetailTab('progress');
     setSelectedStageIndex(null);
-    setExpandedEventId(null);
     setOverflowMenuOpen(false);
     if (customerId) {
       setSelectedCustomerId(customerId);
@@ -1062,8 +1062,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       if (!grp.customerId && item.customerId) {
         grp.customerId = item.customerId;
       }
-      // the order's health is its worst record; a fallout on any record shows as its own badge
-      grp.worstHealth = worstHealth([grp.worstHealth, entityHealth(item)]);
+      // the order's health: as stamped on its records by the engine (what the Overview counts); for a record not yet
+      // given it, its worst record. A fallout on any record shows as its own badge
+      grp.worstHealth = isHealth(item.orderHealth)
+        ? item.orderHealth
+        : worstHealth([grp.worstHealth, entityHealth(item)]);
       grp.hasFallout = grp.hasFallout || item.hasActiveFallout || item.status === 'IN_FALLOUT';
     }
 
@@ -1332,14 +1335,21 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   const heroItems = entity && (entity.entityLevel || '').toUpperCase() !== 'ORDER_ITEM'
     ? (sameOrderTimeline?.itemOverviews ?? []).filter((o) => (o.entityLevel || '').toUpperCase() === 'ORDER_ITEM')
     : [];
+  // an order finishes when its last item does: its estimate is the latest of its own and its open items'
+  const orderEta = [entity?.predictedP50At, ...heroItems.filter((o) => !o.closedAt).map((o) => o.predictedP50At)]
+    .filter((v): v is string => Boolean(v))
+    .sort()
+    .pop() ?? null;
   const heroFalloutItems = heroItems.filter((o) => o.hasActiveFallout || (o.status || '').toUpperCase() === 'IN_FALLOUT').length;
   const heroStatus = entity
     ? humanStatusLabel(
         entity.status,
         entity.hasActiveFallout || heroFalloutItems > 0,
-        heroItems.length > 0 && entity.status !== 'COMPLETED' && entity.status !== 'CANCELLED'
-          ? worstHealth([entityHealth(entity), ...heroItems.map((o) => entityHealth(o))])
-          : entity.health,
+        (entity.entityLevel || '').toUpperCase() !== 'ORDER_ITEM' && isHealth(entity.orderHealth)
+          ? entity.orderHealth
+          : heroItems.length > 0 && entity.status !== 'COMPLETED' && entity.status !== 'CANCELLED'
+            ? worstHealth([entityHealth(entity), ...heroItems.map((o) => entityHealth(o))])
+            : entity.health,
       )
     : null;
 
@@ -1444,6 +1454,31 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
         };
       });
   }, [syncedTimeline, blueprintsById]);
+
+  // 004/FR-049: why the header says At risk or Breached, in words, so the state can always be checked
+  const slaReason = useMemo<string | null>(() => {
+    const h = heroStatus?.health;
+    if (h !== 'BREACHED' && h !== 'AT_RISK') return null;
+    const now = Date.now();
+    if (h === 'BREACHED') {
+      const open = stages.find((st) => st.milestone && milestoneHealth(st.milestone) === 'BREACHED');
+      if (open?.milestone?.slaBreachAt) {
+        const over = overdueLabel(open.milestone.slaBreachAt, now);
+        return `${open.title} is past its breach deadline${over ? ` by ${over}` : ''}`;
+      }
+      const late = stages.find((st) => st.milestone?.slaOutcome === 'COMPLETED_LATE');
+      if (late) {
+        const by = formatLateBy(late.milestone?.lateByMs);
+        return `SLA missed: ${late.title} finished ${by ? `${by} ` : ''}late`;
+      }
+      const items = heroItems.filter((o) => entityHealth(o) === 'BREACHED').length;
+      return items > 0 ? `SLA missed on ${items} ${items === 1 ? 'item' : 'items'}` : 'SLA missed on an item';
+    }
+    const risk = stages.find((st) => st.milestone && milestoneHealth(st.milestone) === 'AT_RISK');
+    if (risk?.milestone) return `${risk.title}: ${riskCause(risk.milestone).toLowerCase()}`;
+    const items = heroItems.filter((o) => entityHealth(o) === 'AT_RISK').length;
+    return items > 0 ? `${items} ${items === 1 ? 'item' : 'items'} at risk` : null;
+  }, [heroStatus?.health, stages, heroItems]);
 
   const firstOpenStageIndex = useMemo(() => stages.findIndex((s) => s.status !== 'COMPLETED'), [stages]);
 
@@ -2932,6 +2967,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   {heroStatus && (
                     <>
                       <span
+                        title={heroStatus.hint}
+                        data-testid="hero-health"
                         className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-semibold ${heroStatus.badgeClass}`}
                       >
                         <span className={`w-2 h-2 rounded-full ${heroStatus.dotClass}`} />
@@ -3005,6 +3042,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     )
                   ) : currentStageIndex >= 0 && stages[currentStageIndex] ? (
                     <>
+                      <span data-testid="hero-progress">In progress</span>
+                      {' · '}
                       <strong className="text-[#1F1F1F] dark:text-white">
                         Step {currentStageIndex + 1} of {stages.length}:
                       </strong>{' '}
@@ -3012,6 +3051,15 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       <span className="font-semibold text-[#1F1F1F] dark:text-white">
                         {stages[currentStageIndex].title}
                       </span>
+                      {slaReason && (
+                        <span
+                          data-testid="hero-sla-reason"
+                          className={heroStatus?.health === 'BREACHED' ? 'text-[#C5221F] dark:text-[#F28B82] font-medium' : 'text-[#B06000] dark:text-[#FDD663] font-medium'}
+                        >
+                          {' '}
+                          · {slaReason}
+                        </span>
+                      )}
                       {activeFallouts.length === 0 && heroFalloutItems > 0 && (
                         <span className="text-[#C5221F] dark:text-[#F28B82] font-medium" data-testid="header-fallout">
                           {' '}
@@ -3136,8 +3184,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     <Clock className="w-4 h-4 text-[#1A73E8] dark:text-[#8AB4F8] shrink-0" />
                     {entity.closedAt
                       ? formatShortTime(entity.closedAt)
-                      : entity.predictedP50At
-                        ? formatShortTime(entity.predictedP50At)
+                      : orderEta
+                        ? formatShortTime(orderEta)
                         : 'Calculating...'}
                   </div>
                   {entity.lastEventTime && (
@@ -3192,12 +3240,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     label: 'Account Orders',
                     count: entity.customerId ? acctOrderCount : null,
                   },
-                  ...(hasFeature('replay')
-                    ? [{ id: 'why' as const, label: 'Timeline & why', count: null }]
-                    : []),
                   {
-                    id: 'audit' as const,
-                    label: 'Technical Audit',
+                    id: 'history' as const,
+                    label: 'History',
                     count: null,
                   },
                 ]
@@ -3372,11 +3417,6 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                         Order-wide validation gates completed before individual item fulfillment, provisioning, and billing.
                       </p>
                     </div>
-                    {stages.length > 0 && (
-                      <span className="rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-3 py-1 text-[11px] font-semibold text-[#444746] dark:text-[#C4C7C5] tabular-nums">
-                        {completedCount} of {stages.length} gates complete
-                      </span>
-                    )}
                   </div>
                 )}
 
@@ -3525,7 +3565,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                         const statusSubtext = isDone
                           ? st.milestone?.slaOutcome === 'COMPLETED_LATE'
                             ? `Completed · ${formatLateBy(st.milestone.lateByMs)} late`
-                            : st.milestone?.startedAt && st.milestone?.completedAt
+                            : st.milestone?.startedAt && st.milestone?.completedAt &&
+                                formatElapsedBetween(st.milestone.startedAt, st.milestone.completedAt) !== '—'
                               ? `Completed · ${formatElapsedBetween(st.milestone.startedAt, st.milestone.completedAt)}`
                               : 'Completed'
                           : isBreached
@@ -3546,7 +3587,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                         );
                         const falloutTitle = isBlocked
                           ? `Fallout${falloutTask ? ` in ${falloutTask}` : ''}${
-                              openFallout?.errorCode ? ` · ${openFallout.errorCode}` : st.milestone?.lastErrorCode ? ` · ${st.milestone.lastErrorCode}` : ''
+                              openFallout?.errorCode ? ` · ${openFallout.errorCode}` : st.milestone?.lastErrorCode ? ` · ${codeText(st.milestone.lastErrorCode)}` : ''
                             }${falloutWhy ? `. ${falloutWhy}` : ''}`
                           : '';
 
@@ -3641,7 +3682,12 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                         <div className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white">
                           {inspectedStage.title}
                         </div>
-
+                        <div className="text-xs text-[#444746] dark:text-[#C4C7C5]" data-testid="step-why">
+                          {(() => {
+                            const prev = stages.find((st) => st.stepNumber === inspectedStage.stepNumber - 1) ?? null;
+                            return stepWhy(inspectedStage.milestone, prev?.title ?? null, prev?.status === 'COMPLETED');
+                          })()}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-5 text-xs">
@@ -3655,16 +3701,26 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                               : 'Not started'}
                           </div>
                         </div>
-                        <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
-                            Completed
+                        {inspectedStage.milestone?.completedAt && (
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
+                              Completed
+                            </div>
+                            <div className="mt-0.5 font-medium tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
+                              {formatShortTime(inspectedStage.milestone.completedAt)}
+                            </div>
                           </div>
-                          <div className="mt-0.5 font-medium tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
-                            {inspectedStage.milestone?.completedAt
-                              ? formatShortTime(inspectedStage.milestone.completedAt)
-                              : '—'}
+                        )}
+                        {inspectedStage.milestone?.slaWarningAt && !inspectedStage.milestone.completedAt && (
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
+                              Warning time
+                            </div>
+                            <div className="mt-0.5 font-medium tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
+                              {formatShortTime(inspectedStage.milestone.slaWarningAt)}
+                            </div>
                           </div>
-                        </div>
+                        )}
                         {inspectedStage.milestone?.slaBreachAt && (
                           <div>
                             <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
@@ -3947,14 +4003,14 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                           }`}
                                         >
                                           {isStalled
-                                            ? 'Stalled Post-Resolve'
+                                            ? 'No progress since the fix'
                                             : hasProgressed
-                                              ? 'Recovered & Moving Forward'
-                                              : 'Awaiting Forward Progress'}
+                                              ? 'Moving again'
+                                              : 'Waiting for the next step'}
                                         </span>
                                       );
                                     })()}
-                                  {flt.mttrMs !== null && (
+                                  {flt.mttrMs !== null && flt.mttrMs > 0 && (
                                     <span className="rounded-full bg-white/90 dark:bg-[#1E1F20] border border-[#E0E6F0] dark:border-[#333639] px-3 py-0.5 text-[11px] font-medium tabular-nums text-[#444746] dark:text-[#C4C7C5]">
                                       Resolved in {formatDurationMs(flt.mttrMs)}
                                     </span>
@@ -4161,7 +4217,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                           const ts = trackStatusStyle(tr.status);
                                           const statusDetail =
                                             ts.isIssue && tr.lastErrorCode
-                                              ? `${ts.shortLabel} · ${tr.lastErrorCode}`
+                                              ? `${ts.shortLabel} · ${codeText(tr.lastErrorCode)}`
                                               : ts.isDone
                                                 ? tr.currentStepName || 'Completed'
                                                 : tr.currentStepName || ts.shortLabel;
@@ -4170,7 +4226,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                               ? ` (${tr.completedSteps}/${tr.totalSteps})`
                                               : ''
                                           }${tr.currentStepName ? ` — ${tr.currentStepName}` : ''}${
-                                            tr.lastErrorCode ? ` · Error: ${tr.lastErrorCode}` : ''
+                                            tr.lastErrorCode ? ` · ${codeText(tr.lastErrorCode)}` : ''
                                           }${
                                             tr.assignedQueue
                                               ? ` · Queue: ${prettifyName(tr.assignedQueue)}`
@@ -4659,143 +4715,21 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                 );
               })()}
 
-            {/* Timeline and "why" (spec 006, FR-012) */}
-            {detailTab === 'why' && selectedEntityKey && <WhyPanel entityKey={selectedEntityKey} />}
-
-            {/* TAB 4: TECHNICAL AUDIT (Lazy ClickHouse raw events fetch) */}
-            {detailTab === 'audit' && (
-              <div className="p-6 space-y-5">
-                {/* Compact Technical Metadata Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-2xl bg-[#F8FAFD] dark:bg-[#131314] border border-[#E0E6F0]/80 dark:border-[#333639] p-4 text-xs font-mono">
-                  <div>
-                    <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6] block">
-                      Blueprint
-                    </span>
-                    <span className="mt-0.5 block text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {entity.blueprintId || '—'} @ v{entity.blueprintVersion ?? 1}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6] block">
-                      Order / Item Type
-                    </span>
-                    <span className="mt-0.5 block text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {entity.orderType || '—'} / {entity.itemType || '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6] block">
-                      Order Family
-                    </span>
-                    <span className="mt-0.5 block text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {entity.orderFamily || '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6] block">
-                      Last Event
-                    </span>
-                    <span className="mt-0.5 block tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {entity.lastEventTime ? formatShortTime(entity.lastEventTime) : '—'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Raw Events Header + BPMN Noise Toggle */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#1A73E8] dark:text-[#8AB4F8]" />
-                    <span className="text-xs font-semibold text-[#1F1F1F] dark:text-white">
-                      Kafka &amp; Flowable Events (ClickHouse Audit)
-                    </span>
-                    <span className="rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-2.5 py-0.5 text-[10px] font-semibold text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
-                      {(syncedTimeline?.rawEvents ?? []).length} events
-                    </span>
-                  </div>
-
-                  <label className="inline-flex items-center gap-2 text-xs text-[#444746] dark:text-[#C4C7C5] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={includeNoise}
-                      onChange={(e) => setIncludeNoise(e.target.checked)}
-                      className="rounded border-[#DDE3EA] dark:border-[#333639] text-[#1A73E8] focus:ring-[#1A73E8]"
-                    />
-                    Include BPMN noise
-                  </label>
-                </div>
-
-                {timelineLoading || !isTimelineSynced ? (
-                  <div className="py-10 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                    Loading raw audit events from ClickHouse...
-                  </div>
-                ) : (syncedTimeline?.rawEvents ?? []).length === 0 ? (
-                  <div className="py-10 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                    {syncedTimeline?.rawEventsWarning ||
-                      'No raw audit events recorded for this order yet.'}
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                    {(syncedTimeline?.rawEvents ?? []).map((ev) => {
-                      const expanded = expandedEventId === ev.eventId;
-                      return (
-                        <div
-                          key={ev.eventId}
-                          className="rounded-xl border border-[#E0E6F0] dark:border-[#333639] bg-[#F8FAFD]/60 dark:bg-[#131314]/60 px-3.5 py-2.5 text-[11px] font-mono"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setExpandedEventId(expanded ? null : ev.eventId)}
-                            className="w-full text-left flex flex-wrap items-center justify-between gap-2"
-                          >
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              {expanded ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-[#5F6368]" />
-                              ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-[#5F6368]" />
-                              )}
-                              <span className="text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
-                                {formatTimestamp(ev.eventTime)}
-                              </span>
-                              <span className="font-semibold text-[#1F1F1F] dark:text-white">
-                                {ev.eventType || 'EVENT'}
-                              </span>
-                              <span className="text-[#1967D2] dark:text-[#8AB4F8]">
-                                {ev.sourceTopic || ev.sourceDomain}
-                              </span>
-                              {ev.noise && (
-                                <span className="rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-2 py-0 text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
-                                  noise
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[#5F6368] dark:text-[#9AA0A6]">
-                              {ev.processInstanceId
-                                ? `${ev.processInstanceId}${
-                                    ev.parentProcessInstanceId
-                                      ? ` ← ${ev.parentProcessInstanceId}`
-                                      : ''
-                                  }`
-                                : ev.eventId}
-                            </span>
-                          </button>
-
-                          {expanded && ev.payloadJson && (
-                            <pre className="mt-2.5 rounded-xl bg-[#131314] text-[#E3E3E3] border border-[#333639] p-3 overflow-x-auto text-[11px] leading-relaxed max-h-64">
-                              {(() => {
-                                try {
-                                  return JSON.stringify(JSON.parse(ev.payloadJson), null, 2);
-                                } catch {
-                                  return ev.payloadJson;
-                                }
-                              })()}
-                            </pre>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+            {/* History (spec 006, FR-012): every event once, in words, with its raw payload on demand */}
+            {detailTab === 'history' && selectedEntityKey && (
+              <HistoryPanel
+                entityKey={selectedEntityKey}
+                rawEvents={timelineLoading || !isTimelineSynced ? null : syncedTimeline?.rawEvents ?? []}
+                rawWarning={syncedTimeline?.rawEventsWarning}
+                includeNoise={includeNoise}
+                onIncludeNoise={setIncludeNoise}
+                withEffects={hasFeature('replay')}
+                meta={[
+                  { label: 'Workflow', value: `${entity.blueprintId || '—'} v${entity.blueprintVersion ?? 1}` },
+                  { label: 'Type', value: `${entity.orderType || '—'} / ${entity.itemType || '—'}` },
+                  { label: 'Family', value: entity.orderFamily || '—' },
+                ]}
+              />
             )}
           </div>
         </>

@@ -171,6 +171,8 @@ export interface EntitySummaryDto {
   matchedMilestone?: MatchedMilestoneDto | null;
   /** 004/FR-049: one of the four states (or NOT_STARTED / SKIPPED); a fallout never changes it */
   health?: Health | null;
+  /** 005/FR-082: the whole customer order's health, the same on each of its records (as the Overview counts it) */
+  orderHealth?: Health | null;
 }
 
 export interface QueueSearchResponse {

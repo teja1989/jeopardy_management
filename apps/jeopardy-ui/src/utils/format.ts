@@ -62,7 +62,11 @@ export function formatTimestamp(iso: string | null | undefined): string {
   });
 }
 
-export function formatShortTime(iso: string | null | undefined): string {
+/**
+ * A time people can read without guessing the day: "07:24 AM" today, "Nov 29, 04:07 AM" on any other day. A deadline
+ * a week away or an order placed yesterday never shows as a bare clock time.
+ */
+export function formatShortTime(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) {
     return '—';
   }
@@ -70,11 +74,11 @@ export function formatShortTime(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) {
     return iso;
   }
-  return d.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  const sameDay =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return sameDay
+    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 /** Month, day and time without seconds (e.g. "Nov 26, 08:00"): unambiguous across multi-day ranges. */
