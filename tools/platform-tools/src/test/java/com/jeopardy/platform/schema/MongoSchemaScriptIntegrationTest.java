@@ -115,6 +115,7 @@ class MongoSchemaScriptIntegrationTest {
         Map<String, Long> expected = new HashMap<>();
         long day = 86_400L;
         expected.put("journeys.closedAt", 180 * day);
+        expected.put("entity_views.closedAt", 180 * day); // spec 005: the console's read model expires with its journey
         expected.put("fallouts.resolvedAt", 180 * day);
         expected.put("journey_events.receivedAt", 90 * day);
         expected.put("sla_timers.firedAt", 7 * day);

@@ -10,7 +10,7 @@ Every Jeopardy app reads its secrets from Vault at startup. Nothing secret goes 
 | `secret/jeopardy/<env>/clickhouse` | `url`, `username`, `password` | all three apps |
 | `secret/jeopardy/<env>/event-processor` | `mongodb-uri` (its own MongoDB user), `actuator-password` (metrics and lanes endpoints) | `jeopardy-event-processor` |
 | `secret/jeopardy/<env>/engine` | `mongodb-uri` (its own MongoDB user), `actuator-password` (metrics endpoints) | `jeopardy-engine` |
-| `secret/jeopardy/<env>/console` | `mongodb-uri` (its own MongoDB user), `teams-webhooks`, `sso-client-secret` | `jeopardy-console` |
+| `secret/jeopardy/<env>/console` | `mongodb-uri` (its own MongoDB user), `session-secret` (signs the session cookie, 32+ random characters), `channel-key` (encrypts Teams webhook URLs, 32+ random characters), `azure-client-secret` (Azure AD app registration), `actuator-password` | `jeopardy-console` |
 
 Policies read with the `secret/data/...` prefix, because that is how KV v2 exposes reads. Each policy in [`policies/`](./policies/) grants only `read`, and only on its app's paths, so:
 - the event processor can't read Teams webhooks or SSO secrets;

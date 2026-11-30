@@ -52,6 +52,11 @@ public final class JourneyUnitOfWork {
     @FunctionalInterface
     public interface SideEffect {
         void apply(ClientSession session, String journeyKey, EngineResult result, Date now);
+
+        /** Called after {@link #apply} with the entity's state as saved (spec 005: the entity read model). */
+        default void afterEntity(ClientSession session, String journeyKey, String entityKey,
+                                 com.jeopardy.engine.core.engine.EntityState state, EngineResult result, Date now) {
+        }
     }
 
     private static final TransactionOptions TX = TransactionOptions.builder()
@@ -135,6 +140,9 @@ public final class JourneyUnitOfWork {
         }
         for (SideEffect effect : sideEffects) {
             effect.apply(session, doc.journeyKey(), result, now);
+            if (snap.state() != null) {
+                effect.afterEntity(session, doc.journeyKey(), entityKey, snap.state(), result, now);
+            }
         }
         beforeCommit.accept(session);
         return new Outcome(Status.APPLIED, result, version);

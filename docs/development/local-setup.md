@@ -55,6 +55,7 @@ MongoDB runs as a replica set because the engine uses multi-document transaction
 ./scripts/dev.sh lanes       # publish config/ (adapters, workflows) and apply config/lanes.local.json
 ./scripts/dev.sh processor   # jeopardy-event-processor on http://localhost:8081 (actuator user ops / password local)
 ./scripts/dev.sh engine      # jeopardy-engine on http://localhost:8082 (actuator user ops / password local)
+./scripts/dev.sh console     # jeopardy-console with the UI on http://localhost:8083 (sign in admin / admin123, local only)
 ./scripts/dev.sh produce     # send the synthetic OMS samples in samples/oms to the source topics
 ./scripts/dev.sh api         # current API on http://localhost:8080, local sign-in admin / admin123
 ./scripts/dev.sh ui          # React UI on http://localhost:5173, proxies /api to :8080
@@ -87,8 +88,19 @@ SLA timers fire behind the event-time watermark: with local traffic stopped, eve
 5 minutes and the watermark then follows the wall clock minus 2 minutes. For a quicker loop, start the engine with
 `WATERMARK_IDLE_TIMEOUT=20s ./scripts/dev.sh engine`.
 
-**Transition note:** the API and UI still read Postgres until spec 005, so journeys written by the engine are visible
-in MongoDB (and on `jeopardy.notifications.v1`) but not in the UI yet.
+**The console (spec 005)** serves the UI and the API on MongoDB. Locally it signs you in with `admin` / `admin123`
+(the `local` profile only; every other environment uses Azure AD). `./scripts/dev.sh ui` still runs the Vite dev server
+on :5173 for UI work and proxies `/api` to the console. After UI changes, `./scripts/dev.sh console --rebuild`.
+
+If your local journeys were written before the console's read model existed (an engine run from spec 004), build the
+missing views once:
+
+```bash
+MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
+  java -jar tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar views rebuild
+```
+
+Dashboards, Workflow Studio, Incidents and the assistant show "coming in the next release" until spec 005 batch B.
 
 ## Tests
 

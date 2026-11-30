@@ -25,7 +25,7 @@ describe('Overview journey scope reaches the API (customer orders vs companion w
     expect(urls[0]).toContain('/analytics/exec-summary?');
     expect(urls[0]).toContain('journeyRole=CUSTOMER');
     expect(urls[1]).toContain('journeyRole=COMPANION');
-    expect(urls[2]).toContain('/tracker/timeline-histogram?');
+    expect(urls[2]).toContain('/journeys/histogram?');
     expect(urls[2]).toContain('journeyRole=CUSTOMER');
   });
 

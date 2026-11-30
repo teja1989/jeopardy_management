@@ -49,7 +49,7 @@ public final class PlatformTools {
             return USAGE;
         }
         try {
-            if (List.of("lanes", "config", "archive").contains(args[0])) {
+            if (List.of("lanes", "config", "archive", "views").contains(args[0])) {
                 return ops(args, out, err, env);
             }
             Map<String, String> flags = parseFlags(args);
@@ -180,6 +180,11 @@ public final class PlatformTools {
                 case "config publish" -> ops.configPublish(Path.of(flags.getOrDefault("dir", "config")), flags.containsKey("dry-run"));
                 case "archive status" -> ops.archiveStatus();
                 case "archive backfill" -> ops.archiveBackfill(flags);
+                case "views rebuild" -> {
+                    out.println("entity_views: " + com.jeopardy.engine.store.engine.EntityViewStore.rebuild(
+                            client.getDatabase(database)) + " views built from journeys (existing views untouched)");
+                    yield 0;
+                }
                 default -> {
                     err.println("Unknown command \"" + cmd + "\".\n" + usage());
                     yield USAGE;
@@ -231,6 +236,7 @@ public final class PlatformTools {
                   platform-tools config publish [--dir=config] [--dry-run]
                   platform-tools archive status
                   platform-tools archive backfill --topic=T (--partition=P --from-offset=A --to-offset=B | --from=ISO --to=ISO)
+                  platform-tools views rebuild        build missing entity_views from journeys (spec 005)
                                         lanes/config/archive read MONGODB_URI (and MONGODB_DATABASE, default jeopardy);
                                         archive backfill by time and archive status also use Kafka as above
                 """;

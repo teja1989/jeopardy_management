@@ -40,7 +40,7 @@ class EngineSamplesIntegrationTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test
-    @DisplayName("004/SC-001 the samples, through the processor and the engine, are each applied once to their journeys (004/FR-001, 004/FR-002, 004/FR-006, 004/FR-043, 004/FR-032)")
+    @DisplayName("004/SC-001 the samples, through the processor and the engine, are each applied once to their journeys, with an entity view per entity (004/FR-001, 004/FR-002, 004/FR-006, 004/FR-043, 004/FR-032, 005/FR-010)")
     void samplesReachJourneys() throws Exception {
         try (EngineStack.Ns ns = new EngineStack.Ns(6)) {
             ConfigBundleBuilder.Bundle b = ConfigBundleBuilder.build(EngineStack.REPO.resolve("config"), 1, "test");
@@ -89,6 +89,15 @@ class EngineSamplesIntegrationTest {
             assertThat(order).isNotNull();
             assertThat(order.getList("entities", Document.class)).hasSizeGreaterThan(1);
             assertThat(ns.db.getCollection("dead_letters").countDocuments(new Document("stage", "PROCESSING"))).isZero();
+            // 005/FR-010: one entity view per entity of every journey, in step with the journey documents
+            long entities = 0;
+            for (Document j : ns.db.getCollection("journeys").find()) {
+                entities += j.getList("entities", Document.class).size();
+            }
+            assertThat(ns.db.getCollection("entity_views").countDocuments()).isEqualTo(entities);
+            Document view = ns.db.getCollection("entity_views").find(new Document("journeyKey", order.getString("_id"))).first();
+            assertThat(view.getDate("createdAt")).isNotNull();
+            assertThat(view.getList("milestones", Document.class)).isNotEmpty();
             EngineStack.await(Duration.ofSeconds(30), () -> !ns.notifications(Duration.ofSeconds(2), 1).isEmpty(),
                     "live updates on the notifications topic");
         }

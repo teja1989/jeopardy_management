@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Bell, Database } from 'lucide-react';
 import { listAdapters } from '../api/client';
+import { hasFeature } from '../api/features';
+import { ComingSoon } from './ComingSoon';
 import type { EventAdapterRecord } from '../api/types';
 import { AdapterEditorView } from './workflow/AdapterEditorView';
 import { TeamsAlertsView } from './workflow/TeamsAlertsView';
@@ -8,7 +10,8 @@ import { TeamsAlertsView } from './workflow/TeamsAlertsView';
 type IntegrationsTab = 'adapters' | 'teams';
 
 export const IntegrationsView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<IntegrationsTab>('adapters');
+  // Event adapters are edited in Workflow Studio's release (spec 005 batch B); Teams alerts are live now.
+  const [activeTab, setActiveTab] = useState<IntegrationsTab>(hasFeature('studio') ? 'adapters' : 'teams');
   const [adapters, setAdapters] = useState<EventAdapterRecord[]>([]);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +29,9 @@ export const IntegrationsView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void loadAdapters();
+    if (hasFeature('studio')) {
+      void loadAdapters();
+    }
   }, [loadAdapters]);
 
   return (
@@ -86,7 +91,9 @@ export const IntegrationsView: React.FC = () => {
 
       {/* Active Tab Content */}
       {activeTab === 'adapters' ? (
-        !initialLoaded ? (
+        !hasFeature('studio') ? (
+          <ComingSoon title="Event adapters" />
+        ) : !initialLoaded ? (
           <div className="rounded-[24px] border border-[#E0E6F0]/80 dark:border-[#333639] bg-white dark:bg-[#1E1F20] py-16 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
             Loading Kafka &amp; Flowable event adapters...
           </div>

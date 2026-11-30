@@ -8,6 +8,7 @@ import com.jeopardy.engine.store.SchemaManager;
 import com.jeopardy.engine.store.StoreCodec;
 import com.jeopardy.engine.store.TimerStore;
 import com.jeopardy.engine.store.engine.CaseStore;
+import com.jeopardy.engine.store.engine.EntityViewStore;
 import com.jeopardy.engine.store.engine.FalloutStore;
 import com.jeopardy.engine.store.engine.RoutingTable;
 import com.jeopardy.engine.store.engine.WatermarkStore;
@@ -99,6 +100,7 @@ public final class EngineRuntime implements AutoCloseable {
         List<JourneyUnitOfWork.SideEffect> effects = new ArrayList<>();
         effects.add((s, journeyKey, result, now) -> fallouts.apply(s, journeyKey, result.mutations(), now));
         effects.add((s, journeyKey, result, now) -> cases.apply(s, journeyKey, result.mutations(), now));
+        effects.add(new EntityViewStore(db)); // spec 005: the console's read model, in the same transaction
         if (props.analytics().enabled()) {
             effects.add((s, journeyKey, result, now) -> {
                 for (EntityMutation m : result.mutations()) {

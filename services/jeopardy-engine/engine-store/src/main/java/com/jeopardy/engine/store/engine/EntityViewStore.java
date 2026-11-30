@@ -1,0 +1,183 @@
+package com.jeopardy.engine.store.engine;
+
+import com.jeopardy.engine.core.engine.EngineResult;
+import com.jeopardy.engine.core.engine.EntityState;
+import com.jeopardy.engine.core.model.EntityMutation;
+import com.jeopardy.engine.core.model.RelatedLink;
+import com.jeopardy.engine.store.JourneyUnitOfWork;
+import com.mongodb.client.ClientSession;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.ReplaceOptions;
+import org.bson.Document;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * {@code entity_views}: one flat document per entity, for the console's queries (spec 005, FR-010). Written in the
+ * event's transaction from the entity's state as saved, so it never disagrees with the journey document.
+ */
+public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
+
+    public static final String COLLECTION = "entity_views";
+    private static final Set<String> ATTENTION = Set.of("WARNING", "JEOPARDY", "BREACHED", "IN_FALLOUT");
+
+    private final MongoCollection<Document> views;
+
+    public EntityViewStore(MongoDatabase db) {
+        this.views = db.getCollection(COLLECTION);
+    }
+
+    @Override
+    public void apply(ClientSession session, String journeyKey, EngineResult result, Date now) {
+        // all the work happens per entity, in afterEntity
+    }
+
+    @Override
+    public void afterEntity(ClientSession session, String journeyKey, String entityKey, EntityState s, EngineResult result,
+                            Date now) {
+        String role = null;
+        String anchor = null;
+        for (EntityMutation m : result.mutations()) {
+            if (entityKey.equals(m.getEntityKey())) {
+                role = m.getJourneyRole() != null ? m.getJourneyRole() : role;
+                anchor = m.getAnchorOrderId() != null ? m.getAnchorOrderId() : anchor;
+            }
+        }
+        if (role == null) {
+            // no mutation for this entity this time (for example a timer that changed nothing visible): keep the stored role
+            Document existing = views.find(session, Filters.eq("_id", entityKey))
+                    .projection(new Document("journeyRole", 1).append("anchorOrderId", 1)).first();
+            if (existing != null) {
+                role = existing.getString("journeyRole");
+                anchor = anchor != null ? anchor : existing.getString("anchorOrderId");
+            }
+        }
+        views.replaceOne(session, Filters.eq("_id", entityKey), toDocument(journeyKey, entityKey, s, role, anchor, now),
+                new ReplaceOptions().upsert(true));
+    }
+
+    /**
+     * Builds missing entity views from the journey documents (journeys written before the read model existed, spec
+     * 005). Existing views are left alone. The journey role is not stored on the journey, so rebuilt views have none
+     * until the entity's next event. @return how many views were written
+     */
+    public static long rebuild(MongoDatabase db) {
+        MongoCollection<Document> views = db.getCollection(COLLECTION);
+        java.util.Set<String> have = new java.util.HashSet<>();
+        views.find().projection(new Document("_id", 1)).forEach(d -> have.add(d.getString("_id")));
+        long written = 0;
+        Date now = new Date();
+        for (Document j : db.getCollection("journeys").find()) {
+            for (Document e : j.getList("entities", Document.class, List.of())) {
+                String entityKey = e.getString("entityKey");
+                Document state = e.get("state", Document.class);
+                if (entityKey == null || state == null || have.contains(entityKey)) {
+                    continue;
+                }
+                EntityState s = com.jeopardy.engine.store.StoreCodec.entityState(state);
+                views.replaceOne(Filters.eq("_id", entityKey), toDocument(j.getString("_id"), entityKey, s, null, null, now),
+                        new ReplaceOptions().upsert(true));
+                written++;
+            }
+        }
+        return written;
+    }
+
+    static Document toDocument(String journeyKey, String entityKey, EntityState s, String role, String anchor, Date now) {
+        Document d = new Document("_id", entityKey).append("journeyKey", journeyKey);
+        put(d, "entityLevel", s.getEntityLevel());
+        put(d, "orderFamily", s.getOrderFamily());
+        put(d, "orderType", s.getOrderType());
+        put(d, "itemType", s.getItemType());
+        put(d, "parentEntityKey", s.getParentEntityKey());
+        put(d, "customerId", s.getCustomerId());
+        put(d, "subscriberId", s.getSubscriberId());
+        put(d, "accountType", s.getAccountType());
+        put(d, "channel", s.getChannel());
+        put(d, "region", s.getRegion());
+        put(d, "journeyId", s.getJourneyId());
+        put(d, "journeyRole", role);
+        put(d, "anchorOrderId", anchor);
+        put(d, "blueprintId", s.getBlueprintId());
+        d.append("blueprintVersion", s.getBlueprintVersion());
+        put(d, "status", s.getEntityStatus());
+        put(d, "severity", s.getJeopardySeverity());
+        d.append("hasActiveFallout", s.isHasActiveFallout());
+        d.append("attention", s.isHasActiveFallout() || ATTENTION.contains(s.getEntityStatus()));
+        put(d, "predictedP50At", date(s.getPredictedP50AtMs()));
+        put(d, "predictedP90At", date(s.getPredictedP90AtMs()));
+        d.append("breachProbability", s.getBreachProbability());
+        d.append("attributes", s.getAttributes() == null ? new Document() : new Document(new java.util.TreeMap<>(s.getAttributes())));
+        d.append("createdAt", new Date(s.getCreatedAtMs() > 0 ? s.getCreatedAtMs() : now.getTime()));
+        d.append("lastEventTime", new Date(s.getLastEventTimeMs() > 0 ? s.getLastEventTimeMs() : now.getTime()));
+        d.append("updatedAt", now);
+        put(d, "closedAt", date(s.getClosedAtMs()));
+
+        Set<String> errorCodes = new LinkedHashSet<>();
+        List<Document> milestones = new ArrayList<>();
+        s.getMilestones().values().stream().sorted(Comparator.comparingInt(EntityState.MilestoneState::getSequenceNo))
+                .forEach(ms -> {
+                    Document m = new Document("milestoneId", ms.getMilestoneId());
+                    put(m, "templateId", ms.getTemplateId());
+                    put(m, "displayName", ms.getDisplayName());
+                    m.append("sequenceNo", ms.getSequenceNo());
+                    put(m, "domain", ms.getDomain());
+                    put(m, "status", ms.getStatus());
+                    put(m, "startedAt", date(ms.getStartedAtMs()));
+                    put(m, "completedAt", date(ms.getCompletedAtMs()));
+                    put(m, "pausedAt", date(ms.getPausedAtMs()));
+                    m.append("pausedDurationMs", ms.getPausedDurationMs());
+                    put(m, "slaWarningAt", date(ms.getSlaWarningAtMs()));
+                    put(m, "slaJeopardyAt", date(ms.getSlaJeopardyAtMs()));
+                    put(m, "slaBreachAt", date(ms.getSlaBreachAtMs()));
+                    put(m, "hardMinMs", ms.getHardMinMs());
+                    put(m, "hardMaxMs", ms.getHardMaxMs());
+                    m.append("retryCount", ms.getRetryCount());
+                    put(m, "lastErrorCode", ms.getLastErrorCode());
+                    put(m, "lastEventTime", ms.getLastEventTimeMs() > 0 ? new Date(ms.getLastEventTimeMs()) : null);
+                    m.append("durationMs", ms.getDurationMs());
+                    if (ms.getLastErrorCode() != null) {
+                        errorCodes.add(ms.getLastErrorCode());
+                    }
+                    milestones.add(m);
+                });
+        d.append("milestones", milestones);
+        s.getFallouts().values().forEach(f -> {
+            if (f.getErrorCode() != null) {
+                errorCodes.add(f.getErrorCode());
+            }
+        });
+        d.append("errorCodes", new ArrayList<>(errorCodes));
+        List<Document> links = new ArrayList<>();
+        if (s.getRelatedLinks() != null) {
+            for (RelatedLink l : s.getRelatedLinks()) {
+                if (l != null && l.getTargetEntityKey() != null) {
+                    Document ld = new Document("targetEntityKey", l.getTargetEntityKey());
+                    put(ld, "relationshipType", l.getRelationshipType());
+                    put(ld, "slaCoupling", l.getSlaCoupling());
+                    links.add(ld);
+                }
+            }
+        }
+        d.append("links", links);
+        return d;
+    }
+
+    private static Date date(Long ms) {
+        return ms == null || ms <= 0 ? null : new Date(ms);
+    }
+
+    /** Validators and sparse queries prefer absent fields to nulls. */
+    private static void put(Document d, String key, Object value) {
+        if (value != null) {
+            d.append(key, value);
+        }
+    }
+}

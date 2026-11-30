@@ -8,7 +8,7 @@ import {
   Lock,
   ShieldCheck,
 } from 'lucide-react';
-import { loginAdmin } from '../api/client';
+import { loginAdmin, startMicrosoftSignIn } from '../api/client';
 import type { AuthStatusResponse, AuthUser } from '../api/types';
 
 interface AdminAuthGateProps {
@@ -57,10 +57,10 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-                Workflow Studio Sign-In
+                Sign in to Jeopardy
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Admin access required to edit workflows, triggers, SLAs &amp; adapters.
+                Use your Microsoft work account. Your Azure AD role decides what you can change.
               </p>
             </div>
           </div>
@@ -68,7 +68,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
           <div className="mt-3.5 flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300">
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>
-              <strong>Overview</strong> &amp; <strong>Order Tracker</strong> stay open for Care &amp; Ops teams without signing in.
+              Everyone in your organisation can view orders and fallouts; changes need the Write or Admin role.
             </span>
           </div>
         </div>
@@ -82,6 +82,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             </div>
           )}
 
+          {authStatus?.localLoginEnabled && (<>
           <div>
             <label
               htmlFor="admin-username"
@@ -132,9 +133,10 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
               Local dev default: <code className="font-mono text-slate-700 dark:text-slate-200">admin</code> /{' '}
               <code className="font-mono text-slate-700 dark:text-slate-200">admin123</code>{' '}
-              (override via <code className="font-mono">JEOPARDY_ADMIN_PASSWORD</code>)
+              (local development only)
             </p>
           )}
+          </>)}
 
           {/* Divider */}
           <div className="relative py-1">
@@ -143,7 +145,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             </div>
             <div className="relative flex justify-center text-[11px]">
               <span className="bg-white dark:bg-slate-900 px-2 text-slate-400">
-                Enterprise SSO Ready
+                Single sign-on
               </span>
             </div>
           </div>
@@ -153,11 +155,11 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
             <button
               type="button"
               disabled={!authStatus?.azureAdConfigured}
-              onClick={() => setShowSsoGuide((v) => !v)}
+              onClick={() => startMicrosoftSignIn()}
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-65 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
             >
               <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              Sign in with Microsoft Entra ID (Azure AD)
+              Sign in with Microsoft
               {!authStatus?.azureAdConfigured && (
                 <span className="ml-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] text-slate-500">
                   Not Configured
@@ -171,17 +173,17 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
               className="w-full flex items-center justify-center gap-1 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
             >
               {showSsoGuide ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-              How to enable Azure AD SSO &amp; App Roles later
+              How Azure AD sign-in is configured
             </button>
 
             {showSsoGuide && (
               <div className="rounded-lg bg-slate-900 text-slate-200 p-2.5 text-[11px] font-mono space-y-1 leading-relaxed">
-                <div>JEOPARDY_AUTH_PROVIDER=azure-ad</div>
                 <div>AZURE_AD_TENANT_ID=&lt;your-tenant-guid&gt;</div>
                 <div>AZURE_AD_CLIENT_ID=&lt;app-registration-id&gt;</div>
-                <div>AZURE_AD_ADMIN_ROLE=Jeopardy.Admin</div>
+                <div>azure-client-secret in Vault (secret/jeopardy/&lt;env&gt;/console)</div>
+                <div>App roles: Jeopardy.Read, Jeopardy.Write, Jeopardy.Admin</div>
                 <div className="text-slate-400 pt-1 font-sans">
-                  Backend filter &amp; role checks already map <code>Jeopardy.Admin</code> → Workflow Studio write access.
+                  No app role means read-only. Redirect URI: <code>/login/oauth2/code/azure</code>.
                 </div>
               </div>
             )}

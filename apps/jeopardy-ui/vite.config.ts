@@ -30,12 +30,14 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: process.env.JEOPARDY_API_URL ?? 'http://localhost:8083',
         changeOrigin: true,
         ws: false,
+        // The console refuses cross-site writes (spec 005, FR-003): present the dev server's calls as same-origin.
+        headers: { Origin: process.env.JEOPARDY_API_URL ?? 'http://localhost:8083' },
       },
       '/actuator': {
-        target: 'http://localhost:8080',
+        target: process.env.JEOPARDY_API_URL ?? 'http://localhost:8083',
         changeOrigin: true,
       },
     },

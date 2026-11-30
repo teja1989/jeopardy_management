@@ -48,7 +48,7 @@ public final class StoreCodec {
         return new Document(MAPPER.convertValue(value, MAP));
     }
 
-    static EntityState entityState(Document d) {
+    public static EntityState entityState(Document d) {
         return MAPPER.convertValue(d, EntityState.class);
     }
 

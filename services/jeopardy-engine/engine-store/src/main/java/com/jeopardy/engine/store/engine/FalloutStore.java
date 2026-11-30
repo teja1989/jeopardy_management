@@ -61,6 +61,7 @@ public final class FalloutStore {
             List<Bson> u = new ArrayList<>();
             u.add(Updates.setOnInsert("team", route.team()));
             u.add(Updates.setOnInsert("routedBy", route.routedBy().name()));
+            u.add(Updates.setOnInsert("routedTeam", route.team())); // where a console move is cleared back to (spec 005)
             u.add(Updates.setOnInsert("createdAt", now));
             u.add(Updates.set("journeyKey", journeyKey));
             u.add(Updates.set("entityKey", m.getEntityKey()));

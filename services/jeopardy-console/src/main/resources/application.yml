@@ -1,0 +1,102 @@
+# jeopardy-console (spec 005). Secrets come from Vault (VAULT_ENABLED=true) or the environment:
+# secret/jeopardy/<env>/console: mongodb-uri, session-secret, channel-key, azure-client-secret, actuator-password.
+spring:
+  application:
+    name: jeopardy-console
+  config:
+    import: "optional:vault://"
+  threads:
+    virtual:
+      enabled: true
+  cloud:
+    vault:
+      enabled: ${VAULT_ENABLED:false}
+      uri: ${VAULT_ADDR:https://vault.invalid}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID:}
+        secret-id: ${VAULT_SECRET_ID:}
+      kv:
+        enabled: true
+        backend: secret
+        default-context: jeopardy/${JEOPARDY_ENV:local}/console
+        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/console
+        profile-separator: "-"
+
+server:
+  port: ${PORT:8083}
+  shutdown: graceful
+  forward-headers-strategy: framework   # CF router: https scheme and host for the OIDC redirect
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript
+
+jeopardy:
+  console:
+    instance-id: ${CF_INSTANCE_GUID:${HOSTNAME:local}}
+    mongo:
+      uri: ${MONGODB_URI:${mongodb-uri:mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}}
+      database: ${MONGODB_DATABASE:jeopardy}
+    kafka:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:${bootstrap-servers:localhost:29092}}
+      notifications-topic: jeopardy.notifications.v1
+      enabled: ${CONSOLE_KAFKA_ENABLED:true}
+    routing:
+      default-team: ${ROUTING_DEFAULT_TEAM:UNASSIGNED}   # the same value as the engine's
+    auth:
+      session-secret: ${CONSOLE_SESSION_SECRET:${session-secret:}}
+      session-ttl: 12h
+      cookie-secure: ${CONSOLE_COOKIE_SECURE:true}
+      public-url: ${CONSOLE_PUBLIC_URL:}
+      tenant-id: ${AZURE_AD_TENANT_ID:}
+      client-id: ${AZURE_AD_CLIENT_ID:}
+      client-secret: ${AZURE_AD_CLIENT_SECRET:${azure-client-secret:}}
+      read-role: ${AZURE_AD_READ_ROLE:Jeopardy.Read}
+      write-role: ${AZURE_AD_WRITE_ROLE:Jeopardy.Write}
+      admin-role: ${AZURE_AD_ADMIN_ROLE:Jeopardy.Admin}
+      local:
+        enabled: ${JEOPARDY_AUTH_LOCAL:false}
+        username: ${JEOPARDY_LOCAL_ADMIN:admin}
+        password: ${JEOPARDY_LOCAL_PASSWORD:admin123}
+    alerts:
+      channel-key: ${CONSOLE_CHANNEL_KEY:${channel-key:}}
+      allowed-hosts: ${CONSOLE_WEBHOOK_HOSTS:webhook.office.com,logic.azure.com,environment.api.powerplatform.com}
+    actuator:
+      username: ${ACTUATOR_USERNAME:ops}
+      password: ${ACTUATOR_PASSWORD:${actuator-password:}}
+  alerts:
+    http-timeout-seconds: 10
+  sse:
+    heartbeat-interval-ms: 25000
+
+KAFKA_SSL_TRUSTSTORE_CERTIFICATES: ${truststore-pem:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: jeopardy-console
+---
+# Local development only (dev.sh console): plain http, local sign-in, fixed dev secrets, localhost webhooks.
+spring:
+  config:
+    activate:
+      on-profile: local
+jeopardy:
+  console:
+    auth:
+      session-secret: ${CONSOLE_SESSION_SECRET:local-only-session-secret-not-for-any-environment}
+      cookie-secure: false
+      local:
+        enabled: ${JEOPARDY_AUTH_LOCAL:true}
+    alerts:
+      channel-key: ${CONSOLE_CHANNEL_KEY:local-only-channel-key-not-for-any-environment}
+      allowed-hosts: ${CONSOLE_WEBHOOK_HOSTS:webhook.office.com,logic.azure.com,localhost}
