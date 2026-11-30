@@ -1,179 +1,174 @@
-> **Superseded by [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md) (2026-11-30).** This describes the v1 design
-> (Flink, PostgreSQL, a self-run Kafka cluster). For v2 see [data-stores.md](../architecture/data-stores.md), the
-> [runbook](../operations/runbook.md) and [deploy/cloudfoundry](../../deploy/cloudfoundry/README.md). The readiness
-> guides for MongoDB DBAs, DevOps and developers come with spec 007 batch B. Kept for history only.
+# Production readiness
 
-> **Superseded by [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2, 2026-11-29).** This document describes the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and is kept for history only. Current specs: [`specs/`](../../specs/README.md).
+Jeopardy Engine v2 ([ADR-016](../architecture/adr-016-jeopardy-engine-v2.md)). How it works end to end:
+[how-it-works.md](../architecture/how-it-works.md). How to operate it: [runbook.md](../operations/runbook.md).
+*(The v1 version of this document, for Flink, PostgreSQL and a self-run Kafka cluster, is in git history.)*
 
-# Production Readiness, Infrastructure Sizing & Component Justification Guide
+## 1. Verdict
 
-> **Platform:** Jeopardy Management & Predictive SLA Tracker (100% Open-Source Stack)  
-> **Target Workloads:** 40k–500k+ orders/day · 50+ Order Item Types (`SALES`, `CHANGE`, Trade-Ins, Port-Ins) · ~1,000 raw Flowable/domain events per order (**40M to 200M+ raw events/day**, up to **15,000+ events/sec** on launch days).
+**The code is ready to deploy to production. The service is not ready to go live yet.** These go-live gates are
+open, and each is outside the code:
 
----
+| # | Blocker | Why it blocks | Owner |
+|---|---|---|---|
+| B1 | **Azure AD app registration and roles** (Jeopardy.Read / Write / Admin) | In production the console signs users in only through Azure AD; the local admin login is off. Without it nobody can sign in. | Identity team |
+| B2 | **MongoDB latency from Cloud Foundry** at 10× signal load (`platform-tools bench`, 001/SC-003) | The engine's throughput is bound by MongoDB transaction latency on the shared enterprise cluster; it has never been measured from CF | Platform team |
+| B3 | **10× load test and failure drills** (spec 007b) | Sizing (3 × 8 engine threads, 3 processors) is calculated, not proven | Jeopardy team |
+| B4 | **MongoDB backups** confirmed for database `jeopardy` (point-in-time) | Journey state lives only there | DBA team |
+| B5 | Production values in `deploy/cloudfoundry/vars/prod.yml` (`CHANGE_ME`: Vault address, console route, Azure tenant and client IDs) | `push.sh` refuses to deploy until they are set | Platform team |
 
-## 1. Why Every Component Exists (Architecture Justification)
+Everything else on the [go-live checklist](../operations/runbook.md#go-live-checklist-live-from-day-one) is a setup
+step with instructions. Accepted risks that do not block go-live are in section 5.
 
-A common enterprise review question is: *"Why can't we just write a Spring Boot microservice on PostgreSQL and skip Kafka, Flink, or ClickHouse?"*  
-Below is the exact engineering justification for **every single component**, what breaks without it, and why simpler alternatives fail at telecom scale.
+## 2. Components and their importance
 
-| Component (100% OSS) | Primary Role in This Platform | Why It Is Required (What Breaks Without It) | Why NOT the Simpler Alternative |
-| :--- | :--- | :--- | :--- |
-| **Apache Kafka** *(KRaft / Strimzi or MSK)* | Durable multi-domain event backbone (8 unpartitioned source topics + 6 internal topics + compacted `jeopardy.config.updates` bus). | Absorbs 5× launch-day spikes (iPhone launch = 200M events/day) without dropping events or crashing downstream DBs; enables exact replay during DR or bug recovery; broadcasts live config updates to every Flink slot simultaneously. | **Direct HTTP/REST webhooks** drop events during traffic spikes, tightly couple upstream Order/Flowable engines to tracker uptime, and cannot replay historical streams after an outage. |
-| **Apache Flink 1.20 + Embedded RocksDB** | Stateful stream processing engine: Stage 1 (95% noise filter, PII redaction, 1-to-N JsonPath fan-out, poison-pill DLQ), Stage 2 (async `parentProcessInstanceId` & Fallout correlation + 15s OOO buffer), Stage 3 (version-pinned Milestone DAGs, **millions of active SLA timers**, Cross-Order Pause/Resume, in-process `<1ms` ONNX ETA scoring, micro-batched sinks). | Tracking 200k–2M concurrent in-flight orders (including 60-day Trade-Ins) requires **millions of independent sub-second SLA timers** (`Warning`, `Jeopardy`, `Breach`) plus stateful out-of-order re-assembly across unpartitioned topics. RocksDB spills terabytes of 60-day state cleanly onto local NVMe SSDs off-heap (zero JVM GC pauses) with 60s incremental S3 checkpoints. | **Plain Spring Boot + DB Cron Polling** hammers PostgreSQL with table scans every 10s, causes duplicate-alert race conditions across pods, misses sub-second SLA escalations, and blows out JVM heap if you cache 60-day state in memory. **Kafka Streams** lacks Flink's rich Processing-Time/Event-Time timer primitives, `AsyncDataStream` non-blocking I/O, and K8s lag-based autoscaler. |
-| **PostgreSQL 16 OSS** *(CloudNativePG)* | Hot OLTP operational store (90-day monthly range-partitioned): current state of every Order/Item (`tracked_entities`), current milestones (`entity_milestones`), relationships, active Fallouts (`entity_fallouts`), Jeopardy cases, BPMN registry, and versioned 3-block Admin Configs. | Serves **`<10ms` exact live counts** via partial indexes (`WHERE status IN ('IN_PROGRESS','JEOPARDY','IN_FALLOUT')`), ACID upserts for mutable order state, and `<60s` Multi-Region DR timer rehydration (`idx_entity_milestones_dr_timers`). Only receives **~20 batched signal writes/order** (95% noise dropped in Flink). | **ClickHouse alone** is append-only OLAP — it cannot safely perform high-frequency mutable ACID row updates (`UPDATE status = 'RESOLVED'`) or enforce strict unique constraints for Admin Config versioning. |
-| **ClickHouse 24.8 OSS + ClickHouse Keeper** *(Altinity Operator)* | High-compression OLAP & Audit Lakehouse: stores **100% of raw events** (all ~1,000 events/order, ZSTD compressed ~10×, 180d TTL + S3 cold tier), `milestone_telemetry`, `fallout_events`, 3 real-time `AggregatingMergeTree` Materialized Views, and ML training datasets. | Writing 40M–200M raw events/day into PostgreSQL would bloat OLTP disks by TBs/month, stall VACUUM, and freeze live Care Agent queries. ClickHouse ingests 10k–20k row micro-batches effortlessly, answers 60+ order-type / 50-item-type dynamic `Map(String,String)` slice queries in **`<30ms`**, streams millions of CSV/Parquet export rows with O(1) API heap, and feeds Python ML training directly (eliminating Iceberg/Spark/Airflow/Snowflake). | **PostgreSQL alone** collapses under 200M daily raw JSON rows + analytical P50/P90 percentile aggregations across 50 item types. **Elasticsearch/OpenSearch** costs 5–8× more RAM/disk for raw audit + percentiles. |
-| **Valkey 8 OSS** *(Sentinel HA — Prod Optional)* | Low-latency distributed lookup cache for `bpmn_process_registry` (`processInstanceId → parentProcessInstanceId → entityKey`). | On a cold Flink cluster restart or 5× spike, Caffeine's in-JVM LRU starts empty. Valkey absorbs 100k+ lookups/sec so cold Flink restarts never stampede PostgreSQL. | Without Valkey in production, a simultaneous restart of 16 Flink TaskManagers can trigger a brief JDBC spike against PostgreSQL's `bpmn_process_registry` table. |
-| **Spring Boot 3 (Java 21) + HTTP/2 SSE** *(Cloud Foundry / K8s)* | Stateless API & Real-Time UI Push Layer: Order Tracker API, Sliced Live+Historical Analytics API, Streaming CSV/Parquet Export, Visual Workflow Studio Admin API (Nested JSON Search, Jayway Dry-Run, Kafka Config Publisher), and Cloud Foundry GoRouter-safe HTTP/2 SSE (`25s` keepalive). | Cleanly decouples UI & external consumers from Kafka/Flink/DB internals; scales horizontally (`2 → 12` instances) with zero sticky sessions because every instance subscribes to `jeopardy.ui.updates` via a unique consumer group and fans out to its local browser SSE connections. | **WebSockets** frequently drop behind enterprise proxies / Cloud Foundry GoRouter idle timeouts and require complex bidirectional connection state; **1-second client polling** wastes massive API/DB load. |
-| **Python Survival/Quantile Trainer → Embedded ONNX Runtime** | Offline scheduled K8s CronJob trains right-censored survival models (handling 60-day Trade-Ins & bimodal carrier Port-Ins) on ClickHouse data and exports tiny (~180 KB) `.onnx` artifacts scored **in-process inside Java Flink (`<0.01ms`)**. | Eliminates external ML inference microservices (no network hop, no HTTP timeout, no GPU cost) while delivering dynamic P50/P90 ETAs strictly clamped inside Tier-1 `[hardMin, hardMax]` enterprise guardrails. | **Calling a Python FastAPI ML service per event** adds 15–50ms latency, creates a critical bottleneck at 15,000 events/sec, and introduces a second failure domain into the streaming hot path. |
-| **React 18 + Nginx + Superset / Grafana OSS** | Domino's/BMW-style live Order Tracker, uncluttered Operations Overview, visual zero-code Workflow Studio, plus self-service BI directly over ClickHouse OSS. | Enables non-developers to onboard any new Order Type or 50+ Item Types (`CHANGE_ESIM`, `CHANGE_PLAN`, etc.) with zero Java deployments, while executives/SREs build custom dashboards directly in Superset/Grafana with zero ETL. | Hardcoded dashboards & Java rules require 2-week sprint cycles for every new telecom offer, promo, or item type. |
+**Importance:** **Critical** = orders stop being tracked or alerted if it is down. **High** = a major feature stops,
+tracking goes on. **Medium** = a supporting feature degrades. **Low** = convenience.
 
----
+| Component | What it does | Importance | If it is down | What to configure | Where | Status |
+|---|---|---|---|---|---|---|
+| **AWS MSK: OMS source topics** | Every OMS event (≈40M/day, peak ≈3,000/s), owned by the OMS teams | Critical | Nothing new arrives; processing resumes from the stored offsets | Read ACL for `jeopardy-ep-*` groups per topic; TLS CA | MSK owners; `platform-tools lanes acl-request` | Pending ACLs |
+| **MSK: `jeopardy.journey-events.v1`** | Canonical events keyed by order (96 partitions, 7 days) | Critical | Processor can't publish, engine can't consume; both resume | Create topic; write ACL for processor and engine (signals), read for engine | `infra/msk/topics.json`; `platform-tools topics` | Pending |
+| **MSK: `jeopardy.notifications.v1`** | Live screen updates and Teams alerts (12 partitions, 3 days) | High | Screens stop updating live; alerts wait in the outbox | Create topic; write ACL engine, read ACL console | same | Pending |
+| **jeopardy-event-processor** (CF) | Reads every source topic, drops noise, maps with adapters, finds the order, publishes; archives raw payloads | Critical | Events wait in MSK (7-day retention on sources is the OMS teams' setting), nothing lost | `processor_instances`, `processor_memory`, autoscaler policy; Vault `kafka`, `clickhouse`, `event-processor`; lanes (`platform-tools lanes apply`) | `vars/<env>.yml`, `manifest-event-processor.yml`, `autoscaler-event-processor.json` | Ready |
+| **jeopardy-engine** (CF) | Applies each event in one MongoDB transaction; SLA timers; fallout routing; outbox; analytics writer; replay worker | Critical | No milestone, breach or fallout is recorded; events wait in Kafka; resumes where it stopped | `engine_instances × engine_consumers ≤ 96`; `ROUTING_DEFAULT_TEAM`; watermark lateness (2 min) and idle timeout (5 min); Vault `kafka`, `clickhouse`, `engine` | `vars/<env>.yml`, `manifest-engine.yml` | Ready (sizing unproven, B3) |
+| **MongoDB 6.0** (enterprise replica set, db `jeopardy`) | Current state of every order, its events, timers, fallouts, cases, read model, all configuration, users | Critical | Processing pauses (nothing lost, resumes); console can't load anything | One user per app (section 3.4); schema applied by the apps; backups (B4) | DBA team; `db/mongo/schema.json` | Users and backups pending |
+| **jeopardy-console** (CF) | UI and API for users: Overview, Orders, work queues, insights, Studio, admin, replay, Teams alerts, anomaly rules, assistant | High | Users can't see or act; tracking and SLA timers go on; Teams alerts wait in Kafka (3 days) | `console_instances`, `console_route`, `CONSOLE_PUBLIC_URL`, `teams_webhook_hosts`, Azure tenant/client IDs; Vault `console` (session secret, channel key, Azure secret, OpenAI key) | `vars/<env>.yml`, `manifest-console.yml`, `autoscaler-console.json` | Ready (needs B1) |
+| **Azure AD** | Sign-in and the three roles | Critical for users | Nobody can sign in | App registration, redirect `https://<console_route>/login/oauth2/code/azure`, app roles Jeopardy.Read/Write/Admin, assign users or groups; client secret in Vault | Identity team; `vars` + Vault `console/azure-client-secret` | **Pending (B1)** |
+| **Vault** | All connection settings and secrets; each app logs in with its own AppRole | Critical at start-up | Running apps keep working; an app can't start or restart | KV v2 paths `secret/jeopardy/<env>/{kafka,clickhouse,event-processor,engine,console}`; policies; AppRoles; `jeopardy-<app>-vault` services in CF | `deploy/vault/README.md` | Pending per env |
+| **Microsoft Teams** (incoming webhooks) | Where paging alerts and anomaly pages land | High | Each card is retried for about 20 s (1 s, 4 s, 15 s; Retry-After honoured), then recorded as FAILED in the delivery log (Admin → Integrations). A longer Teams outage loses those cards; the breaches and fallouts stay on every screen | Channel webhooks entered in Admin → Integrations (encrypted with the channel key); CF egress to `webhook.office.com` etc. | Console admin; CF egress rules | Pilot channel pending |
+| **ClickHouse** (VMs) | History for dashboards (Insights), raw payload archive (180 days) for audit and future re-ingest | Medium | Insights show "unavailable"; tracking, alerts, Orders, work queues unaffected; rows wait in the outbox, archive gaps re-read from Kafka | `db/clickhouse/init.sql` applied (ALTERs first on upgrades); one user; URL and credentials in Vault `clickhouse` | VM owners | Pending |
+| **Monitoring** (vendor-neutral; Prometheus/Grafana reference) | Scrapes `/actuator/prometheus` on 8080; alerts per [alerts.md](../operations/alerts.md) | High | Failures go unnoticed until users report them | Scrape config, CF network policy to port 8080, alert rules, dashboard | `deploy/monitoring/` | Tool not chosen |
+| **Azure OpenAI** | The assistant (Ask Genie) | Low | The assistant says it is not configured; nothing else is affected | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`; key in Vault `console/azure-openai-api-key`. Data in prompts leaves to Azure: confirm with security | Vault, manifest | Optional |
+| **Cloud Foundry** | Runs the three apps, rolling deploys, health checks, autoscaling | Critical | Apps down | Space, buildpack (`java_buildpack_offline`), App Autoscaler plugin, routes, network policies | `deploy/cloudfoundry/` | Ready |
+| **Workflow configuration** (Workflow Studio → `config_publications`) | Adapters, milestone templates, workflows and SLAs for each order type | Critical | Without a publication nothing can be mapped; a bad one is rejected and the previous one kept | Publish the MVP workflows; check with dry-run | Console → Admin → Workflows | Pending content |
+| **Lanes** (`topic_lanes`) | Which source topics are read, SHADOW or LIVE, thread counts | Critical | A topic not listed is not read | `platform-tools lanes apply --file=...`; start SHADOW, switch to LIVE at go-live | `config/` lanes file | Pending |
+| **platform-tools** (CLI) | Schema, topics, lanes, `config publish`, archive backfill, `views rebuild`, `bench` | Low (operations only) | Operators use it by hand | `MONGODB_URI` from Vault for the run only | Run as a CF task or from an ops host | Ready |
 
-## 2. Production Infrastructure Sizing Matrix (Millions of Events/Day)
+## 3. What to configure, component by component
 
-Use the tier that matches your environment's **peak launch-day volume**, not just steady-state averages.
+### 3.1 Settings per app (non-secret, in `vars/<env>.yml` → manifest)
 
-### Workload Assumptions
-- **Average Order:** 1 Root Order + 2.5 Line Items + ~1,000 raw Flowable/domain events (~95% Flowable noise, ~5% = 50 signal events/order, ~20 batched PG upserts/order).
-- **Average Raw JSON Size:** ~1.8 KB uncompressed → ~180 bytes ZSTD compressed in ClickHouse.
+| Setting | Processor | Engine | Console | Notes |
+|---|---|---|---|---|
+| `JEOPARDY_ENV` | ✓ | ✓ | ✓ | `prod`; selects the Vault paths |
+| `VAULT_ENABLED`, `VAULT_ADDR` | ✓ | ✓ | ✓ | `true`, `vault_addr` |
+| `KAFKA_SECURITY_PROTOCOL` | ✓ | ✓ | ✓ | `SSL` (set in the manifests); hostname verification is always on |
+| `MONGODB_DATABASE` | ✓ | ✓ | ✓ | `jeopardy` |
+| instances / memory | 3 × 2G (CPU autoscaled) | 3 × 2G (fixed) | 2 × 1536M (autoscaled) | prod vars |
+| `ENGINE_CONSUMERS` | | 8 | | instances × consumers ≤ 96 |
+| `ROUTING_DEFAULT_TEAM` | | ✓ | ✓ | team for fallouts no rule matches |
+| `WATERMARK_ALLOWED_LATENESS`, `WATERMARK_IDLE_TIMEOUT` | | 2m, 5m | | event-time tolerance before SLA timers fire |
+| `BUNDLE_REFRESH`, `LANE_REFRESH` | 30s | 30s | | how fast configuration changes apply |
+| `ARCHIVE_ENABLED` | true | | | raw payloads to ClickHouse |
+| `ANALYTICS_OUTBOX_ENABLED`, `ANALYTICS_WRITER_ENABLED` | | true | | history rows to ClickHouse |
+| `CONSOLE_PUBLIC_URL`, route | | | ✓ | `https://<console_route>` |
+| `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, role names | | | ✓ | defaults Jeopardy.Read / Write / Admin |
+| `CONSOLE_WEBHOOK_HOSTS` | | | ✓ | hosts Teams cards may be posted to |
+| `CONSOLE_COOKIE_SECURE` | | | true | never false outside local |
+| `JEOPARDY_AUTH_LOCAL` | | | **false** | the local admin login; must stay off in every shared environment |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` | | | optional | the assistant |
 
-| Sizing Dimension | Tier 1: Standard Prod *(40k orders/day · 40M events/day)* | Tier 2: Telecom Launch-Day *(200k orders/day · 200M events/day)* | Tier 3: National Mega-Scale *(500k+ orders/day · 500M+ events/day)* |
-| :--- | :--- | :--- | :--- |
-| **Sustained / Peak Ingest Rate** | ~500 eps avg / **3,000 eps peak** | ~2,300 eps avg / **15,000 eps peak** | ~6,000 eps avg / **40,000 eps peak** |
-| **Concurrent In-Flight Entities (30–60d TTL)** | ~250,000 active entities | ~1.2M active entities | ~3.0M active entities |
-| **Apache Kafka (3 AZs)** | **3 brokers** · 4 vCPU, 16 GB RAM, 1 TB gp3 NVMe each · `RF=3`, `min.insync.replicas=2` · 12 partitions/topic | **6 brokers** · 8 vCPU, 32 GB RAM, 2 TB gp3 NVMe each · `RF=3` · 24–32 partitions/topic | **9 brokers** · 16 vCPU, 64 GB RAM, 4 TB gp3 NVMe each · `RF=3` · 48–64 partitions/topic |
-| **Apache Flink 1.20 (K8s Operator)** | **2 HA JobManagers** (2 vCPU, 4 GB) + **4 TaskManagers** (4 vCPU, 12 GB RAM, 50 GB gp3 NVMe each, 4 slots/TM = 16 parallelism) | **2 HA JobManagers** (4 vCPU, 8 GB) + **8→16 TaskManagers** (Autoscaler · 8 vCPU, 24 GB RAM, 100 GB NVMe each, 32→64 parallelism) | **2 HA JobManagers** (4 vCPU, 8 GB) + **20→32 TaskManagers** (8 vCPU, 32 GB RAM, 200 GB NVMe each, 80→128 parallelism) |
-| **PostgreSQL 16 (CloudNativePG, Multi-AZ)** | **2 nodes** (1 Primary + 1 Sync Standby) · 4 vCPU, 16 GB RAM, 500 GB gp3 (6,000 IOPS) + S3 Barman WAL | **3 nodes** (1 Primary + 1 Sync Standby + 1 Read Replica for UI/API) · 8 vCPU, 32 GB RAM, 1 TB gp3 (12,000 IOPS) | **3 nodes** (1 Primary + 1 Sync Standby + 1 Read Replica) · 16 vCPU, 64 GB RAM, 2 TB io2 (20,000 IOPS) |
-| **ClickHouse 24.8 OSS (Altinity Operator)** | **2 Replicas** (1 Shard × 2 AZs) · 8 vCPU, 32 GB RAM, 1.5 TB gp3 hot SSD + S3 cold tier + **3× Keeper** (2 vCPU, 4 GB) | **2 Shards × 2 Replicas (4 nodes)** · 16 vCPU, 64 GB RAM, 3 TB gp3 hot SSD + S3 cold tier + **3× Keeper** (4 vCPU, 8 GB) | **4 Shards × 2 Replicas (8 nodes)** · 16 vCPU, 64 GB RAM, 4 TB NVMe hot SSD + S3 cold tier + **3× Keeper** (4 vCPU, 8 GB) |
-| **Valkey 8 OSS (Sentinel HA)** | Optional (PostgreSQL handles <3k eps cleanly) | **3 nodes** · 2 vCPU, 8 GB RAM (`allkeys-lru`, quorum 2) | **3 nodes** · 4 vCPU, 16 GB RAM (`allkeys-lru`, quorum 2) |
-| **Spring Boot 3 API + SSE (CF or K8s)** | **2→6 instances** · 2 vCPU, 2 GB RAM each (HTTP/2 enabled, 25s SSE heartbeat) | **4→12 instances** · 2 vCPU, 2 GB RAM each (CF App Autoscaler on CPU ≥65% / p95 ≥300ms) | **6→20 instances** · 4 vCPU, 4 GB RAM each |
-| **React UI (Nginx / CF Staticfile)** | **2 instances** · 0.5 vCPU, 256 MB RAM each | **2–4 instances** · 0.5 vCPU, 256 MB RAM each (or CDN) | **4 instances** + Enterprise CDN |
-| **Python ML Trainer (K8s CronJob)** | Daily CronJob · 4 vCPU, 16 GB RAM (runs ~3–5 min) + RWX PVC/S3 for `.onnx` models | Daily CronJob · 8 vCPU, 32 GB RAM (~8–12 min) | Daily CronJob · 16 vCPU, 64 GB RAM |
-| **Estimated Hot Storage (180d Retention)** | PG: ~120 GB · ClickHouse: ~1.3 TB (compressed) + S3 Cold | PG: ~550 GB · ClickHouse: ~6.5 TB (hot 30d SSD ~1.1 TB + 150d S3 cold) | PG: ~1.2 TB · ClickHouse: ~16 TB (hot 14–30d NVMe + S3 cold) |
+### 3.2 Secrets per app (Vault KV v2, `secret/jeopardy/<env>/...`)
 
-> **Why Local Dev Felt Slow on 1.91 GB Docker Desktop:**  
-> Running Kafka + Flink JM + Flink TM + PostgreSQL + ClickHouse + Nginx simultaneously needs **6–8 GB RAM** for smooth local development. On a 2 GB Docker VM, ClickHouse and Flink compete for OS page cache. Production separates every stateful tier onto dedicated Multi-AZ nodes with NVMe storage.
+| Path | Keys | Read by |
+|---|---|---|
+| `kafka` | `bootstrap-servers`, `truststore-pem` (MSK CA as PEM) | all three |
+| `clickhouse` | `url`, `username`, `password` | all three |
+| `event-processor` | `mongodb-uri`, `actuator-password` | processor |
+| `engine` | `mongodb-uri`, `actuator-password` | engine |
+| `console` | `mongodb-uri`, `session-secret` (32+ random chars), `channel-key` (32+ random chars, encrypts Teams webhook URLs), `azure-client-secret`, `azure-openai-api-key` (optional), `actuator-password` | console |
 
----
+Policies grant `read` on the app's own paths only ([deploy/vault/policies](../../deploy/vault/policies/), checked by
+`VaultPoliciesTest`). The console refuses to start with a session secret shorter than 32 characters.
 
-## 3. Production Readiness Checklist (Before Go-Live)
+### 3.3 Kafka (MSK)
 
-### A. Streaming & Data Plane Hardening
-- [ ] **Kafka Topic Configuration:** Ensure all 8 source topics have `>= 24` partitions (Tier 2), `replication.factor = 3`, `min.insync.replicas = 2`, `retention.ms = 604800000` (7 days replay buffer). Keep `jeopardy.config.updates` with `cleanup.policy = compact`.
-- [ ] **Flink RocksDB & Checkpointing:** Mount local NVMe / `gp3` PVC (`50–200 GiB`) for `state.backend.rocksdb.localdir`; enable incremental checkpoints every `60s` to S3/GCS with `EXACTLY_ONCE` and K8s HA Leases (`2` JobManagers).
-- [ ] **Flink Kubernetes Autoscaler:** Verify `job.autoscaler.enabled: "true"` scales TaskManagers smoothly on Kafka consumer lag & operator busy-time (already configured in [`deploy/k8s/flink/flink-deployment.yaml`](../../deploy/k8s/flink/flink-deployment.yaml)).
-- [ ] **PostgreSQL Partition Automation:** Enable `pg_partman` or monthly K8s CronJob to pre-create monthly partitions (`tracked_entities_YYYY_MM`, `entity_milestones_YYYY_MM`, `entity_fallouts_YYYY_MM`, `jeopardy_cases_YYYY_MM`) 3 months ahead and detach partitions >90 days old.
-- [ ] **ClickHouse Hot/Cold Tiering & Backups:** Verify `hot_cold_s3` storage policy moves partitions >30 days old to S3 automatically and `altinity/clickhouse-backup` daily CronJob succeeds ([`deploy/k8s/clickhouse/backup-cronjob.yaml`](../../deploy/k8s/clickhouse/backup-cronjob.yaml)).
-- [ ] **Poison-Pill & Uncorrelated DLQ Alerting:** Wire PagerDuty/Slack alerts on non-zero rate spikes in `jeopardy.dlq.parse-errors` and `jeopardy.dlq.uncorrelated`.
+| Item | Value |
+|---|---|
+| Topics Jeopardy creates | `jeopardy.journey-events.v1` (96 partitions, 7 days), `jeopardy.notifications.v1` (12 partitions, 3 days); `infra/msk/topics.json`, `platform-tools topics` |
+| Consumer groups | processor `jeopardy-ep-<lane>` (one per source topic), engine `jeopardy-engine`, console alerts one shared group; console live updates use **no** group |
+| ACLs | processor: read sources, write journey-events; engine: read and write journey-events, write notifications; console: read notifications. `platform-tools lanes acl-request` prints the request |
+| TLS | CA PEM from Vault; hostname verification on |
 
-### B. API, UI & Real-Time SSE Hardening
-- [ ] **HTTP/2 Enabled End-to-End:** Enable HTTP/2 + TLS on Cloud Foundry GoRouter / K8s Ingress / Nginx so browser `EventSource` SSE streams multiplex over a single TCP connection (avoiding HTTP/1.1's 6-connection-per-origin browser cap).
-- [ ] **Lazy ClickHouse Audit Loading:** Keep `rawLimit=0` on Order Tracker click (pure `<10ms` PostgreSQL primary-key read) and fetch ClickHouse `raw_events` lazily only when an engineer expands Technical Audit.
-- [ ] **Read Replica Routing:** Point `jeopardy-api` analytics & tracker reads to the PostgreSQL Read Replica (`cnpg-jeopardy-ro`) and writes (Admin Config Studio) to Primary (`cnpg-jeopardy-rw`).
-- [ ] **Security & Compliance:** Enable OIDC/SSO (OAuth2 Resource Server) on `jeopardy-api` with role separation (`ROLE_VIEWER`, `ROLE_CARE_AGENT`, `ROLE_WORKFLOW_ADMIN`); enable TLS/SASL_SCRAM on Kafka; audit `redactPaths` on every Event Adapter before onboarding PII topics.
+### 3.4 MongoDB
 
-### C. Observability, SLOs & Alert Thresholds
-| Metric | Healthy Target (SLO) | Warning Alert | Critical Page |
-| :--- | :--- | :--- | :--- |
-| **Flink Kafka Consumer Lag** | `< 2,000` msgs (`< 2s`) | `> 15,000` msgs for 3m | `> 50,000` msgs for 5m |
-| **Flink Checkpoint Duration** | `< 5s` (incremental) | `> 20s` | `> 45s` or 2 consecutive failures |
-| **Order Tracker API p95 Latency** | `< 50ms` (PG fast-path) | `> 150ms` | `> 400ms` |
-| **Overview Analytics API p95 Latency** | `< 100ms` (ClickHouse MVs) | `> 300ms` | `> 1,000ms` |
-| **Live SSE Delivery Latency** | `< 1.5s` end-to-end | `> 4s` | `> 10s` |
-| **ONNX Model Inference p99** | `< 1ms` in-process | `> 3ms` | Fallback rate `> 5%` |
+| Item | Value |
+|---|---|
+| Database | `jeopardy` on the enterprise 6.0 replica set (transactions need a replica set) |
+| Users | one per app (`mongodb-uri` in each app's Vault path). Each app applies the schema at start-up, so each needs **`readWrite` and `dbAdmin` on `jeopardy`** (create collections and indexes, set validators). To tighten later: apply the schema with `platform-tools` in the pipeline and give the apps `readWrite` only |
+| Schema | `db/mongo/schema.json`, version 9; applied idempotently at start-up (`MongoDB schema v9 applied` in the log) |
+| After the first deploy of v9 | `platform-tools views rebuild` once per environment (a second run reports 0) |
+| Write concern | majority, read concern snapshot, in every journey transaction |
+| Retention (TTL, only on finished documents) | journeys, views, fallouts, cases, incidents 180 days after close; `journey_events` 90 days; `process_registry` 120 days; replay jobs 365 days; alert deliveries, anomalies 90 days; dead letters 30 days after resolved; outbox 3 days after sent; fired timers 7 days. Open documents never expire |
+| Backups | point-in-time backups of `jeopardy` (B4). Journey state, configuration and users exist only here |
+| Scale-out | next step is sharding by `journeyKey` |
 
-### D. Multi-Region Disaster Recovery (RPO `< 60s`, RTO `< 5 min`)
-1. **Active-Passive Region Cutover:** Mirror Kafka topics via MirrorMaker 2 (or stretch cluster), stream PostgreSQL WAL via CloudNativePG cross-region replica, and replicate ClickHouse S3 backups + ONNX S3 bucket.
-2. **Instant `<60s` Timer Rehydration:** If Region A Flink checkpoints are unreachable, run [`deploy/k8s/dr/timer-rehydration-job.yaml`](../../deploy/k8s/dr/timer-rehydration-job.yaml) in Region B — it reads all active open milestones from Region B PostgreSQL via partial index `idx_entity_milestones_dr_timers` and re-arms every `Warning`, `Jeopardy`, and `Breach` timer in Region B Flink in under 60 seconds.
+### 3.5 ClickHouse
 
----
+| Item | Value |
+|---|---|
+| Schema | `db/clickhouse/init.sql`, idempotent; on upgrades run new `ALTER`s before deploying the apps |
+| Tables | `raw_events` (180-day TTL), `milestone_telemetry`, `fallout_events`, hourly and 5-minute aggregates (materialized views) |
+| User | one user shared by the three apps (Vault `clickhouse`). Accepted for now; split per app if ClickHouse holds other data |
+| Backups | `raw_events` is the only copy of original OMS payloads older than Kafka's retention: back it up if re-ingest beyond 7 days matters. The analytics tables can be rebuilt from MongoDB (replay) |
 
-## 4. Real Environment Deployment Order
+### 3.6 Console users, Teams and alerting
 
-All production manifests are pre-built and validated under [`deploy/`](../../deploy/README.md):
-1. **Kubernetes Operators (Helm):** Install Apache Flink K8s Operator, Altinity ClickHouse Operator, and CloudNativePG Operator.
-2. **Data Plane (`kubectl apply`):** `namespace.yaml` → `postgres/cnpg-cluster.yaml` → `clickhouse/clickhouse-keeper.yaml` → `clickhouse/clickhouse-installation.yaml` → `valkey/valkey-sentinel.yaml`.
-3. **Schemas & Starter Configs:** PostgreSQL is migrated by the API on startup via Flyway ([`db/migration`](../../services/jeopardy-api/src/main/resources/db/migration/)); apply [`db/clickhouse/init.sql`](../../db/clickhouse/init.sql).
-4. **Streaming & ML:** Deploy [`deploy/k8s/ml/ml-trainer-cronjob.yaml`](../../deploy/k8s/ml/ml-trainer-cronjob.yaml) (populates shared `jeopardy-onnx-models-pvc`) → deploy [`deploy/k8s/flink/flink-deployment.yaml`](../../deploy/k8s/flink/flink-deployment.yaml).
-5. **App Layer (Cloud Foundry or K8s):** Push [`deploy/cloudfoundry/jeopardy-api-manifest.yml`](../../deploy/cloudfoundry/jeopardy-api-manifest.yml) + attach `autoscaler-policy.json` → push [`deploy/cloudfoundry/jeopardy-ui-manifest.yml`](../../deploy/cloudfoundry/jeopardy-ui-manifest.yml) → call `POST /api/v1/admin/configs/seed` & `POST /api/v1/admin/configs/publish`.
-6. **Pre-Launch Load Gate:** Run `simulate.py --scenario scale-50-items --orders 10000 --noise-per-order 200 --rate-per-sec 10000 --fallout-rate 0.08 --out-of-order` against staging and verify zero backpressure, `<50ms` tracker p95, and `<1.5s` SSE push before cutover.
+| Item | Where |
+|---|---|
+| Roles | Azure AD app roles → READ (see everything, use the assistant), WRITE (move fallouts), ADMIN (Studio, routing, anomaly rules, replay, integrations, users, system health) |
+| Teams channels and alert rules | Admin → Integrations; start with one pilot channel, "Send test card" |
+| Teams and routing | Admin → Fallout routing |
+| Anomaly rules (stuck orders, breached-open, custom counts) | Admin → Anomaly rules |
 
----
+## 4. What has been verified
 
-## 5. First-Level Application Log Insight Pattern (Zero Over-Complication)
+| Area | Evidence |
+|---|---|
+| No event lost or applied twice | Offsets committed after durable writes; event id is the `_id` in `journey_events`; version-checked journey save; outbox at-least-once with dedupe downstream. Integration tests against real Kafka and MongoDB 6.0 |
+| Event-time SLA timers | Fire only behind the watermark; replay judges SLAs like live (004 tests) |
+| End to end | 5-item order with companions, fallouts and an at-risk item, in Chromium: Overview, Orders, order and item pages, History agree |
+| Write path cost | 7.4 MongoDB commands per event, guarded by a test (004/FR-051) |
+| Search at volume | No collection scans in MongoDB's query plans for any search (005/FR-083) |
+| Paging | A Teams card survives a short outage: retried with back-off (005/FR-084) |
+| Security basics | CSRF origin check, SameSite cookies, security headers, session secret length check, Vault-only secrets, per-app Vault policies, role checks per endpoint, replay admin-only |
+| Test suites | engine-core 56, engine-store 62, event-processor 4, engine-app 13, console 47, platform-tools 45, UI 51; spec trace gate; every fix mutation-checked |
 
-You can scale this platform to use **application logs** for first-level root-cause insight by `orderId` or business key **without adding Elasticsearch/Splunk or overloading Flink/PostgreSQL**.
+**Not verified yet:** throughput at 10× (B3), MongoDB latency from CF (B2), failure drills (kill an instance, MongoDB
+failover, ClickHouse down, MSK broker restart) (B3), sign-in with Azure AD (B1).
 
-### Golden Rule: Filter 99.5% of Logs at the Edge
-- **NEVER** send `DEBUG` or `INFO` logs to Kafka, Flink, or PostgreSQL.
-- Standardize **MDC logging** (`orderId`, `entityKey`, `correlationId`, `serviceName`) across microservices and configure **Fluent Bit / OpenTelemetry Collector (100% OSS)** at the pod/VM edge to forward **ONLY**:
-  ```text
-  level IN ('ERROR', 'WARN', 'FATAL') AND (orderId != '' OR businessKey != '')
-  ```
+## 5. Accepted risks and deferred items
 
-### Recommended Low-Complexity Architecture (Reuses Existing ClickHouse OSS)
-1. **Edge Shipper → ClickHouse Directly (Zero Flink overhead):** Fluent Bit / OTel Collector micro-batches filtered `ERROR`/`WARN` records directly into a lightweight table `jeopardy.app_error_logs` (`MergeTree`, `ORDER BY (business_key, log_time)`, ZSTD compression, `30-day TTL`):
-   ```sql
-   CREATE TABLE IF NOT EXISTS jeopardy.app_error_logs (
-       log_time        DateTime64(3, 'UTC'),
-       business_key    String,               -- orderId or orderId:lineItemId
-       service_name    LowCardinality(String),
-       level           LowCardinality(String),
-       exception_class LowCardinality(String),
-       error_code      LowCardinality(String),
-       message_summary String,               -- truncated first 512 chars (PII-scrubbed)
-       trace_id        String
-   ) ENGINE = MergeTree()
-   PARTITION BY toYYYYMM(log_time)
-   ORDER BY (business_key, log_time)
-   TTL toDateTime(log_time) + INTERVAL 30 DAY;
-   ```
-2. **On-Demand First-Level Insight (`<10ms`):** When an order enters `WARNING` / `JEOPARDY` / `IN_FALLOUT` (or an agent inspects it), `jeopardy-api` fetches the top 3 latest error log summaries for that `orderId` / `entityKey` — giving immediate first-level triage (e.g., *"`esim-provisioning-svc` threw `SmDpTimeoutException: HTTP 504` 2m ago"*) plus a deep-link (`trace_id`) to your central log store for L3 engineering.
-3. **Optional Active Alert Enrichment:** If a downstream service fails silently without emitting a Kafka domain event, route the filtered `ERROR`-only stream through Kafka topic `app.error.logs` + a single Block-1 Event Adapter (`adapter-app-error-logs`) so Flink attaches `lastErrorSummary` to the stalled milestone automatically.
+| Risk | Impact | Decision |
+|---|---|---|
+| Signed in without a role = READ | Anyone in the tenant who can sign in sees order data | Revisit with Azure AD (require app assignment in Azure, or deny without a role) |
+| Stored events (History tab) visible to READ users | Order data in event payloads; adapters redact only the `redactPaths` they declare | Revisit with Azure AD; review `redactPaths` per adapter before LIVE |
+| Sessions are 12-hour signed tokens, not revocable | A removed admin keeps access until expiry | Revisit with Azure AD |
+| MSK TLS without client authentication (if so) | Kafka ACLs can't tell the apps apart; topic write access depends on network controls | Confirm with MSK owners; mTLS or SASL allows per-app ACLs |
+| Shared ClickHouse user | Any app could read or write any ClickHouse table | Accepted while ClickHouse holds only Jeopardy data |
+| Apps hold `dbAdmin` on `jeopardy` | Broader than needed at runtime | Tighten by moving schema application to the pipeline |
+| Assistant sends data to Azure OpenAI | Order details leave the platform | Optional; enable only with security sign-off |
+| Dead-letter screen and re-ingest (006b) | Parked events are retried automatically, but fixing a parked event needs an operator with database access | Future scope |
+| Large UI and engine files (TrackerView 4.7k lines) | Slower, riskier changes | Split as areas are touched |
 
----
+## 6. Recovery
 
-## 6. Lightweight Consumer Order Status API (`GET /api/v1/orders/{orderId}/status`)
+| Situation | Recovery |
+|---|---|
+| An app instance dies | CF restarts it; its partitions and leases move to the others |
+| Bad deploy | `cf rollback <app>`; schema changes are additive |
+| Bad workflow or adapter published | Publish the fix; replay the affected orders (Admin → Replay: dry-run, review, apply); nobody is re-paged |
+| MongoDB failover | Transactions retry; processing pauses and resumes |
+| MongoDB data loss | Restore from backup (B4), then rewind the engine's consumer group to the restore time: the journey topic keeps 7 days, and events already applied are skipped by their id |
+| ClickHouse loss | Tracking unaffected; analytics rebuilt from MongoDB; raw payloads only from its own backup |
 
-For mobile apps, customer portals, chatbots/IVR, or Care systems that only need **milestone status and where the order is right now** (without raw audit payloads):
+## 7. Sizing (prod vars)
 
-- **Endpoint:** `GET /api/v1/orders/{orderId}/status`
-- **Performance:** Pure PostgreSQL fast-path (`<10ms` p95, zero ClickHouse hit, single batched query across all items & milestones — no N+1 queries).
-- **Response Contract:** Returns `orderId`, `status` (`IN_PROGRESS | DELAYED | ACTION_NEEDED | OVERDUE | COMPLETED`), plain-English `headline` (e.g., `"Step 2 of 3 — eSIM Quick Transfer Verification"`), `estimatedCompletionAt`, and `items[]` with `completedSteps`, `totalSteps`, `progressPct`, `currentMilestone`, `blockingIssue`, and deduplicated `milestones[]`.
+| App | Instances | Memory | Scaling | Basis |
+|---|---|---|---|---|
+| Event processor | 3 | 2G | CPU autoscaling | ≈40M raw messages/day, peak ≈3,000/s |
+| Engine | 3 × 8 consumers = 24 threads | 2G | Fixed; up to 96 threads | ≈2M signal events/day, peak ≈250/s; ≈7.4 MongoDB commands per event |
+| Console | 2 | 1536M | Autoscaling | Stateless; SSE per open browser |
 
-
----
-
-## 7. Authentication & Future Microsoft Entra ID (Azure AD) SSO + RBAC
-
-Workflow configuration (`/api/v1/admin/**`) is protected by `AdminAuthFilter` while keeping Care & Ops read paths (`/api/v1/tracker/**`, `/api/v1/orders/**`, `/api/v1/analytics/**`, `/api/v1/stream/**`) frictionless for agents.
-
-### Current Mode (Local Admin)
-- Configured in `services/jeopardy-api/src/main/resources/application.yml` (`jeopardy.auth.provider=local`).
-- Issues HMAC-SHA256 signed JWTs via HttpOnly `SameSite=Lax` cookie (`jeopardy_admin_session`) or `Authorization: Bearer <token>`.
-- Override secrets in staging/prod via environment variables:
-  ```bash
-  JEOPARDY_AUTH_ENABLED=true
-  JEOPARDY_AUTH_PROVIDER=local
-  JEOPARDY_ADMIN_USERNAME=admin
-  JEOPARDY_ADMIN_PASSWORD=<strong-vault-secret>
-  JEOPARDY_AUTH_SECRET=<32+-byte-random-signing-key>
-  JEOPARDY_AUTH_COOKIE_SECURE=true
-  ```
-
-### Upgrading to Microsoft Entra ID (Azure AD) SSO & App Roles
-1. **Register App in Entra ID** and define App Roles in the App Manifest:
-   - `Jeopardy.Admin` → Full Workflow Studio write + Publish Live (`AdminAuthFilter` already accepts `Jeopardy.Admin`).
-   - `Jeopardy.Operator` → Operations Overview, Order Tracker & Fallout triage.
-   - `Jeopardy.Viewer` → Read-only Order Tracker & Consumer API.
-2. **Add OIDC / Resource Server Validation:** Add `spring-boot-starter-oauth2-resource-server` (100% OSS) to `jeopardy-api` and validate Entra ID RS256 tokens against `https://login.microsoftonline.com/${AZURE_AD_TENANT_ID}/v2.0`, mapping the JWT `roles` claim into `AuthUser.roles()`.
-3. **Wire Frontend MSAL (`@azure/msal-browser`, MIT OSS):** Connect the pre-built **"Sign in with Microsoft Entra ID (Azure AD)"** button in `apps/jeopardy-ui/src/components/AdminAuthGate.tsx` to `msalInstance.loginRedirect()` and send the acquired access token in `Authorization: Bearer`.
-4. **Set Environment Variables:**
-   ```bash
-   JEOPARDY_AUTH_PROVIDER=azure-ad
-   AZURE_AD_TENANT_ID=<your-tenant-guid>
-   AZURE_AD_CLIENT_ID=<your-app-registration-client-id>
-   AZURE_AD_ADMIN_ROLE=Jeopardy.Admin
-   AZURE_AD_OPERATOR_ROLE=Jeopardy.Operator
-   ```
+The 10× load test (B3) confirms or corrects these numbers.

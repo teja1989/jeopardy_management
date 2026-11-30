@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 640" role="img" aria-label="Jeopardy Engine v2 architecture: OMS topics are read by the event processor, which publishes canonical events keyed by order to the journey topic; the engine applies each event in one MongoDB transaction and sends alerts and live updates through the notifications topic to the console; ClickHouse receives the raw archive and analytics rows off the journey path." font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3C4043"/>
+    </marker>
+    <marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#80868B"/>
+    </marker>
+  </defs>
+  <rect width="1500" height="640" fill="#FFFFFF"/>
+  <text x="20" y="28" font-size="18" font-weight="700" fill="#202124">Jeopardy Engine v2: components and event flow</text>
+  <text x="20" y="48" font-size="12" fill="#5F6368">Numbers match the steps in docs/architecture/how-it-works.md. Solid lines are the journey path; dotted lines are off it (ClickHouse down never delays a journey or a page).</text>
+
+  <!-- top row: Vault, Azure AD, people -->
+  <rect x="270" y="72" width="180" height="46" rx="8" fill="#F1F3F4" stroke="#5F6368"/>
+  <text x="360" y="92" font-size="13" font-weight="700" fill="#202124" text-anchor="middle">Vault</text>
+  <text x="360" y="108" font-size="11" fill="#5F6368" text-anchor="middle">settings and secrets per app</text>
+  <rect x="1070" y="72" width="160" height="46" rx="8" fill="#F1F3F4" stroke="#5F6368"/>
+  <text x="1150" y="92" font-size="13" font-weight="700" fill="#202124" text-anchor="middle">Azure AD</text>
+  <text x="1150" y="108" font-size="11" fill="#5F6368" text-anchor="middle">sign-in, 3 roles</text>
+  <rect x="1320" y="72" width="170" height="46" rx="8" fill="#F1F3F4" stroke="#5F6368"/>
+  <text x="1405" y="92" font-size="13" font-weight="700" fill="#202124" text-anchor="middle">Operators · Teams</text>
+  <text x="1405" y="108" font-size="11" fill="#5F6368" text-anchor="middle">screens, paging cards</text>
+
+  <!-- main row -->
+  <rect x="20" y="210" width="160" height="80" rx="14" fill="#F8F9FA" stroke="#5F6368" stroke-dasharray="0"/>
+  <text x="100" y="240" font-size="13" font-weight="700" fill="#202124" text-anchor="middle">OMS source topics</text>
+  <text x="100" y="258" font-size="11" fill="#5F6368" text-anchor="middle">MSK · N topics · no key</text>
+  <text x="100" y="274" font-size="11" fill="#5F6368" text-anchor="middle">≈40M messages/day</text>
+
+  <rect x="270" y="200" width="180" height="100" rx="8" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.5"/>
+  <text x="360" y="226" font-size="13" font-weight="700" fill="#174EA6" text-anchor="middle">event-processor</text>
+  <text x="360" y="246" font-size="11" fill="#3C4043" text-anchor="middle">2 drop noise, adapt</text>
+  <text x="360" y="262" font-size="11" fill="#3C4043" text-anchor="middle">find the order</text>
+  <text x="360" y="278" font-size="11" fill="#3C4043" text-anchor="middle">one lane per topic</text>
+
+  <rect x="540" y="210" width="170" height="80" rx="14" fill="#F8F9FA" stroke="#5F6368"/>
+  <text x="625" y="236" font-size="12" font-weight="700" fill="#202124" text-anchor="middle">journey-events.v1</text>
+  <text x="625" y="254" font-size="11" fill="#5F6368" text-anchor="middle">MSK · 96 partitions</text>
+  <text x="625" y="270" font-size="11" fill="#5F6368" text-anchor="middle">key = order · 7 days</text>
+
+  <rect x="800" y="200" width="180" height="100" rx="8" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.5"/>
+  <text x="890" y="226" font-size="13" font-weight="700" fill="#174EA6" text-anchor="middle">engine</text>
+  <text x="890" y="246" font-size="11" fill="#3C4043" text-anchor="middle">milestones, health, fallouts</text>
+  <text x="890" y="262" font-size="11" fill="#3C4043" text-anchor="middle">7 SLA timers in event time</text>
+  <text x="890" y="278" font-size="11" fill="#3C4043" text-anchor="middle">outbox relay, analytics writer</text>
+
+  <rect x="1070" y="210" width="160" height="80" rx="14" fill="#F8F9FA" stroke="#5F6368"/>
+  <text x="1150" y="236" font-size="12" font-weight="700" fill="#202124" text-anchor="middle">notifications.v1</text>
+  <text x="1150" y="254" font-size="11" fill="#5F6368" text-anchor="middle">MSK · 12 partitions</text>
+  <text x="1150" y="270" font-size="11" fill="#5F6368" text-anchor="middle">3 days</text>
+
+  <rect x="1320" y="200" width="170" height="100" rx="8" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1.5"/>
+  <text x="1405" y="226" font-size="13" font-weight="700" fill="#174EA6" text-anchor="middle">console</text>
+  <text x="1405" y="246" font-size="11" fill="#3C4043" text-anchor="middle">API + React UI</text>
+  <text x="1405" y="262" font-size="11" fill="#3C4043" text-anchor="middle">live updates (SSE), Teams</text>
+  <text x="1405" y="278" font-size="11" fill="#3C4043" text-anchor="middle">Studio, admin, replay</text>
+
+  <!-- stores -->
+  <path d="M330,432 a185,14 0 0,0 370,0 v64 a185,14 0 0,1 -370,0 z" fill="#FEF7E0" stroke="#B06000"/>
+  <ellipse cx="515" cy="432" rx="185" ry="14" fill="#FEF7E0" stroke="#B06000"/>
+  <text x="515" y="470" font-size="13" font-weight="700" fill="#202124" text-anchor="middle">ClickHouse (VMs)</text>
+  <text x="515" y="488" font-size="11" fill="#5F6368" text-anchor="middle">history for Insights · raw archive 180 days</text>
+
+  <path d="M800,432 a215,14 0 0,0 430,0 v64 a215,14 0 0,1 -430,0 z" fill="#E6F4EA" stroke="#137333"/>
+  <ellipse cx="1015" cy="432" rx="215" ry="14" fill="#E6F4EA" stroke="#137333"/>
+  <text x="1015" y="470" font-size="13" font-weight="700" fill="#202124" text-anchor="middle">MongoDB 6.0 · db jeopardy</text>
+  <text x="1015" y="488" font-size="11" fill="#5F6368" text-anchor="middle">order state, events, timers, fallouts, views, config</text>
+
+  <!-- journey path (solid) -->
+  <line x1="180" y1="250" x2="268" y2="250" stroke="#3C4043" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="225" y="242" font-size="11" fill="#202124" text-anchor="middle">1 read</text>
+
+  <line x1="450" y1="250" x2="538" y2="250" stroke="#3C4043" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="495" y="228" font-size="11" fill="#202124" text-anchor="middle">4 publish,</text>
+  <text x="495" y="242" font-size="11" fill="#202124" text-anchor="middle">by order</text>
+
+  <line x1="710" y1="236" x2="798" y2="236" stroke="#3C4043" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="798" y1="266" x2="712" y2="266" stroke="#3C4043" stroke-width="1.2" marker-end="url(#a)"/>
+  <text x="755" y="214" font-size="11" fill="#202124" text-anchor="middle">in order</text>
+  <text x="755" y="228" font-size="11" fill="#202124" text-anchor="middle">per order</text>
+  <text x="755" y="284" font-size="11" fill="#5F6368" text-anchor="middle">cross-order</text>
+  <text x="755" y="298" font-size="11" fill="#5F6368" text-anchor="middle">signals</text>
+
+  <line x1="980" y1="250" x2="1068" y2="250" stroke="#3C4043" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="1025" y="228" font-size="11" fill="#202124" text-anchor="middle">8 alerts,</text>
+  <text x="1025" y="242" font-size="11" fill="#202124" text-anchor="middle">live updates</text>
+
+  <line x1="1230" y1="250" x2="1318" y2="250" stroke="#3C4043" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="1275" y="228" font-size="11" fill="#202124" text-anchor="middle">9 SSE,</text>
+  <text x="1275" y="242" font-size="11" fill="#202124" text-anchor="middle">Teams cards</text>
+
+  <line x1="1405" y1="198" x2="1405" y2="120" stroke="#3C4043" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="1215" y1="118" x2="1335" y2="198" stroke="#3C4043" stroke-width="1.2" marker-end="url(#a)"/>
+  <text x="1290" y="150" font-size="11" fill="#5F6368" text-anchor="middle">sign-in</text>
+
+  <line x1="890" y1="302" x2="890" y2="416" stroke="#3C4043" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="898" y="356" font-size="11" font-weight="700" fill="#202124">6 one transaction</text>
+  <text x="898" y="370" font-size="11" font-weight="700" fill="#202124">per event</text>
+
+  <line x1="1390" y1="302" x2="1210" y2="424" stroke="#3C4043" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="1318" y="380" font-size="11" fill="#202124">reads; writes config,</text>
+  <text x="1318" y="394" font-size="11" fill="#202124">routing, users</text>
+
+  <path d="M292,302 V570 H840 V512" fill="none" stroke="#3C4043" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="566" y="588" font-size="11" fill="#202124" text-anchor="middle">3 process registry · lanes · dead letters</text>
+
+  <!-- off the path (dotted) -->
+  <line x1="410" y1="302" x2="410" y2="416" stroke="#80868B" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#d)"/>
+  <text x="418" y="356" font-size="11" fill="#5F6368">5 raw archive</text>
+  <text x="418" y="370" font-size="11" fill="#5F6368">(after commit)</text>
+
+  <line x1="830" y1="302" x2="690" y2="420" stroke="#80868B" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#d)"/>
+  <text x="690" y="350" font-size="11" fill="#5F6368" text-anchor="end">10 analytics rows</text>
+  <text x="690" y="364" font-size="11" fill="#5F6368" text-anchor="end">(from the outbox)</text>
+
+  <line x1="360" y1="120" x2="360" y2="198" stroke="#80868B" stroke-width="1.2" stroke-dasharray="2 4" marker-end="url(#d)"/>
+  <text x="368" y="164" font-size="11" fill="#5F6368">at start-up, each app with its own AppRole</text>
+
+  <!-- legend -->
+  <rect x="20" y="606" width="14" height="12" rx="2" fill="#E8F0FE" stroke="#1A73E8"/>
+  <text x="40" y="616" font-size="11" fill="#3C4043">Cloud Foundry app</text>
+  <rect x="160" y="606" width="14" height="12" rx="5" fill="#F8F9FA" stroke="#5F6368"/>
+  <text x="180" y="616" font-size="11" fill="#3C4043">Kafka topic (MSK, TLS)</text>
+  <line x1="330" y1="612" x2="370" y2="612" stroke="#3C4043" stroke-width="1.5"/>
+  <text x="378" y="616" font-size="11" fill="#3C4043">journey path</text>
+  <line x1="470" y1="612" x2="510" y2="612" stroke="#80868B" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="518" y="616" font-size="11" fill="#3C4043">off the path</text>
+  <text x="1480" y="616" font-size="11" fill="#5F6368" text-anchor="end">Console reads ClickHouse for Insights only; everything live comes from MongoDB.</text>
+</svg>
