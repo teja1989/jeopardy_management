@@ -137,6 +137,14 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                     put(m, "slaWarningAt", date(ms.getSlaWarningAtMs()));
                     put(m, "slaJeopardyAt", date(ms.getSlaJeopardyAtMs()));
                     put(m, "slaBreachAt", date(ms.getSlaBreachAtMs()));
+                    // 004/FR-046: the milestone's own SLA outcome, kept after it completes
+                    String outcome = slaOutcome(ms);
+                    put(m, "slaOutcome", outcome);
+                    put(m, "breachedAt", date(ms.getBreachedAtMs() != null ? ms.getBreachedAtMs()
+                            : outcome != null ? ms.getSlaBreachAtMs() : null));
+                    if ("COMPLETED_LATE".equals(outcome) && ms.getCompletedAtMs() != null && ms.getSlaBreachAtMs() != null) {
+                        m.append("lateByMs", Math.max(0L, ms.getCompletedAtMs() - ms.getSlaBreachAtMs()));
+                    }
                     put(m, "hardMinMs", ms.getHardMinMs());
                     put(m, "hardMaxMs", ms.getHardMaxMs());
                     m.append("retryCount", ms.getRetryCount());
@@ -149,6 +157,8 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                     milestones.add(m);
                 });
         d.append("milestones", milestones);
+        d.append("breachedOpen", milestones.stream().anyMatch(x -> "BREACHED_OPEN".equals(x.getString("slaOutcome"))));
+        d.append("breachedLate", milestones.stream().anyMatch(x -> "COMPLETED_LATE".equals(x.getString("slaOutcome"))));
         s.getFallouts().values().forEach(f -> {
             if (f.getErrorCode() != null) {
                 errorCodes.add(f.getErrorCode());
@@ -179,5 +189,24 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
         if (value != null) {
             d.append(key, value);
         }
+    }
+
+    /**
+     * BREACHED_OPEN (deadline passed, still running), COMPLETED_LATE (completed after it), or null (no breach). Cancelled
+     * and skipped milestones have no outcome. A milestone stored before 004/FR-046 only has the BREACHED status.
+     */
+    static String slaOutcome(EntityState.MilestoneState ms) {
+        boolean breached = ms.isBreached() || "BREACHED".equals(ms.getStatus());
+        if (!breached) {
+            return null;
+        }
+        String st = ms.getStatus();
+        if ("COMPLETED".equals(st)) {
+            return "COMPLETED_LATE";
+        }
+        if ("CANCELLED".equals(st) || "SKIPPED".equals(st)) {
+            return null;
+        }
+        return "BREACHED_OPEN";
     }
 }

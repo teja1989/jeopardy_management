@@ -127,6 +127,15 @@ dry-run. Orders older than the 90-day stored-event retention are refused. To try
 copy of `config/` (`platform-tools config publish --dir=<copy> --force`), run `./scripts/dev.sh scenario`, publish
 `config/` again with `--force`, then replay the order from the Replay screen.
 
+**SLA outcome.** A milestone is **breached** when its hard-max deadline passes before it completes, judged in event
+time. The breach is kept after it completes, so Orders can filter "Breached · still open" and "Breached · completed
+late" (no milestone needs choosing; choosing one narrows it). A completion that arrives after the deadline, before
+the breach timer fired, still counts as breached; it opens a case that closes at once (`COMPLETED_AFTER_BREACH`)
+and pages nobody. The Attention page shows live counts of milestones breached and still open by milestone, team
+(from the routing rules) and order type, read from MongoDB; Admin → Anomaly rules → "Milestones breached and still
+open" pages Teams at HIGH (default 20 for one milestone). See `docs/architecture/data-stores.md` for which store
+serves what.
+
 **Timeline & why** (order view tab) lists the entity's stored events in event-time order with the change each made,
 and per milestone the event that started and completed it, its deadlines, where the SLA came from and, in plain words,
 why it is where it is (waiting for a dependency, close held, breached at, completed late).

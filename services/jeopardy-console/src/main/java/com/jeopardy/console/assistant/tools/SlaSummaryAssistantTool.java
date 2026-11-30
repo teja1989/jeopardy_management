@@ -10,7 +10,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
- * Grounded A2UI Live SLA Health summary tool backed by PostgreSQL live counts + ClickHouse MVs.
+ * Grounded A2UI Live SLA Health summary tool backed by MongoDB live counts + ClickHouse aggregates.
  */
 @Component
 public class SlaSummaryAssistantTool implements AssistantTool {

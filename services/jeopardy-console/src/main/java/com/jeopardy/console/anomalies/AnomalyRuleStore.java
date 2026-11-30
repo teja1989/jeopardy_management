@@ -86,6 +86,8 @@ public class AnomalyRuleStore {
         if (!builtIn && filter.isEmpty()) {
             throw new IllegalArgumentException("a custom rule needs at least one filter");
         }
+        // build the query now, so a bad value is refused here and not on every scan
+        AnomalyDetectors.customFilter(filter, java.time.Instant.now());
         Map<String, Object> params = req.params() == null ? Map.of() : req.params();
         for (Object v : params.values()) {
             if (!(v instanceof Number n) || n.doubleValue() < 0 || n.doubleValue() > 100_000) {

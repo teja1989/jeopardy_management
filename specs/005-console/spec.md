@@ -179,6 +179,8 @@ Goal: every order, item and companion order is tracked, and anything that silent
 - **FR-073:** Detection MUST run on one console instance at a time (lease), keep one open anomaly per rule listing its subjects (orders, items or lanes, first 50 and the total), update it while it persists and resolve it when it clears. WRITE MAY acknowledge an anomaly.
 - **FR-074:** A rule reaching HIGH MUST page Teams once per rule (one card summarising the count and the first subjects), through the existing channels and alert rules, and again only if the rule clears and returns.
 - **FR-075:** The UI MUST be organised in five areas: Attention (Overview with the Attention panel), Orders, Work queues (fallouts and incidents), Insights (dashboards and trends), Admin (workflows, integrations, routing, anomaly rules, users). Global search stays at the top. The Attention panel MUST list open anomalies by severity with a link to each subject, refresh without a page reload, and make no API calls before sign-in.
+- **FR-076:** The order list MUST filter by SLA outcome: **breached, still open** and **breached, completed late** (004/FR-046), showing per milestone its deadline and how overdue or how late it is. The Attention page MUST show live counts of milestones breached and still open, by milestone, team and order type, with the oldest overdue, read from MongoDB (real time). *(Added 2026-11-30.)*
+- **FR-077:** A built-in anomaly rule MUST count milestones breached and still open, per milestone, with WARN and HIGH thresholds editable by ADMIN (FR-072), paging Teams at HIGH once per rule (FR-074). Custom count rules MAY filter on the SLA outcome. *(Added 2026-11-30.)*
 
 ### Key entities
 - **Entity view:** one per entity, flattened for queries (written by the engine).
@@ -192,6 +194,7 @@ Goal: every order, item and companion order is tracked, and anything that silent
 - **SC-002:** A READ user can view and cannot change anything. A WRITE user can move a fallout. Only an ADMIN can change routing, alert channels and see users.
 - **SC-003:** A paging alert produces exactly one Teams delivery across two console instances. A UI update produces none.
 - **SC-005 (batch B2):** A stuck order, a not-started order, an order with no workflow and an engine stall are each shown in the Attention panel within two detection cycles, and a HIGH rule pages Teams once.
+- **SC-006:** An order with one milestone breached and still open and another breached but completed late appears under the matching order-list filter for each, and in the live counts only for the open one.
 - **SC-004 (batch B):** Every screen of today's UI works against the console, and Postgres is gone.
 
 ## Assumptions

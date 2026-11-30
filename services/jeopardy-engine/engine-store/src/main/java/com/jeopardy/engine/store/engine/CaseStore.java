@@ -1,5 +1,6 @@
 package com.jeopardy.engine.store.engine;
 
+import com.jeopardy.engine.core.engine.JourneyEngine;
 import com.jeopardy.engine.core.model.EntityMutation;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoCollection;
@@ -36,18 +37,21 @@ public final class CaseStore {
                 open(session, journeyKey, m, now);
             }
             if (m.getMilestoneId() != null && MILESTONE_DONE.contains(m.getMilestoneStatus())) {
+                // a breach decided by a late completion (004/FR-046) is recorded for audit and closed at once
+                boolean late = JourneyEngine.REASON_COMPLETED_AFTER_BREACH.equals(m.getAlertReasonCode());
                 close(session, Filters.and(Filters.eq("_id", "CASE-" + m.getEntityKey() + "-" + m.getMilestoneId()),
-                        Filters.eq("status", "OPEN")), now);
+                        Filters.eq("status", "OPEN")), now, late ? JourneyEngine.REASON_COMPLETED_AFTER_BREACH : "MILESTONE_DONE");
             }
             if (m.getClosedAtMs() != null) {
                 close(session, Filters.and(Filters.eq("journeyKey", journeyKey), Filters.eq("entityKey", m.getEntityKey()),
-                        Filters.eq("status", "OPEN")), now);
+                        Filters.eq("status", "OPEN")), now, "ENTITY_CLOSED");
             }
         }
     }
 
     private void open(ClientSession session, String journeyKey, EntityMutation m, Date now) {
-        String severity = RANK.containsKey(m.getMilestoneStatus()) ? m.getMilestoneStatus()
+        String severity = JourneyEngine.REASON_COMPLETED_AFTER_BREACH.equals(m.getAlertReasonCode()) ? "BREACHED"
+                : RANK.containsKey(m.getMilestoneStatus()) ? m.getMilestoneStatus()
                 : (m.getJeopardySeverity() == null ? "JEOPARDY" : m.getJeopardySeverity());
         Document existing = cases.find(session, Filters.eq("_id", m.getCaseId())).first();
         if (existing != null && rank(existing.getString("severity")) > rank(severity)) {
@@ -70,9 +74,9 @@ public final class CaseStore {
                 Updates.unset("closedAt")), new UpdateOptions().upsert(true));
     }
 
-    private void close(ClientSession session, org.bson.conversions.Bson filter, Date now) {
+    private void close(ClientSession session, org.bson.conversions.Bson filter, Date now, String reason) {
         cases.updateMany(session, filter, Updates.combine(Updates.set("status", "CLOSED"), Updates.set("closedAt", now),
-                Updates.set("updatedAt", now)));
+                Updates.set("closeReason", reason), Updates.set("updatedAt", now)));
     }
 
     private static int rank(String severity) {

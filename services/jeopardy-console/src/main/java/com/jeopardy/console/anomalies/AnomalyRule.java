@@ -24,13 +24,15 @@ public record AnomalyRule(String ruleId, String kind, String name, boolean enabl
     public static final String OUTBOX_BACKLOG = "OUTBOX_BACKLOG";
     public static final String SOURCE_SILENT = "SOURCE_SILENT";
     public static final String CUSTOM_COUNT = "CUSTOM_COUNT";
+    /** 005/FR-077: milestones breached and still open, for the milestone with the most. */
+    public static final String BREACHED_OPEN = "BREACHED_OPEN";
 
     public static final Set<String> KINDS = Set.of(STUCK_IN_MILESTONE, NOT_STARTED, NO_WORKFLOW, ENGINE_LAG, DEAD_LETTERS,
-            OUTBOX_BACKLOG, SOURCE_SILENT, CUSTOM_COUNT);
+            OUTBOX_BACKLOG, SOURCE_SILENT, CUSTOM_COUNT, BREACHED_OPEN);
 
     /** Filter keys a custom rule may use: each maps to one indexed or bounded field of entity_views. */
     public static final Set<String> FILTER_KEYS = Set.of("orderType", "itemType", "entityLevel", "status", "severity",
-            "milestoneTemplateId", "milestoneStatus", "errorCode", "attributeKey", "attributeValue", "hasActiveFallout",
+            "milestoneTemplateId", "milestoneStatus", "slaOutcome", "errorCode", "attributeKey", "attributeValue", "hasActiveFallout",
             "olderThanMinutes");
 
     /** What the rule's number means, for display. */
@@ -51,6 +53,7 @@ public record AnomalyRule(String ruleId, String kind, String name, boolean enabl
         return List.of(
                 builtIn("stuck-in-milestone", STUCK_IN_MILESTONE, "Orders stuck in a milestone", 1d, 10d,
                         Map.of("graceFactor", 0.5)),
+                builtIn("breached-open", BREACHED_OPEN, "Milestones breached and still open", 10d, 20d, Map.of()),
                 builtIn("not-started", NOT_STARTED, "Orders with no milestone started", 1d, 25d,
                         Map.of("afterMinutes", 30, "lookbackHours", 24)),
                 builtIn("no-workflow", NO_WORKFLOW, "Orders not tracked by any workflow", 1d, 25d,

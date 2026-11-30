@@ -60,6 +60,9 @@ public class EntityMutation implements Serializable {
     private String lastErrorCode;
     private long durationMs;
     private boolean emitTelemetry;
+    /** 004/FR-046: this milestone's own SLA outcome (never another milestone's). */
+    private boolean milestoneBreached;
+    private Long breachedAtMs;
 
     // Optional Fallout Snapshot (entity_fallouts + ClickHouse fallout_events)
     private boolean hasFalloutUpdate;
@@ -194,6 +197,10 @@ public class EntityMutation implements Serializable {
     public long getDurationMs() { return durationMs; }
     public void setDurationMs(long durationMs) { this.durationMs = durationMs; }
     public boolean isEmitTelemetry() { return emitTelemetry; }
+    public boolean isMilestoneBreached() { return milestoneBreached; }
+    public void setMilestoneBreached(boolean milestoneBreached) { this.milestoneBreached = milestoneBreached; }
+    public Long getBreachedAtMs() { return breachedAtMs; }
+    public void setBreachedAtMs(Long breachedAtMs) { this.breachedAtMs = breachedAtMs; }
     public void setEmitTelemetry(boolean emitTelemetry) { this.emitTelemetry = emitTelemetry; }
     public boolean isHasFalloutUpdate() { return hasFalloutUpdate; }
     public void setHasFalloutUpdate(boolean hasFalloutUpdate) { this.hasFalloutUpdate = hasFalloutUpdate; }

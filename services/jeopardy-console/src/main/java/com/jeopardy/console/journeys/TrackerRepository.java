@@ -205,7 +205,12 @@ public class TrackerRepository {
             }
         }
         List<String> statuses = statuses(ms);
-        if (statuses != null) {
+        if (ms.slaOutcome() != null) {
+            // a view written before 004/FR-046 has no outcome; its BREACHED status still means breached and open
+            m.add(ms == MilestoneStatusFilter.BREACHED_OPEN
+                    ? Filters.or(Filters.eq("slaOutcome", "BREACHED_OPEN"), Filters.eq("status", "BREACHED"))
+                    : Filters.eq("slaOutcome", "COMPLETED_LATE"));
+        } else if (statuses != null) {
             m.add(Filters.in("status", statuses));
         }
         return m.isEmpty() ? null : Filters.and(m);
@@ -217,6 +222,7 @@ public class TrackerRepository {
             case ANY -> null;
             case ACTIVE -> List.of("IN_PROGRESS", "WARNING", "JEOPARDY", "IN_FALLOUT", "BREACHED", "PAUSED");
             case ATTENTION -> List.of("WARNING", "JEOPARDY", "IN_FALLOUT", "BREACHED");
+            case BREACHED_OPEN, COMPLETED_LATE -> null;
             default -> List.of(ms.name());
         };
     }
@@ -228,10 +234,13 @@ public class TrackerRepository {
                         || (!looksLikeTemplateId(milestone) && m.getString("displayName") != null
                         && m.getString("displayName").toLowerCase(Locale.ROOT).startsWith(milestone.toLowerCase(Locale.ROOT))))
                 .filter(m -> statuses == null || statuses.contains(m.getString("status")))
+                .filter(m -> ms.slaOutcome() == null || ms.slaOutcome().equals(m.getString("slaOutcome"))
+                        || (ms == MilestoneStatusFilter.BREACHED_OPEN && "BREACHED".equals(m.getString("status"))))
                 .min(Comparator.comparingInt((Document m) -> MILESTONE_RANK.getOrDefault(m.getString("status"), 8)))
                 .map(m -> new MatchedMilestoneDto(m.getString("milestoneId"), m.getString("templateId"),
                         m.getString("displayName"), m.getString("status"), instant(m.getDate("slaBreachAt")),
-                        m.getString("lastErrorCode")))
+                        m.getString("lastErrorCode"), m.getString("slaOutcome"),
+                        m.get("lateByMs") instanceof Number n ? n.longValue() : null))
                 .orElse(null);
     }
 

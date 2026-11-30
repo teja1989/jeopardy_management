@@ -98,6 +98,10 @@ PARTITION BY toYYYYMM(event_time)
 ORDER BY (order_family, order_type, account_type, template_id, event_time, entity_key)
 SETTINGS index_granularity = 8192;
 
+-- 004/FR-047: the milestone's own SLA outcome on every row (is_breached marks only the row where a breach was decided)
+ALTER TABLE jeopardy.milestone_telemetry ADD COLUMN IF NOT EXISTS breach_outcome LowCardinality(String) DEFAULT 'NONE';
+ALTER TABLE jeopardy.milestone_telemetry ADD COLUMN IF NOT EXISTS late_by_ms UInt64 DEFAULT 0;
+
 
 -- -----------------------------------------------------------------------------
 -- 3. FALLOUT EVENTS (Immutable Fallout Lifecycle Transitions)

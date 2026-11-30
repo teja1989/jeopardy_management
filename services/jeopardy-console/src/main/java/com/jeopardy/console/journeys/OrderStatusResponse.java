@@ -7,7 +7,7 @@ import java.util.List;
  * Lightweight, consumer-friendly Order Status DTO returned by
  * {@code GET /api/v1/orders/{orderId}/status}.
  *
- * <p>Pure PostgreSQL fast-path (&lt;10ms, zero ClickHouse hit) designed for
+ * <p>Pure MongoDB fast-path (&lt;10ms, zero ClickHouse hit) designed for
  * mobile apps, web order-status pages, IVR/chatbots, and Care portals that only
  * need "where is this order right now and what is its milestone status?".
  */

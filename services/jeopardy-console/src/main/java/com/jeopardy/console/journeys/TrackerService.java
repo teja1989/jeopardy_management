@@ -298,7 +298,7 @@ public class TrackerService {
 
         String rootOrderId = extractRootOrderId(entityKey);
 
-        // Wave 1: Parallel PostgreSQL + optional ClickHouse fan-out
+        // Wave 1: MongoDB, plus the optional ClickHouse raw-payload read for the Technical Audit tab
         CompletableFuture<List<MilestoneDto>> milestonesFuture = CompletableFuture.supplyAsync(
                 () -> safeList(repository.findMilestonesByEntityKey(entityKey)), queryExecutor);
         CompletableFuture<List<FalloutDto>> falloutsFuture = CompletableFuture.supplyAsync(
@@ -1112,7 +1112,7 @@ public class TrackerService {
     }
 
     /**
-     * Consumer-facing lightweight status lookup by orderId (pure PostgreSQL fast-path, zero ClickHouse hit).
+     * Consumer-facing lightweight status lookup by orderId (pure MongoDB fast-path, zero ClickHouse hit).
      * Returns only current milestone position, completion progress, and any active blocking issue.
      */
     public OrderStatusResponse getOrderStatus(String orderId) {

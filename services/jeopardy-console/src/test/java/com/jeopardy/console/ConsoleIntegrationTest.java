@@ -643,4 +643,75 @@ class ConsoleIntegrationTest {
                 .as("an entity is only explained inside its own journey").isEqualTo(404);
         assertThat(get("/api/v1/journeys/ORD-C1/explain?entityKey=ORD-C1:ITM-1", null).statusCode()).isEqualTo(401);
     }
+
+    @Test
+    @Order(10)
+    @DisplayName("005/SC-006 breached-and-open and completed-late milestones each match their order filter; only the open one is in the live counts, by milestone, team and order type; the built-in rule pages at HIGH (005/FR-076, 005/FR-077)")
+    void breachOutcomeViews() throws Exception {
+        MongoDatabase db = mongo.getDatabase(DB);
+        Date now = new Date();
+        Date breachedAt = new Date(now.getTime() - 3_600_000);
+        db.getCollection("routing_rules").insertOne(new Document("_id", 900L).append("templateId", "TMPL_SLA_A")
+                .append("errorCode", "*").append("teamId", "PAYMENTS_L3"));
+        db.getCollection("entity_views").insertMany(List.of(
+                new Document("_id", "SLA-1").append("journeyKey", "SLA-1").append("orderType", "SLA_TEST")
+                        .append("createdAt", now).append("updatedAt", now).append("breachedOpen", true).append("breachedLate", true)
+                        .append("milestones", List.of(
+                                new Document("milestoneId", "S1").append("templateId", "TMPL_SLA_A").append("displayName", "Port-in")
+                                        .append("status", "BREACHED").append("slaOutcome", "BREACHED_OPEN")
+                                        .append("slaBreachAt", breachedAt).append("breachedAt", breachedAt),
+                                new Document("milestoneId", "S2").append("templateId", "TMPL_SLA_B").append("displayName", "Billing")
+                                        .append("status", "COMPLETED").append("slaOutcome", "COMPLETED_LATE")
+                                        .append("slaBreachAt", breachedAt).append("lateByMs", 120_000L))),
+                new Document("_id", "SLA-2").append("journeyKey", "SLA-2").append("orderType", "SLA_TEST")
+                        .append("createdAt", now).append("updatedAt", now).append("breachedOpen", false).append("breachedLate", true)
+                        .append("milestones", List.of(
+                                new Document("milestoneId", "S2").append("templateId", "TMPL_SLA_B").append("displayName", "Billing")
+                                        .append("status", "COMPLETED").append("slaOutcome", "COMPLETED_LATE")
+                                        .append("slaBreachAt", breachedAt).append("lateByMs", 300_000L)))));
+
+        JsonNode open = JSON.readTree(get("/api/v1/journeys?orderType=SLA_TEST&milestoneStatus=BREACHED_OPEN", Role.READ).body());
+        List<String> openKeys = new java.util.ArrayList<>();
+        open.path("items").forEach(i -> openKeys.add(i.path("entityKey").asText()));
+        assertThat(openKeys).containsExactly("SLA-1");
+        assertThat(open.path("items").get(0).path("matchedMilestone").path("slaOutcome").asText()).isEqualTo("BREACHED_OPEN");
+
+        JsonNode late = JSON.readTree(get("/api/v1/journeys?orderType=SLA_TEST&milestoneStatus=COMPLETED_LATE", Role.READ).body());
+        List<String> lateKeys = new java.util.ArrayList<>();
+        late.path("items").forEach(i -> lateKeys.add(i.path("entityKey").asText()));
+        assertThat(lateKeys).containsExactlyInAnyOrder("SLA-1", "SLA-2");
+        late.path("items").forEach(i -> assertThat(i.path("matchedMilestone").path("lateByMs").asLong()).isPositive());
+        assertThat(get("/api/v1/journeys?milestoneStatus=SOMETIMES", Role.READ).statusCode()).isEqualTo(400);
+
+        JsonNode counts = JSON.readTree(get("/api/v1/breaches/open", Role.READ).body());
+        java.util.Map<String, JsonNode> byMs = new java.util.HashMap<>();
+        counts.path("byMilestone").forEach(g -> byMs.put(g.path("key").asText(), g));
+        assertThat(byMs.get("TMPL_SLA_A").path("count").asLong()).isEqualTo(1);
+        assertThat(byMs.get("TMPL_SLA_A").path("label").asText()).isEqualTo("Port-in");
+        assertThat(byMs).as("completed late is not open").doesNotContainKey("TMPL_SLA_B");
+        java.util.Map<String, Long> byType = new java.util.HashMap<>();
+        counts.path("byOrderType").forEach(g -> byType.put(g.path("key").asText(), g.path("count").asLong()));
+        assertThat(byType.get("SLA_TEST")).isEqualTo(1L);
+        List<String> teams = new java.util.ArrayList<>();
+        counts.path("byTeam").forEach(g -> teams.add(g.path("key").asText()));
+        assertThat(teams).as("routed by the template rule").contains("PAYMENTS_L3");
+        assertThat(get("/api/v1/breaches/open", null).statusCode()).isEqualTo(401);
+
+        // the built-in rule: HIGH at 1 for this test, so the one open breach pages
+        assertThat(write("PUT", "/api/v1/admin/anomaly-rules/breached-open", Role.ADMIN,
+                "{\"name\":\"Milestones breached and still open\",\"warnAt\":1,\"highAt\":1}").statusCode()).isEqualTo(200);
+        assertThat(write("PUT", "/api/v1/admin/anomaly-rules/sla-custom", Role.ADMIN,
+                "{\"name\":\"x\",\"highAt\":1,\"filter\":{\"slaOutcome\":\"MAYBE\"}}").statusCode()).isEqualTo(400);
+        write("POST", "/api/v1/anomalies/scan", Role.ADMIN, null);
+        JsonNode rule = null;
+        for (JsonNode a : JSON.readTree(get("/api/v1/attention", Role.READ).body()).path("anomalies")) {
+            if (a.path("ruleId").asText().equals("breached-open")) {
+                rule = a;
+            }
+        }
+        assertThat(rule).isNotNull();
+        assertThat(rule.path("severity").asText()).isEqualTo("HIGH");
+        assertThat(rule.path("subjects").toString()).contains("TMPL_SLA_A").contains("Port-in");
+        await(() -> cards("Milestones breached and still open") == 1, "one Teams card for the rule");
+    }
 }

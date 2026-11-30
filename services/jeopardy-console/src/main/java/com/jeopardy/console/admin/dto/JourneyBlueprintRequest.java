@@ -21,9 +21,9 @@ public record JourneyBlueprintRequest(
     }
 
     /**
-     * PostgreSQL `config_journey_blueprints` enforces CHECK (entity_level IN ('ORDER', 'ORDER_ITEM')).
+     * Workflows are stored with entity level ORDER or ORDER_ITEM only.
      * Order-level independent journeys (TRADE_IN, CHANGE_ORDER, INTERNAL_PROMO) normalize to ORDER
-     * in the relational column while preserving their exact semantic entityLevel in definition_jsonb.
+     * in that field while preserving their exact semantic entityLevel in definition_jsonb.
      */
     public String normalizedEntityLevel() {
         if (entityLevel != null && "ORDER_ITEM".equalsIgnoreCase(entityLevel.trim())) {

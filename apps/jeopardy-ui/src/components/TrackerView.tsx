@@ -102,6 +102,22 @@ type MilestoneStatusFilter =
   | 'BREACHED'
   | 'PAUSED'
   | 'COMPLETED';
+/** 005/FR-076: orders with a milestone breached and still running, or completed after its deadline. */
+type SlaOutcomeFilter = '' | 'BREACHED_OPEN' | 'COMPLETED_LATE';
+
+const SLA_OUTCOME_PILLS: Array<{ id: Exclude<SlaOutcomeFilter, ''>; label: string; title: string }> = [
+  { id: 'BREACHED_OPEN', label: 'Breached · still open', title: 'A milestone passed its breach deadline and is still running' },
+  { id: 'COMPLETED_LATE', label: 'Breached · completed late', title: 'A milestone completed after its breach deadline' },
+];
+
+export function formatLateBy(ms?: number | null): string {
+  if (!ms || ms <= 0) return '';
+  const min = Math.round(ms / 60_000);
+  if (min < 60) return `${Math.max(1, min)}m`;
+  const h = Math.floor(min / 60);
+  return h < 48 ? `${h}h ${min % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
 type OrderDetailTab = 'progress' | 'linked' | 'account' | 'why' | 'audit';
 
 const MILESTONE_STATE_PILLS: Array<{ id: MilestoneStatusFilter; label: string }> = [
@@ -569,6 +585,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   const [milestoneFilter, setMilestoneFilter] = useState<string | undefined>(
     initialFilter?.milestone,
   );
+  const [slaOutcomeFilter, setSlaOutcomeFilter] = useState<SlaOutcomeFilter>(() => {
+    const raw = initialFilter?.milestoneStatus?.trim().toUpperCase();
+    return raw === 'BREACHED_OPEN' || raw === 'COMPLETED_LATE' ? raw : '';
+  });
   const [milestoneStatusFilter, setMilestoneStatusFilter] = useState<MilestoneStatusFilter>(() =>
     normalizeMilestoneStatus(initialFilter?.milestoneStatus),
   );
@@ -748,6 +768,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     setDimValFilter(initialFilter.dimVal);
     setMilestoneFilter(initialFilter.milestone);
     setMilestoneStatusFilter(normalizeMilestoneStatus(initialFilter.milestoneStatus));
+    {
+      const raw = initialFilter.milestoneStatus?.trim().toUpperCase();
+      setSlaOutcomeFilter(raw === 'BREACHED_OPEN' || raw === 'COMPLETED_LATE' ? raw : '');
+    }
     setJourneyRoleFilter(initialFilter.journeyRole ?? 'ALL');
     const mapped = mapIncomingStatus(initialFilter.status);
     setStatusQuickFilter(mapped.quick);
@@ -800,8 +824,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           assignedQueue: assignedQueueFilter,
           customerId: accountIdFilter,
           milestone: milestoneFilter,
-          milestoneStatus:
-            milestoneFilter && milestoneStatusFilter !== 'ANY'
+          // an SLA outcome works without choosing a milestone; a chosen milestone narrows it
+          milestoneStatus: slaOutcomeFilter
+            ? slaOutcomeFilter
+            : milestoneFilter && milestoneStatusFilter !== 'ANY'
               ? milestoneStatusFilter
               : undefined,
           journeyRole: journeyRoleFilter !== 'ALL' ? journeyRoleFilter : undefined,
@@ -851,6 +877,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       accountIdFilter,
       milestoneFilter,
       milestoneStatusFilter,
+      slaOutcomeFilter,
       journeyRoleFilter,
       dimKeyFilter,
       dimValFilter,
@@ -1063,6 +1090,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     setAccountIdFilter(undefined);
     setMilestoneFilter(undefined);
     setMilestoneStatusFilter('ANY');
+    setSlaOutcomeFilter('');
     setJourneyRoleFilter('ALL');
     setMilestoneQuery('');
     setMilestonePickerOpen(false);
@@ -1190,7 +1218,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     if (assignedQueueFilter) count++;
     if (accountIdFilter) count++;
     if (milestoneFilter) count++;
-    if (milestoneFilter && milestoneStatusFilter !== 'ANY') count++;
+    if (milestoneFilter && milestoneStatusFilter !== 'ANY' && !slaOutcomeFilter) count++;
+    if (slaOutcomeFilter) count++;
     if (journeyRoleFilter !== 'ALL') count++;
     if (dimKeyFilter && dimValFilter) count++;
     if (extraStatusFilter) count++;
@@ -1208,6 +1237,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
     accountIdFilter,
     milestoneFilter,
     milestoneStatusFilter,
+    slaOutcomeFilter,
     journeyRoleFilter,
     dimKeyFilter,
     dimValFilter,
@@ -2175,6 +2205,24 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     );
                   })}
 
+                  <span className="h-4 w-px bg-[#DDE3EA] dark:bg-[#3C4043] mx-0.5" />
+                  {SLA_OUTCOME_PILLS.map((pill) => {
+                    const active = slaOutcomeFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        title={pill.title}
+                        aria-pressed={active}
+                        onClick={() => setSlaOutcomeFilter(active ? '' : pill.id)}
+                        className={`m3-chip ${active ? 'm3-chip-active' : 'm3-chip-idle'}`}
+                      >
+                        {active && <Check className="w-3 h-3 shrink-0" />}
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+
                   <button
                     type="button"
                     onClick={() => void loadQueue()}
@@ -2409,6 +2457,12 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       setMilestoneStatusFilter('ANY');
                     },
                   },
+                  slaOutcomeFilter && {
+                    key: 'slaOutcome',
+                    label: 'SLA',
+                    value: SLA_OUTCOME_PILLS.find((p) => p.id === slaOutcomeFilter)?.label ?? slaOutcomeFilter,
+                    onRemove: () => setSlaOutcomeFilter(''),
+                  },
                   extraStatusFilter && { key: 'xstatus', label: 'Status', value: extraStatusFilter, onRemove: () => setExtraStatusFilter(undefined) },
                   dimKeyFilter && dimValFilter ? { key: 'dim', label: dimKeyFilter, value: dimValFilter, onRemove: () => { setDimKeyFilter(undefined); setDimValFilter(undefined); } } : false,
                 ].filter((f): f is ActiveFilter => Boolean(f))}
@@ -2580,6 +2634,13 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                     {matchedMsMeta.label}
                                   </span>
                                 </span>
+                                {matchedMs.slaOutcome && (
+                                  <span className="inline-flex items-center rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-2 py-0.5 text-[10px] font-semibold text-[#C5221F] dark:text-[#F28B82]">
+                                    {matchedMs.slaOutcome === 'COMPLETED_LATE'
+                                      ? `Completed ${formatLateBy(matchedMs.lateByMs)} late`
+                                      : `Breached${matchedMs.slaBreachAt ? ` since ${new Date(matchedMs.slaBreachAt).toLocaleString()}` : ''} · still open`}
+                                  </span>
+                                )}
                                 {matchedMs.lastErrorCode && (
                                   <span className="inline-flex items-center rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#C5221F] dark:text-[#F28B82]">
                                     {matchedMs.lastErrorCode}

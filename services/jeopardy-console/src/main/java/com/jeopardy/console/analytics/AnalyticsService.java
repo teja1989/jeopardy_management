@@ -194,7 +194,7 @@ public class AnalyticsService {
 
         if (circuitOpen) {
             clickhouseAvailable = false;
-            clickhouseWarning = "ClickHouse historical analytics temporarily unavailable; serving exact PostgreSQL live counts only";
+            clickhouseWarning = "ClickHouse historical analytics temporarily unavailable; showing exact live counts from MongoDB only";
         } else {
             try {
                 historicalRows = histSliceFuture.join();
@@ -209,7 +209,7 @@ public class AnalyticsService {
                 Throwable cause = unwrapCause(ex);
                 clickHouseCircuitBreaker.trip();
                 clickhouseAvailable = false;
-                clickhouseWarning = "ClickHouse historical analytics temporarily unavailable; serving exact PostgreSQL live counts only";
+                clickhouseWarning = "ClickHouse historical analytics temporarily unavailable; showing exact live counts from MongoDB only";
                 log.warn("ClickHouse exec-summary query failed (circuit open for {}s): {}",
                         clickHouseCircuitBreaker.cooldownSeconds(), cause.getMessage());
             }
@@ -357,7 +357,7 @@ public class AnalyticsService {
 
         if (circuitOpen) {
             clickhouseAvailable = false;
-            clickhouseWarning = "ClickHouse DevOps metrics temporarily unavailable; serving exact PostgreSQL active Fallout queues only";
+            clickhouseWarning = "ClickHouse DevOps metrics temporarily unavailable; showing exact live fallout queues from MongoDB only";
         } else {
             try {
                 bottlenecks = bottlenecksFuture.join();
@@ -370,7 +370,7 @@ public class AnalyticsService {
                 Throwable cause = unwrapCause(ex);
                 clickHouseCircuitBreaker.trip();
                 clickhouseAvailable = false;
-                clickhouseWarning = "ClickHouse DevOps metrics temporarily unavailable; serving exact PostgreSQL active Fallout queues only";
+                clickhouseWarning = "ClickHouse DevOps metrics temporarily unavailable; showing exact live fallout queues from MongoDB only";
                 log.warn("ClickHouse devops-bottlenecks query failed (circuit open for {}s): {}",
                         clickHouseCircuitBreaker.cooldownSeconds(), cause.getMessage());
             }

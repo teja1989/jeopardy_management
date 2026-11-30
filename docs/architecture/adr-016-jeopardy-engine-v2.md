@@ -106,7 +106,7 @@ It closes false breaches with an audit trail and never re-pages past breaches. A
 
 ### Data
 
-MongoDB collections, indexes and retention are defined in [`db/mongo/`](../../db/mongo/). Retention uses TTL indexes on fields that are set only when a document is finished (`closedAt`, `resolvedAt`, `sentAt`), so nothing open ever expires.
+Which store serves which feature: [data-stores.md](./data-stores.md). MongoDB collections, indexes and retention are defined in [`db/mongo/`](../../db/mongo/). Retention uses TTL indexes on fields that are set only when a document is finished (`closedAt`, `resolvedAt`, `sentAt`), so nothing open ever expires.
 
 ## Consequences
 

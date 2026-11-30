@@ -57,8 +57,11 @@ test covers the watermark rules. No ClickHouse anywhere in this phase. Items che
 | FR-043 | `EngineSamplesIntegrationTest#samplesReachJourneys` (fresh database, schema applied by the runtime) |
 | FR-044 | `NestedTriggerPathsTest#nestedPathMatchesWithoutPayload`, `#pathValidation`, `StudioStoreIntegrationTest#badTriggerPathRefused` |
 | FR-045 | `JourneyEngineScenarioTest#earlyCloseEventDoesNotCloseEntityOrCancelTimers` (mutation-checked twice), `SalesOrderScenarioIntegrationTest` (in order, billing lagging, Flowable lagging; mutation-checked) |
+| FR-046 | `JourneyEngineScenarioTest#breachOutcomeIsKeptAndIndependentOfArrivalOrder` (mutation-checked), `CaseStoreLateBreachTest` |
+| FR-047 | `JourneyEngineScenarioTest#movedBackCompletionWritesNoSecondRowAndClearsALateBreach` (mutation-checked), `AnalyticsRowsTest#breachRowsDescribeTheirOwnMilestone` |
 | FR-050 | `EngineV2RepositoryTest#journeyEngineRunsLocally` |
 | SC-001 | `EngineSamplesIntegrationTest#samplesReachJourneys` |
 | SC-002 | `JourneyEngineIntegrationTest#backlogProducesNoFalseBreach` (fails with all 18 in-time journeys breached when timers follow the wall clock: checked by mutation) |
 | SC-003 | `JourneyEngineIntegrationTest#crossOrderSignalReachesTargetJourney` |
 | SC-004 | `JourneyEngineIntegrationTest#falloutsAreRouted` |
+| SC-005 | `JourneyEngineScenarioTest#breachOutcomeIsKeptAndIndependentOfArrivalOrder` |

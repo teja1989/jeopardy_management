@@ -148,6 +148,10 @@ public class EntityState implements Serializable {
         private String statusBeforePause;
         private Long startedAtMs;
         private Long completedAtMs;
+        /** 004/FR-046: the hard-max deadline passed before completion; kept after the milestone completes. */
+        private boolean breached;
+        /** The deadline that was missed (event time), when breached. */
+        private Long breachedAtMs;
         private Long pausedAtMs;
         private long pausedDurationMs;
         private Long slaWarningAtMs;
@@ -201,6 +205,10 @@ public class EntityState implements Serializable {
         public void setStartedAtMs(Long startedAtMs) { this.startedAtMs = startedAtMs; }
         public Long getCompletedAtMs() { return completedAtMs; }
         public void setCompletedAtMs(Long completedAtMs) { this.completedAtMs = completedAtMs; }
+        public boolean isBreached() { return breached; }
+        public void setBreached(boolean breached) { this.breached = breached; }
+        public Long getBreachedAtMs() { return breachedAtMs; }
+        public void setBreachedAtMs(Long breachedAtMs) { this.breachedAtMs = breachedAtMs; }
         public Long getPausedAtMs() { return pausedAtMs; }
         public void setPausedAtMs(Long pausedAtMs) { this.pausedAtMs = pausedAtMs; }
         public long getPausedDurationMs() { return pausedDurationMs; }

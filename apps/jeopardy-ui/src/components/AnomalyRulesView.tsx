@@ -19,6 +19,7 @@ const FILTER_LABELS: Record<string, string> = {
   severity: 'Severity',
   milestoneTemplateId: 'Milestone template',
   milestoneStatus: 'Milestone status',
+  slaOutcome: 'SLA outcome (BREACHED_OPEN / COMPLETED_LATE)',
   errorCode: 'Error code',
   attributeKey: 'Attribute name',
   attributeValue: 'Attribute value',
