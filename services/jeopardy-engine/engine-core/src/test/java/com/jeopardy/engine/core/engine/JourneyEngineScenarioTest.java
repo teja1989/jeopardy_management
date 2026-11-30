@@ -1067,4 +1067,46 @@ class JourneyEngineScenarioTest {
             this.value = value;
         }
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-045 a close event before the steps it depends on are done keeps the entity open with its SLA timers, and applies when the last of them completes")
+    void earlyCloseEventDoesNotCloseEntityOrCancelTimers() throws Exception {
+        // Fraud SLA: warn 2m, jeopardy 4m, breach 6m (event time)
+        // as in the shipped workflows, the closing step depends on the steps before it
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h")
+                .replace("{\"stepId\": \"S7\", \"useTemplate\": \"TMPL_ORDER_CLOSED\",",
+                        "{\"stepId\": \"S7\", \"dependsOn\": [\"S2\", \"S3\", \"S4\", \"S5\", \"S6\"], \"useTemplate\": \"TMPL_ORDER_CLOSED\",");
+        org.junit.jupiter.api.Assertions.assertTrue(bundle.contains("\"dependsOn\": [\"S2\""), "test bundle patched");
+        long t0 = 1_760_000_900_000L;
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)),
+                // the parent order reports completion while this item is still in its fraud check
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.order.events", "ORDER_COMPLETED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 30_000)),
+                TimedEvent.watermark(t0 + 10 * 60_000L),
+                new TimedEvent(1_000, domainEvent("ORD-EARLY:ITM-1", "domain.fraud.events", "FRAUD_CHECK_APPROVED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 11 * 60_000L)),
+                // the remaining steps finish later; the held-back close applies when the last one completes
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.payment.events", "PAYMENT_AUTH_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 12 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.payment.events", "PAYMENT_AUTH_CAPTURED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 12 * 60_000L + 20_000)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.fulfillment.events", "WAREHOUSE_PICK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 13 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.fulfillment.events", "SHIPMENT_DELIVERED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 14 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.provisioning.events", "ESIM_DOWNLOAD_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 15 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.provisioning.events", "ESIM_ACTIVATED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 16 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.billing.events", "BILLING_SYNC_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 17 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-EARLY:ITM-1", "domain.billing.events", "BILLING_SYNC_COMPLETED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 18 * 60_000L)));
+
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+
+        List<EntityMutation> item = res.mutations.stream().filter(m -> "ORD-EARLY:ITM-1".equals(m.getEntityKey())).collect(Collectors.toList());
+        List<EntityMutation> beforeBilling = item.stream().filter(m -> m.getLastEventTimeMs() < t0 + 18 * 60_000L).collect(Collectors.toList());
+        assertTrue(beforeBilling.stream().noneMatch(m -> "COMPLETED".equals(m.getEntityStatus())),
+                "the item stays open while S2..S6 are not all done");
+        EntityMutation close = item.stream().filter(m -> "S7".equals(m.getMilestoneId()) && "COMPLETED".equals(m.getMilestoneStatus()))
+                .findFirst().orElseThrow(() -> new AssertionError("the held-back close must apply once billing completes"));
+        assertEquals("COMPLETED", close.getEntityStatus());
+        assertEquals(Long.valueOf(t0 + 18 * 60_000L), close.getCompletedAtMs(),
+                "closed when its last step (billing) completed, not when ORDER_COMPLETED arrived");
+        assertTrue(item.stream().anyMatch(m -> "S2".equals(m.getMilestoneId()) && m.isHasJeopardyAlert() && "BREACHED".equals(m.getMilestoneStatus())),
+                "the fraud check's SLA timers must still fire after the early close event");
+    }
 }

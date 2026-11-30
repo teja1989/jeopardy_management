@@ -55,6 +55,7 @@ MongoDB runs as a replica set because the engine uses multi-document transaction
 ./scripts/dev.sh engine      # jeopardy-engine on http://localhost:8082 (actuator user ops / password local)
 ./scripts/dev.sh console     # jeopardy-console with the UI on http://localhost:8083 (sign in admin / admin123, local only)
 ./scripts/dev.sh produce     # send the synthetic OMS samples in samples/oms to the source topics
+./scripts/dev.sh scenario    # a full order: 5 handsets, each with a 60-day trade-in, through every system (see config/README.md)
 ./scripts/dev.sh ui          # React UI dev server on http://localhost:5173, proxies /api to the console on :8083
 ```
 

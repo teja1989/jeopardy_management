@@ -123,6 +123,7 @@
 - **FR-042:** Actuator endpoints other than `health` and `info` MUST require authentication; secrets come from Vault (`secret/jeopardy/<env>/{kafka,engine}`) and are never logged; Kafka TLS uses the shared library (001/FR-030).
 - **FR-043:** The engine MUST apply the MongoDB schema on startup (002/FR-020).
 - **FR-044:** The engine MUST resolve a nested trigger path from the event's `matchFields` (003/FR-043). A publish (Studio or `config publish`) MUST be refused when a trigger path is not a valid JSONPath, so a trigger can never silently never match. *(Added 2026-11-30.)*
+- **FR-045:** A closing step MUST NOT close its entity, or cancel its SLA timers, while any step it depends on (directly or not) is still open. The close request is kept and applied when the last of those steps completes, timed at the later of the first close request and that completion. A completion event that arrives after a later one, with an earlier event time, moves the completion back (never before the start or, for a closing step, its dependencies). So topics that lag each other (billing or Flowable behind the rest) still close the entity at the right time. *(Added 2026-11-30: the sales order's completion closed 60-day trade-ins at hour 30 and disarmed their return SLAs.)*
 - **FR-050:** Local development: `dev.sh engine` runs the app against the compose stack, documented in the local setup guide.
 
 ### Key entities

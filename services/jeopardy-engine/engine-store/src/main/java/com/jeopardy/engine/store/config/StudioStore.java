@@ -226,6 +226,10 @@ public final class StudioStore {
                     kept++;
                     continue; // MongoDB wins (spec 005, FR-061)
                 }
+                if (existed && force && sameAsActive(k, id, e.getValue())) {
+                    kept++;
+                    continue; // --force adds a version only where the YAML differs
+                }
                 List<JsonNode> versions = new ArrayList<>(e.getValue());
                 versions.sort(java.util.Comparator.comparingInt(r -> version(r, 1)));
                 for (JsonNode raw : versions) {
@@ -254,6 +258,31 @@ public final class StudioStore {
         }
         imported.put("keptFromMongo", kept);
         return imported;
+    }
+
+    /** True when the bundle's newest definition of this item equals MongoDB's active one (key order ignored). */
+    private boolean sameAsActive(Kind k, String id, List<JsonNode> versions) {
+        try {
+            JsonNode newest = versions.stream().max(java.util.Comparator.comparingInt(r -> version(r, 1))).orElseThrow();
+            JsonNode def = newest.has("definition") && newest.get("definition").isObject() ? newest.get("definition") : newest;
+            Item current = active(k).stream().filter(i -> i.id().equals(id)).findFirst().orElse(null);
+            if (current == null) {
+                return false;
+            }
+            JsonNode have = JSON.readTree(current.definition().toJson());
+            return normalized(have).equals(normalized(def));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Definition without version bookkeeping, for comparison. */
+    private static JsonNode normalized(JsonNode def) {
+        JsonNode copy = def.deepCopy();
+        if (copy instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+            o.remove(List.of("version", "active", "enabled"));
+        }
+        return copy;
     }
 
     private static int version(JsonNode raw, int fallback) {

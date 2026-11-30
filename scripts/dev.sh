@@ -15,6 +15,7 @@
 #   ./scripts/dev.sh engine            run jeopardy-engine on :8082 (spec 004)
 #   ./scripts/dev.sh console           run jeopardy-console with the UI on :8083 (spec 005; local sign-in admin/admin123)
 #   ./scripts/dev.sh produce           send the synthetic OMS samples (samples/oms) to the source topics
+#   ./scripts/dev.sh scenario [name] [days]  replay samples/scenarios/<name>.json (default: 5-item order with trade-ins)
 #   ./scripts/dev.sh ui                run the React UI dev server on :5173 (proxies /api to the console on :8083)
 #   ./scripts/dev.sh logs [service]    follow container logs
 #   ./scripts/dev.sh down              stop containers, keep data
@@ -316,6 +317,43 @@ PY
   done
 }
 
+# Replays samples/scenarios/<name>.json with event times as of N days ago (default 12), one producer per topic.
+cmd_scenario() {
+  local name="${1:-sales-5-items-tradein}" days="${2:-12}"
+  local file="$ROOT/samples/scenarios/$name.json"
+  [ -f "$file" ] || die "No scenario $file"
+  step "Replaying scenario $name as of $days days ago"
+  local tmp; tmp="$(mktemp -d)"
+  python3 - "$file" "$days" "$tmp" <<'PY'
+import json, sys, datetime, pathlib
+src, days, out = sys.argv[1], int(sys.argv[2]), pathlib.Path(sys.argv[3])
+# every replay gets its own order, item and trade-in numbers (5001 -> a run tag) so it can be run repeatedly
+tag = datetime.datetime.now().strftime("%H%M%S")
+s = json.loads(pathlib.Path(src).read_text().replace("5001", tag).replace('"e2e-', f'"e2e-{tag}-'))
+(out / ".order").write_text(s["expected"]["order"]["entityKey"])
+base = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0) - datetime.timedelta(days=days)
+for e in s["events"]:
+    p = dict(e["payload"])
+    p["eventTime"] = (base + datetime.timedelta(seconds=e["t"])).isoformat().replace("+00:00", "Z")
+    with open(out / e["topic"], "a") as f:
+        f.write(json.dumps(p, separators=(",", ":")) + "\n")
+print(f"{len(s['events'])} events, base {base.isoformat()}")
+PY
+  local shadow
+  shadow="$(docker exec jeopardy-mongo mongosh --quiet jeopardy --eval \
+    'db.topic_lanes.find({mode:"SHADOW"}).map(l=>l.topic).join(" ")' 2>/dev/null || true)"
+  for f in "$tmp"/*; do
+    case " $shadow " in *" $(basename "$f") "*) warn "$(basename "$f") is a SHADOW lane: its events are read but not applied" ;; esac
+  done
+  for f in "$tmp"/*; do
+    docker exec -i jeopardy-kafka /opt/kafka/bin/kafka-console-producer.sh \
+      --bootstrap-server localhost:9092 --topic "$(basename "$f")" < "$f" >/dev/null
+    ok "$(basename "$f"): $(wc -l < "$f") events"
+  done
+  printf '  Open http://localhost:8083 and search %s\n' "$(cat "$tmp/.order")"
+  rm -rf "$tmp"
+}
+
 cmd_ui() {
   command -v npm >/dev/null 2>&1 || die "Node/npm not found"
   cd apps/jeopardy-ui
@@ -357,6 +395,7 @@ main() {
     engine)    cmd_engine "$@" ;;
     console)   cmd_console "$@" ;;
     produce) cmd_produce "$@" ;;
+    scenario) cmd_scenario "$@" ;;
     ui) cmd_ui "$@" ;;
     logs) cmd_logs "$@" ;;
     down) cmd_down "$@" ;;

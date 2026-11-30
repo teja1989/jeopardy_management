@@ -195,6 +195,7 @@ Every consumed record's redacted payload lands in ClickHouse with its source pos
 
 **Local development**
 - **FR-043:** Workflow trigger paths on nested JSON MUST work although the engine never receives the source payload. The processor collects every trigger path in the active bundle that is not a standard field or dimension, evaluates it per emitted event after PII redaction, and carries the value on the canonical event (`matchFields`, keyed by the path as written, values capped at 512 characters). `$.a.b` reads the whole event; `@.a` (alias `$.item.a`) reads the line item the event was fanned out for. A trigger on a redacted path carries `***REDACTED***`, never the value. The Studio dry-run uses the engine's own matcher with the same rules. *(Added 2026-11-30: found missing in v2; Flink had the payload in the same job.)*
+- **FR-044:** An emit rule MAY list `excludeEventTypes`, event types it ignores. The shipped order adapter uses it so the sales order's `ORDER_COMPLETED` does not reach its 60-day trade-ins and partner promos, which close on their own processes; `ORDER_CANCELLED` still reaches them. *(Added 2026-11-30, found by the 5-item scenario.)*
 - **FR-050:** The local stack MUST include:
   - the sample OMS source topics;
   - `config/lanes.local.json`;

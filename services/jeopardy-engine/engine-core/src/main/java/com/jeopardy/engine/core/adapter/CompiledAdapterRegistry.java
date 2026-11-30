@@ -347,6 +347,9 @@ public final class CompiledAdapterRegistry {
             java.util.IdentityHashMap<CanonicalEvent, Object> itemOf) {
 
         for (CompiledEmitRule rule : adapter.emitRules) {
+            if (common.eventType != null && rule.excludeEventTypes.contains(common.eventType.toUpperCase(Locale.ROOT))) {
+                continue;
+            }
             List<Object> items = rule.forEachPath != null
                     ? rule.forEachPath.readList(rootDoc)
                     : Collections.singletonList(rootDoc);
@@ -1448,10 +1451,15 @@ public final class CompiledAdapterRegistry {
         final CompiledPath errorMessagePath;
         final List<CompiledLink> links;
         final Map<String, CompiledPath> dimensions;
+        /** Event types this rule ignores, e.g. a parent's ORDER_COMPLETED for 60-day trade-ins (spec 003, FR-044). */
+        final Set<String> excludeEventTypes;
 
         private CompiledEmitRule(JsonNode rule) {
             this.forEachPath = CompiledPath.compile(rule.path("forEach").asText(null));
             this.whenPathExists = CompiledPath.compile(rule.path("whenPathExists").asText(null));
+            java.util.Set<String> excluded = new java.util.HashSet<>();
+            rule.path("excludeEventTypes").forEach(n -> excluded.add(n.asText().trim().toUpperCase(Locale.ROOT)));
+            this.excludeEventTypes = java.util.Set.copyOf(excluded);
             this.whenAllPathsExist = compilePathList(rule.get("whenAllPathsExist"));
             this.entityLevel = rule.path("entityLevel").asText("ORDER");
             this.entityKeyTemplate = CompiledTemplate.compile(rule.path("entityKeyTemplate").asText(null));
