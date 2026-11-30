@@ -583,22 +583,28 @@ class ConsoleIntegrationTest {
 
     @Test
     @Order(8)
-    @DisplayName("006/FR-001 replay from the console: anyone signed in starts a dry-run the engine runs, only ADMIN applies, once, audited (006/FR-004, 006/FR-009, 006/FR-010, 006/FR-011)")
+    @DisplayName("006/FR-001 replay from the console: admin only (006/FR-016): an admin starts a dry-run the engine runs and applies it, once, audited (006/FR-004, 006/FR-009, 006/FR-010, 006/FR-011)")
     void replayJobs() throws Exception {
         assertThat(write("POST", "/api/v1/replay-jobs", null, "{\"orders\":[\"ORD-C1\"]}").statusCode()).isEqualTo(401);
-        assertThat(write("POST", "/api/v1/replay-jobs", Role.READ, "{\"filter\":{\"$where\":\"1\"}}").statusCode())
+        // 006/FR-016: replay is an admin task, every action
+        for (Role r : List.of(Role.READ, Role.WRITE)) {
+            assertThat(write("POST", "/api/v1/replay-jobs", r, "{\"orders\":[\"ORD-C1\"]}").statusCode()).as(r + " create").isEqualTo(403);
+            assertThat(get("/api/v1/replay-jobs", r).statusCode()).as(r + " list").isEqualTo(403);
+        }
+        assertThat(write("POST", "/api/v1/replay-jobs", Role.ADMIN, "{\"filter\":{\"$where\":\"1\"}}").statusCode())
                 .as("unknown filter field").isEqualTo(400);
-        assertThat(write("POST", "/api/v1/replay-jobs", Role.READ, "{\"filter\":{\"createdFrom\":\"yesterday\"}}").statusCode())
+        assertThat(write("POST", "/api/v1/replay-jobs", Role.ADMIN, "{\"filter\":{\"createdFrom\":\"yesterday\"}}").statusCode())
                 .as("bad date").isEqualTo(400);
-        HttpResponse<String> created = write("POST", "/api/v1/replay-jobs", Role.READ, "{\"orders\":[\"ORD-C1\"]}");
+        HttpResponse<String> created = write("POST", "/api/v1/replay-jobs", Role.ADMIN, "{\"orders\":[\"ORD-C1\"]}");
         assertThat(created.statusCode()).isEqualTo(201);
         String id = JSON.readTree(created.body()).path("jobId").asText();
-        assertThat(JSON.readTree(created.body()).path("requestedBy").asText()).isEqualTo("read@example.com");
+        assertThat(JSON.readTree(created.body()).path("requestedBy").asText()).isEqualTo("admin@example.com");
 
         await(() -> status(id).equals("READY"), "the engine ran the dry-run");
-        JsonNode job = JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.READ).body());
+        assertThat(get("/api/v1/replay-jobs/" + id + "/diffs", Role.READ).statusCode()).as("diffs show order data").isEqualTo(403);
+        JsonNode job = JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.ADMIN).body());
         assertThat(job.path("dryRun").path("journeys").asInt()).isEqualTo(1);
-        assertThat(JSON.readTree(get("/api/v1/replay-jobs/" + id + "/diffs?changedOnly=false", Role.READ).body()).get(0)
+        assertThat(JSON.readTree(get("/api/v1/replay-jobs/" + id + "/diffs?changedOnly=false", Role.ADMIN).body()).get(0)
                 .path("journeyKey").asText()).isEqualTo("ORD-C1");
 
         assertThat(write("POST", "/api/v1/replay-jobs/" + id + "/apply", Role.WRITE, null).statusCode()).isEqualTo(403);
@@ -607,9 +613,9 @@ class ConsoleIntegrationTest {
                 .as("approved once").isEqualTo(409);
         assertThat(write("POST", "/api/v1/replay-jobs/nope/apply", Role.ADMIN, null).statusCode()).isEqualTo(404);
         await(() -> status(id).equals("APPLIED"), "the engine applied it");
-        job = JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.READ).body());
+        job = JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.ADMIN).body());
         assertThat(job.path("approvedBy").asText()).isEqualTo("admin@example.com");
-        assertThat(get("/api/v1/replay-jobs", Role.READ).body()).contains(id);
+        assertThat(get("/api/v1/replay-jobs", Role.ADMIN).body()).contains(id);
         assertThat(JSON.readTree(get("/api/v1/auth/me", Role.READ).body()).path("features").toString()).contains("replay");
     }
 
@@ -621,7 +627,7 @@ class ConsoleIntegrationTest {
 
     String status(String id) {
         try {
-            return JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.READ).body()).path("status").asText();
+            return JSON.readTree(get("/api/v1/replay-jobs/" + id, Role.ADMIN).body()).path("status").asText();
         } catch (Exception e) {
             return "";
         }
