@@ -119,7 +119,7 @@ public class ConfigDryRunService {
 
         // 4. Evaluate Milestone detection predicates (==, in, exists)
         if (request.milestonePredicates() != null && !request.milestonePredicates().isEmpty()) {
-            evaluateMilestonePredicates(rootDoc, request.milestonePredicates(), matchedMilestones, warnings);
+            evaluateMilestonePredicates(rootDoc, request.forEachPath(), request.milestonePredicates(), matchedMilestones, warnings);
         }
 
         return new DryRunResponse(
@@ -607,8 +607,13 @@ public class ConfigDryRunService {
         }
     }
 
+    /**
+     * Same semantics as production (spec 003, FR-043): {@code $.} paths read the (redacted) event, {@code @.} and
+     * {@code $.item.} paths read each line item of {@code forEachPath} and report one hit per matching item.
+     */
     private void evaluateMilestonePredicates(
             Object rootDoc,
+            String forEachPath,
             List<DryRunRequest.MilestonePredicate> predicates,
             List<Map<String, Object>> matchedMilestones,
             List<String> warnings) {
@@ -617,52 +622,92 @@ public class ConfigDryRunService {
             if (pred == null || !isNotBlank(pred.path())) {
                 continue;
             }
-            Object actual = readSingleSafe(rootDoc, pred.path(), warnings, "milestone:" + pred.templateId());
-            String op = pred.operator() == null ? "EXISTS" : pred.operator().trim().toUpperCase(Locale.ROOT);
-            boolean matched;
-
-            switch (op) {
-                case "==", "EQ", "EQUALS" -> matched = matchesEquals(actual, pred.value());
-                case "IN" -> matched = matchesIn(actual, pred.values());
-                case "EXISTS" -> matched = isTruthyPresence(actual);
-                default -> {
-                    warnings.add("Unsupported milestone predicate operator '" + pred.operator()
-                            + "' for template '" + pred.templateId() + "'");
-                    matched = false;
+            String why = com.jeopardy.engine.core.engine.TriggerPaths.problem(pred.path());
+            if (why != null) {
+                warnings.add(why + " (template '" + pred.templateId() + "'); it would be refused at publish");
+                continue;
+            }
+            String adapterPath = com.jeopardy.engine.core.engine.TriggerPaths.toAdapterSyntax(pred.path());
+            if (isItemScopedPath(adapterPath)) {
+                if (!isNotBlank(forEachPath)) {
+                    warnings.add("'" + pred.path() + "' reads the current line item; set the line-item (forEach) path to test it");
+                    continue;
                 }
+                List<Object> items = readListSafe(rootDoc, forEachPath, warnings, "forEach");
+                for (int i = 0; i < items.size(); i++) {
+                    Object actual = readSingleSafe(items.get(i), rewriteItemPath(adapterPath), warnings, "milestone:" + pred.templateId());
+                    if (predicateMatches(pred, actual, warnings)) {
+                        Map<String, Object> hit = hitFor(pred, actual);
+                        hit.put("itemIndex", i);
+                        matchedMilestones.add(hit);
+                    }
+                }
+                continue;
             }
-
-            if (matched) {
-                Map<String, Object> hit = new LinkedHashMap<>();
-                hit.put("templateId", pred.templateId());
-                hit.put("displayName", isNotBlank(pred.displayName()) ? pred.displayName() : pred.templateId());
-                hit.put("triggerPhase", isNotBlank(pred.triggerPhase()) ? pred.triggerPhase() : "COMPLETE");
-                hit.put("path", pred.path());
-                hit.put("operator", pred.operator());
-                hit.put("matchedValue", actual);
-                matchedMilestones.add(hit);
+            Object actual = readSingleSafe(rootDoc, pred.path(), warnings, "milestone:" + pred.templateId());
+            if (predicateMatches(pred, actual, warnings)) {
+                matchedMilestones.add(hitFor(pred, actual));
             }
         }
     }
 
-    private boolean matchesEquals(Object actual, String expected) {
-        if (actual == null || expected == null) {
-            return false;
-        }
-        if (actual instanceof Collection<?> col) {
-            return col.stream().anyMatch(elem -> elem != null && expected.equals(String.valueOf(elem)));
-        }
-        return expected.equals(String.valueOf(actual));
+    private Map<String, Object> hitFor(DryRunRequest.MilestonePredicate pred, Object actual) {
+        Map<String, Object> hit = new LinkedHashMap<>();
+        hit.put("templateId", pred.templateId());
+        hit.put("displayName", isNotBlank(pred.displayName()) ? pred.displayName() : pred.templateId());
+        hit.put("triggerPhase", isNotBlank(pred.triggerPhase()) ? pred.triggerPhase() : "COMPLETE");
+        hit.put("path", pred.path());
+        hit.put("operator", pred.operator());
+        hit.put("matchedValue", actual);
+        return hit;
     }
 
-    private boolean matchesIn(Object actual, List<String> allowed) {
-        if (actual == null || allowed == null || allowed.isEmpty()) {
+    /** Puts the value where the processor would: a standard field, a dimension, or a resolved nested path. */
+    private static void placeValue(com.jeopardy.engine.core.model.CanonicalEvent ev, String path, String value) {
+        if (com.jeopardy.engine.core.engine.TriggerPaths.needsPayload(path)) {
+            ev.setMatchFields(Map.of(path, value));
+            return;
+        }
+        String p = path.startsWith("$.") ? path.substring(2) : path;
+        switch (p) {
+            case "eventType" -> ev.setEventType(value);
+            case "activityId" -> ev.setActivityId(value);
+            case "status" -> ev.setStatus(value);
+            case "errorCode" -> ev.setErrorCode(value);
+            case "processDefinitionKey" -> ev.setProcessDefinitionKey(value);
+            case "domain" -> ev.setDomain(value);
+            case "orderType" -> ev.setOrderType(value);
+            case "itemType" -> ev.setItemType(value);
+            case "sourceTopic" -> ev.setSourceTopic(value);
+            default -> ev.setDimensions(Map.of(p.startsWith("dimensions.") ? p.substring("dimensions.".length()) : p, value));
+        }
+    }
+
+    /** Uses the engine's own matcher, so the dry-run cannot disagree with production. */
+    private boolean predicateMatches(DryRunRequest.MilestonePredicate pred, Object actual, List<String> warnings) {
+        String op = pred.operator() == null ? "EXISTS" : pred.operator().trim().toUpperCase(Locale.ROOT);
+        if (op.equals("==") || op.equals("EQUALS")) {
+            op = "EQ";
+        }
+        if (!java.util.Set.of("EQ", "IN", "EXISTS", "CONTAINS").contains(op)) {
+            warnings.add("Unsupported milestone predicate operator '" + pred.operator()
+                    + "' for template '" + pred.templateId() + "'");
             return false;
         }
-        if (actual instanceof Collection<?> col) {
-            return col.stream().anyMatch(elem -> elem != null && allowed.contains(String.valueOf(elem)));
+        java.util.Set<String> expected = new java.util.HashSet<>();
+        if (pred.value() != null) {
+            expected.add(pred.value());
         }
-        return allowed.contains(String.valueOf(actual));
+        if (pred.values() != null) {
+            pred.values().stream().filter(java.util.Objects::nonNull).forEach(expected::add);
+        }
+        com.jeopardy.engine.core.model.CanonicalEvent ev = new com.jeopardy.engine.core.model.CanonicalEvent();
+        String value = com.jeopardy.engine.core.engine.TriggerPaths.valueOf(actual);
+        if (value != null) {
+            placeValue(ev, pred.path().trim(), value);
+        }
+        return new com.jeopardy.engine.core.engine.CompiledBlueprintRegistry.TriggerSpec(
+                null, null, null, null, null, pred.path().trim(), op, expected).matches(ev);
     }
 
     private boolean isTruthyPresence(Object val) {

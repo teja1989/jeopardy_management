@@ -865,6 +865,10 @@ public class CompiledBlueprintRegistry implements Serializable {
                 case "sourceTopic":
                     return event.getSourceTopic();
                 default:
+                    // Nested trigger paths, resolved by the processor from the source payload (spec 004, FR-044)
+                    if (event.getMatchFields() != null && event.getMatchFields().containsKey(path.trim())) {
+                        return event.getMatchFields().get(path.trim());
+                    }
                     if (p.startsWith("dimensions.") && event.getDimensions() != null) {
                         return event.getDimensions().get(p.substring("dimensions.".length()));
                     }

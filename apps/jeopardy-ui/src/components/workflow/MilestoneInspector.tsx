@@ -197,6 +197,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                       )
                     }
                     placeholder="$.eventType"
+                    title="$.a.b reads the whole event (any depth); @.a reads the current line item; dimensions.x reads an adapter dimension"
                     className="col-span-5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
                   />
                   <select
@@ -394,7 +395,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
               'start',
               'Start Events',
               'Begins SLA clock for this milestone',
-              'Listens on the selected Kafka topic and evaluates your JSONPath predicate (top-level or deeply nested) once the Event Adapter correlates the event to this order or item.',
+              'Listens on the selected Kafka topic and evaluates your JSONPath predicate once the Event Adapter correlates the event to this order or item: $.a.b reads the whole event at any depth, @.a reads this line item only (so each item sees its own values).',
               'Moves this step on the Order Tracker from "Up next" to the pulsing blue "In progress" ring and starts the Warning / Jeopardy / Breach SLA timers.',
               'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
               node.startTriggers,

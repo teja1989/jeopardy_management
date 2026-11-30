@@ -129,7 +129,16 @@ public final class CompiledAdapterRegistry {
     private final int bundleVersion;
     private final Map<String, CompiledAdapter> adaptersByTopic;
 
+    /** Nested trigger paths the workflows use, resolved per event (spec 003, FR-043). */
+    private final Map<String, CompiledPath> triggerPaths;
+
     private CompiledAdapterRegistry(int bundleVersion, Map<String, CompiledAdapter> adaptersByTopic) {
+        this(bundleVersion, adaptersByTopic, Map.of());
+    }
+
+    private CompiledAdapterRegistry(int bundleVersion, Map<String, CompiledAdapter> adaptersByTopic,
+                                    Map<String, CompiledPath> triggerPaths) {
+        this.triggerPaths = triggerPaths;
         this.bundleVersion = bundleVersion;
         this.adaptersByTopic = Collections.unmodifiableMap(adaptersByTopic);
     }
@@ -182,7 +191,14 @@ public final class CompiledAdapterRegistry {
                     byTopic.put(sourceTopic, compiled);
                 }
             }
-            return new CompiledAdapterRegistry(version, byTopic);
+            Map<String, CompiledPath> triggers = new java.util.LinkedHashMap<>();
+            for (String path : com.jeopardy.engine.core.engine.TriggerPaths.fromBundle(bundleJson)) {
+                CompiledPath cp = CompiledPath.compile(com.jeopardy.engine.core.engine.TriggerPaths.toAdapterSyntax(path));
+                if (cp != null) {
+                    triggers.put(path, cp);
+                }
+            }
+            return new CompiledAdapterRegistry(version, byTopic, Map.copyOf(triggers));
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Failed to parse config bundle JSON: " + e.getOriginalMessage(), e);
         }
@@ -302,8 +318,9 @@ public final class CompiledAdapterRegistry {
         if (adapter.falloutMode) {
             evaluateFalloutOverlay(adapter, rootDoc, common, sourceTopic, ingestTimeMs, events);
         }
+        java.util.IdentityHashMap<CanonicalEvent, Object> itemOf = new java.util.IdentityHashMap<>();
         if (!adapter.emitRules.isEmpty()) {
-            evaluateEmitRules(adapter, rootDoc, common, sourceTopic, ingestTimeMs, events);
+            evaluateEmitRules(adapter, rootDoc, common, sourceTopic, ingestTimeMs, events, itemOf);
         }
         if (!adapter.processRulesByKey.isEmpty() || adapter.wildcardProcessRule != null) {
             evaluateProcessDefinitionRules(adapter, rootDoc, common, sourceTopic, ingestTimeMs, events);
@@ -314,6 +331,9 @@ public final class CompiledAdapterRegistry {
                 adapter, rootDoc, rawJson, sourceTopic, ingestTimeMs,
                 common.eventType, events, false);
 
+        // 5. Workflow trigger values, read after redaction so a trigger on a redacted path carries the marker, never PII
+        stampTriggerValues(events, rootDoc, itemOf);
+
         return AdapterEvaluationResult.matched(audit, events);
     }
 
@@ -323,7 +343,8 @@ public final class CompiledAdapterRegistry {
             CommonValues common,
             String sourceTopic,
             long ingestTimeMs,
-            List<CanonicalEvent> out) {
+            List<CanonicalEvent> out,
+            java.util.IdentityHashMap<CanonicalEvent, Object> itemOf) {
 
         for (CompiledEmitRule rule : adapter.emitRules) {
             List<Object> items = rule.forEachPath != null
@@ -391,8 +412,32 @@ public final class CompiledAdapterRegistry {
 
                 adapter.failureDetection.applyTo(ev);
                 out.add(ev);
+                itemOf.put(ev, item);
             }
         }
+    }
+
+    private void stampTriggerValues(List<CanonicalEvent> events, Map<String, Object> rootDoc,
+                                    java.util.IdentityHashMap<CanonicalEvent, Object> itemOf) {
+        if (triggerPaths.isEmpty()) {
+            return;
+        }
+        for (CanonicalEvent ev : events) {
+            Object item = itemOf.getOrDefault(ev, rootDoc);
+            Map<String, String> values = new java.util.LinkedHashMap<>();
+            triggerPaths.forEach((path, cp) -> {
+                String v = com.jeopardy.engine.core.engine.TriggerPaths.valueOf(cp.read(rootDoc, item));
+                if (v != null) {
+                    values.put(path, v);
+                }
+            });
+            ev.setMatchFields(values.isEmpty() ? null : values);
+        }
+    }
+
+    /** Nested trigger paths this registry resolves (for diagnostics and tests). */
+    public Set<String> getTriggerPaths() {
+        return triggerPaths.keySet();
     }
 
     private void evaluateProcessDefinitionRules(

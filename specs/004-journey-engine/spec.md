@@ -122,6 +122,7 @@
 - **FR-041:** Health MUST report MongoDB, Kafka, consumers and watermark lag. Watermark lag is information only: a backlog must not get the app restarted.
 - **FR-042:** Actuator endpoints other than `health` and `info` MUST require authentication; secrets come from Vault (`secret/jeopardy/<env>/{kafka,engine}`) and are never logged; Kafka TLS uses the shared library (001/FR-030).
 - **FR-043:** The engine MUST apply the MongoDB schema on startup (002/FR-020).
+- **FR-044:** The engine MUST resolve a nested trigger path from the event's `matchFields` (003/FR-043). A publish (Studio or `config publish`) MUST be refused when a trigger path is not a valid JSONPath, so a trigger can never silently never match. *(Added 2026-11-30.)*
 - **FR-050:** Local development: `dev.sh engine` runs the app against the compose stack, documented in the local setup guide.
 
 ### Key entities
