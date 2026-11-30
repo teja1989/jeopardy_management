@@ -29,8 +29,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-KAFKA_LOCAL="${KAFKA_LOCAL:-localhost:29092}"
-MONGO_LOCAL_URI="${MONGO_LOCAL_URI:-mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}"
+# Ports moved in .env (the same file docker compose reads) apply to the apps and checks here too. Only plain
+# KEY=value lines are read, nothing is executed, and a variable already set in the shell wins.
+if [ -f .env ]; then
+  while IFS='=' read -r key value; do
+    [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+    [ -n "${!key+x}" ] || export "$key=$value"
+  done < .env
+fi
+KAFKA_PORT="${KAFKA_EXTERNAL_PORT:-29092}"
+MONGO_PORT="${MONGO_PORT:-27017}"
+CH_HTTP_PORT="${CLICKHOUSE_HTTP_PORT:-8123}"
+CH_NATIVE_PORT="${CLICKHOUSE_NATIVE_PORT:-9000}"
+KAFKA_LOCAL="${KAFKA_LOCAL:-localhost:$KAFKA_PORT}"
+MONGO_LOCAL_URI="${MONGO_LOCAL_URI:-mongodb://localhost:$MONGO_PORT/?replicaSet=rs0&directConnection=true}"
 TOOLS_JAR="tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar"
 PROCESSOR_JAR="services/jeopardy-engine/event-processor/target/event-processor-0.1.0-SNAPSHOT-exec.jar"
 ENGINE_JAR="services/jeopardy-engine/engine-app/target/engine-app-0.1.0-SNAPSHOT-exec.jar"
@@ -135,10 +147,16 @@ cmd_doctor() {
 
   step "Ports"
   local p
-  for p in 29092 27017 8123 9000 5432; do
+  # The containers: Kafka, MongoDB, ClickHouse HTTP and native (v2 has no PostgreSQL)
+  for p in "$KAFKA_PORT" "$MONGO_PORT" "$CH_HTTP_PORT" "$CH_NATIVE_PORT"; do
     if port_free "$p"; then ok "port $p free"
     elif ours_on_port "$p"; then ok "port $p in use by the Jeopardy stack"
     else bad "port $p is taken by another process (set the matching *_PORT in .env or stop it)"; failed=1; fi
+  done
+  # The apps, run later with processor / engine / console / ui: only a warning, it may be one of them already running
+  for p in 8081 8082 8083 5173; do
+    if port_free "$p"; then ok "port $p free"
+    else warn "port $p is in use: fine if it is a Jeopardy app you already started, otherwise stop that process"; fi
   done
   [ "$failed" -eq 0 ] && printf '\n%sReady.%s Next: ./scripts/dev.sh up\n' "$GREEN" "$RESET"
   return "$failed"
@@ -159,9 +177,9 @@ cmd_up() {
   compose up -d "${services[@]}"
   step "Waiting for services"
   wait_healthy jeopardy-kafka 180 && ok "Kafka on $KAFKA_LOCAL"
-  wait_healthy jeopardy-mongo 180 && ok "MongoDB replica set on localhost:27017"
+  wait_healthy jeopardy-mongo 180 && ok "MongoDB replica set on localhost:$MONGO_PORT"
   wait_completed jeopardy-mongo-init 120 && ok "MongoDB schema applied (db/mongo/schema.json)"
-  wait_healthy jeopardy-clickhouse 180 && ok "ClickHouse on localhost:8123"
+  wait_healthy jeopardy-clickhouse 180 && ok "ClickHouse on localhost:$CH_HTTP_PORT"
   # init.sql is idempotent; re-applying it keeps an older local volume in step with new tables and views.
   docker exec -i jeopardy-clickhouse clickhouse-client --user "${CLICKHOUSE_USER:-jeopardy}" \
     --password "${CLICKHOUSE_PASSWORD:-jeopardy}" --multiquery < db/clickhouse/init.sql \
@@ -172,7 +190,7 @@ cmd_up() {
   cat <<EOF
   Kafka (MSK stand-in)  $KAFKA_LOCAL
   MongoDB               $MONGO_LOCAL_URI
-  ClickHouse            http://localhost:8123  (user jeopardy / jeopardy)
+  ClickHouse            http://localhost:$CH_HTTP_PORT  (user jeopardy / jeopardy)
 
   Next:  ./scripts/dev.sh status    ./scripts/dev.sh console    ./scripts/dev.sh ui
 EOF
@@ -211,7 +229,7 @@ cmd_status() {
   else
     bad "MongoDB not primary"; failed=1
   fi
-  if curl -fsS http://localhost:8123/ping >/dev/null 2>&1; then ok "ClickHouse"; else bad "ClickHouse not reachable"; failed=1; fi
+  if curl -fsS "http://localhost:$CH_HTTP_PORT/ping" >/dev/null 2>&1; then ok "ClickHouse"; else bad "ClickHouse not reachable"; failed=1; fi
   return "$failed"
 }
 
@@ -269,7 +287,7 @@ cmd_processor() {
   step "Event processor on http://localhost:8081 (actuator user ops / local-only password 'local')"
   MONGODB_URI="$MONGO_LOCAL_URI" \
   KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
-  CLICKHOUSE_URL="${CLICKHOUSE_URL:-http://localhost:8123}" \
+  CLICKHOUSE_URL="${CLICKHOUSE_URL:-http://localhost:$CH_HTTP_PORT}" \
   CLICKHOUSE_USER="${CLICKHOUSE_USER:-jeopardy}" \
   CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-jeopardy}" \
   ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
