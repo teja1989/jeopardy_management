@@ -38,4 +38,20 @@ class RepositoryHygieneTest {
             assertThat(head).as(doc).contains("Superseded by [ADR-016]");
         }
     }
+
+    @Test
+    @DisplayName("001/FR-050 the current docs show the v2 architecture picture, and no picture of the v1 stack")
+    void currentDocsShowTheV2Picture() throws Exception {
+        String picture = Files.readString(REPO.resolve("docs/architecture/architecture-v2.svg"));
+        assertThat(picture).contains("journey-events.v1").contains("MongoDB");
+        for (String v1 : List.of("Flink", "PostgreSQL", "Valkey", "RocksDB")) {
+            assertThat(picture).as("v2 picture mentions " + v1).doesNotContain(v1);
+        }
+        for (String doc : List.of("README.md", "docs/architecture/how-it-works.md")) {
+            String text = Files.readString(REPO.resolve(doc));
+            assertThat(text).as(doc).contains("architecture-v2.svg");
+            assertThat(text).as(doc + " shows a v1 picture").doesNotContain("-v1.svg")
+                    .doesNotContain("high_level_block_diagram").doesNotContain("detailed_architecture_flow");
+        }
+    }
 }

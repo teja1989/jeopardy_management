@@ -7,36 +7,9 @@ when something fails. Why it is built this way is in ADR-016; which store serves
 
 ## 1. The system at a glance
 
-```mermaid
-flowchart LR
-  subgraph MSK["AWS MSK (TLS)"]
-    SRC["OMS source topics<br/>N topics · no key"]
-    JE["jeopardy.journey-events.v1<br/>96 partitions · 7 days<br/>key = journey"]
-    NT["jeopardy.notifications.v1<br/>12 partitions · 3 days"]
-  end
-  subgraph CF["Cloud Foundry"]
-    EP["jeopardy-event-processor"]
-    ENG["jeopardy-engine"]
-    CON["jeopardy-console<br/>API + React UI"]
-  end
-  MDB[("MongoDB 6.0<br/>replica set · db jeopardy")]
-  CH[("ClickHouse<br/>on VMs")]
-  V["Vault"]
-  SRC --> EP
-  EP -->|canonical events| JE
-  EP -.->|raw payloads, off the path| CH
-  EP <-->|lanes, process registry, dead letters| MDB
-  JE --> ENG
-  ENG <-->|one transaction per event| MDB
-  ENG -->|outbox: alerts, live updates| NT
-  ENG -->|outbox: cross-order signals| JE
-  ENG -.->|outbox: analytics rows| CH
-  NT --> CON
-  CON <--> MDB
-  CON -.-> CH
-  CON <--> U["Operators, admins<br/>Microsoft Teams"]
-  V -.->|connection settings, secrets| CF
-```
+![Jeopardy Engine v2: components and event flow](./architecture-v2.svg)
+
+*Source of the picture: [`architecture-v2.svg`](./architecture-v2.svg), plain SVG, edit it as text when the architecture changes.*
 
 Solid lines are on the journey path: if one stops, processing pauses and resumes where it stopped. Dotted lines are
 off it: ClickHouse being down never delays a journey or a page.
@@ -55,8 +28,9 @@ off it: ClickHouse being down never delays a journey or a page.
 ## 2. Inside each app
 
 ```mermaid
-flowchart TB
-  subgraph EP["jeopardy-event-processor"]
+flowchart LR
+  subgraph EP["1 · jeopardy-event-processor"]
+    direction TB
     LM["LaneManager<br/>one consumer group per topic,<br/>lanes re-read every 30 s"] --> LW["LaneWorker<br/>poll a batch"]
     LW --> BP["BatchProcessor<br/>adapt · ids · journey key"]
     BP --> JKR["JourneyKeyResolver<br/>business key, else walk<br/>parent processes (depth 6)"]
@@ -65,7 +39,8 @@ flowchart TB
     CRW["CorrelationRetryWorker<br/>parked 'parent not known yet'<br/>events, up to the lane's window"]
     ACU["ArchiveCatchUpWorker<br/>re-reads offset gaps<br/>when ClickHouse returns"]
   end
-  subgraph ENG["jeopardy-engine"]
+  subgraph ENG["2 · jeopardy-engine"]
+    direction TB
     JC["JourneyConsumer<br/>one thread per partition"] --> UOW["JourneyUnitOfWork<br/>one MongoDB transaction"]
     UOW --> JEN["JourneyEngine (engine-core)"]
     UOW --> SE["side effects in the same tx:<br/>FalloutStore · CaseStore ·<br/>EntityViewStore · OutboxStore"]
@@ -76,13 +51,16 @@ flowchart TB
     PRW["ProcessingRetryWorker<br/>failed events, backing off"]
     RW["ReplayWorker<br/>approved replays"]
   end
-  subgraph CON["jeopardy-console"]
+  subgraph CON["3 · jeopardy-console"]
+    direction TB
     API["REST controllers<br/>journeys · fallouts · analytics ·<br/>admin · replay · incidents"]
     NF["NotificationFanout → SseHub<br/>no consumer group, from the end"]
     AC["AlertConsumer → Teams<br/>one shared group, deduped"]
     AN["AnomalyService<br/>rules every 60 s, one instance"]
     UI["React UI (built into the jar)"]
   end
+  EP -->|"journey-events.v1"| ENG
+  ENG -->|"notifications.v1"| CON
 ```
 
 Every background worker in the engine and the processor claims its work with a **lease** in MongoDB, so any number of

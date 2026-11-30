@@ -5,18 +5,7 @@ notices. Built as **Jeopardy Engine v2** ([ADR-016](./docs/architecture/adr-016-
 apps on Cloud Foundry with AWS MSK (TLS), MongoDB 6.0, ClickHouse on VMs and Vault, delivered spec by spec from
 [`specs/`](./specs/README.md).
 
-```mermaid
-flowchart LR
-  SRC["OMS source topics<br/>(MSK)"] --> EP["jeopardy-event-processor<br/>noise filter · adapters ·<br/>journey key"]
-  EP -->|"journey-events.v1<br/>keyed by journey"| ENG["jeopardy-engine<br/>one MongoDB transaction<br/>per event · SLA timers"]
-  EP -.->|raw archive| CH[("ClickHouse")]
-  ENG <--> MDB[("MongoDB 6.0")]
-  ENG -->|"notifications.v1<br/>(outbox)"| CON["jeopardy-console<br/>API + React UI"]
-  ENG -.->|analytics rows| CH
-  CON <--> MDB
-  CON -.-> CH
-  CON --> P["Browser (live SSE)<br/>Microsoft Teams"]
-```
+![Jeopardy Engine v2: components and event flow](./docs/architecture/architecture-v2.svg)
 
 **How an event flows.** The event processor reads each OMS topic through its own lane, drops Flowable noise (about
 95% of 40M messages a day), maps the payload with the topic's adapter and finds the order it belongs to. It publishes

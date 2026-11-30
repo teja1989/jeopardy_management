@@ -8,13 +8,13 @@
 
 ## 1. High-Level Block Diagram (Components at a Glance)
 
-![High-Level Component Block Diagram](./high_level_block_diagram.svg)
+![High-Level Component Block Diagram](./high_level_block_diagram-v1.svg)
 
 ---
 
 ## 2. End-to-End Runtime Data & Event Flow
 
-![End-to-End Runtime Architecture Flow](./detailed_architecture_flow.svg)
+![End-to-End Runtime Architecture Flow](./detailed_architecture_flow-v1.svg)
 
 ---
 
