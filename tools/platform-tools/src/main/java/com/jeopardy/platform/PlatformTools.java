@@ -183,7 +183,7 @@ public final class PlatformTools {
                 case "archive backfill" -> ops.archiveBackfill(flags);
                 case "views rebuild" -> {
                     out.println("entity_views: " + com.jeopardy.engine.store.engine.EntityViewStore.rebuild(
-                            client.getDatabase(database)) + " views built or given their health (004/FR-049) from journeys; other existing views untouched");
+                            client.getDatabase(database)) + " views built, given their health or their order's health (004/FR-049) from journeys; other existing views untouched");
                     yield 0;
                 }
                 default -> {

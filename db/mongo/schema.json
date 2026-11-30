@@ -109,7 +109,7 @@
         },
         {
           "key": {
-            "health": 1,
+            "orderHealth": 1,
             "lastEventTime": -1
           }
         },

@@ -744,21 +744,28 @@ class ConsoleIntegrationTest {
                 view.apply("KPI-B", "JEOPARDY"),
                 view.apply("KPI-C", "COMPLETED").append("closedAt", now),
                 // views with the stored health
-                view.apply("KPI-D", "IN_PROGRESS").append("health", "NOT_STARTED"),
-                view.apply("KPI-E", "COMPLETED").append("closedAt", now).append("health", "COMPLETED").append("breachedLate", true),
-                view.apply("KPI-F", "IN_FALLOUT").append("health", "ON_TRACK").append("hasActiveFallout", true)));
+                view.apply("KPI-D", "IN_PROGRESS").append("health", "NOT_STARTED").append("orderHealth", "NOT_STARTED"),
+                view.apply("KPI-E", "COMPLETED").append("closedAt", now).append("health", "COMPLETED").append("breachedLate", true)
+                        .append("orderHealth", "COMPLETED"),
+                view.apply("KPI-F", "IN_FALLOUT").append("health", "ON_TRACK").append("hasActiveFallout", true).append("orderHealth", "ON_TRACK"),
+                // 004/FR-049 a missed SLA keeps a running order breached: G's item finished late, H (no stored
+                // health) had a step finished late
+                view.apply("KPI-G", "IN_PROGRESS").append("health", "ON_TRACK").append("orderHealth", "BREACHED"),
+                view.apply("KPI-G:1", "COMPLETED").append("closedAt", now).append("health", "COMPLETED").append("breachedLate", true)
+                        .append("orderHealth", "BREACHED"),
+                view.apply("KPI-H", "IN_PROGRESS").append("breachedLate", true)));
 
         JsonNode k = JSON.readTree(get("/api/v1/overview/kpis?orderType=KPI_TEST", Role.READ).body());
-        assertThat(k.path("inFlight").path("orders").asLong()).as("A, B and F; not started and completed are not in flight").isEqualTo(3);
+        assertThat(k.path("inFlight").path("orders").asLong()).as("A, B, F, G and H; not started and completed are not in flight").isEqualTo(5);
         assertThat(k.path("inFlight").path("items").asLong()).isEqualTo(3);
-        assertThat(k.path("breached").path("orders").asLong()).as("A: its worst record").isEqualTo(1);
+        assertThat(k.path("breached").path("orders").asLong()).as("A: its worst record; G and H: an SLA already missed").isEqualTo(3);
         assertThat(k.path("breached").path("items").asLong()).as("A's open items: an order's items count with it").isEqualTo(3);
         assertThat(k.path("atRisk").path("orders").asLong()).as("B only: A is breached, never in two tiles").isEqualTo(1);
         assertThat(k.path("atRisk").path("items").asLong()).as("A:2 is at risk, but its order is in Breached").isZero();
         assertThat(k.path("onTrack").path("orders").asLong()).as("F: in fallout but within its deadlines").isEqualTo(1);
         assertThat(k.path("onTrack").path("items").asLong()).isZero();
         assertThat(k.path("onTrack").path("orders").asLong() + k.path("atRisk").path("orders").asLong()
-                + k.path("breached").path("orders").asLong()).as("the three tiles add up to In flight").isEqualTo(3);
+                + k.path("breached").path("orders").asLong()).as("the three tiles add up to In flight").isEqualTo(5);
         assertThat(k.path("notStarted").path("orders").asLong()).isEqualTo(1);
         assertThat(k.path("breachedMilestones").asLong()).isEqualTo(1);
         assertThat(k.path("inFallout").path("orders").asLong()).as("A and F, whatever their health").isEqualTo(2);
@@ -770,10 +777,15 @@ class ConsoleIntegrationTest {
         assertThat(q.path("items").findValuesAsText("entityKey")).as("health filter, stored or from status")
                 .containsExactlyInAnyOrder("KPI-A", "KPI-A:3", "KPI-F");
         assertThat(q.path("items").findValuesAsText("health")).containsOnly("ON_TRACK");
+        // 005/FR-082: the Breached tile opens whole orders: G (its own record on track, an item finished late) with
+        // all its records, the same orders the tile counts
+        JsonNode b = JSON.readTree(get("/api/v1/journeys?orderType=KPI_TEST&status=BREACHED&limit=50", Role.READ).body());
+        assertThat(b.path("items").findValuesAsText("entityKey")).containsExactlyInAnyOrder("KPI-A:1", "KPI-G", "KPI-G:1", "KPI-H");
+        assertThat(b.path("items").findValuesAsText("orderHealth")).containsOnly("BREACHED");
         JsonNode all = JSON.readTree(get("/api/v1/journeys?orderType=KPI_TEST&limit=50", Role.READ).body());
         java.util.Map<String, String> health = new java.util.HashMap<>();
         all.path("items").forEach(i -> health.put(i.path("entityKey").asText(), i.path("health").asText()));
-        assertThat(health).containsEntry("KPI-D", "NOT_STARTED").containsEntry("KPI-A:1", "BREACHED")
+        assertThat(health).containsEntry("KPI-H", "BREACHED").containsEntry("KPI-D", "NOT_STARTED").containsEntry("KPI-A:1", "BREACHED")
                 .containsEntry("KPI-A:2", "AT_RISK").containsEntry("KPI-E", "COMPLETED");
         assertThat(get("/api/v1/overview/kpis?from=yesterday", Role.READ).statusCode()).isEqualTo(400);
         assertThat(get("/api/v1/overview/kpis", null).statusCode()).isEqualTo(401);

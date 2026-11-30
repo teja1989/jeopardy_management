@@ -443,7 +443,10 @@ public class JourneyService {
         long elapsedMs = startedAt == null ? 0L
                 : Duration.between(startedAt, complete && completedAt != null ? completedAt : now).toMillis();
         Long remainingMs = complete || dueAt == null ? null : Duration.between(now, dueAt).toMillis();
-        String health = complete ? "COMPLETED" : worstHealth(scope, slaState);
+        // 004/FR-049: a step that finished late anywhere in the journey keeps the running journey breached
+        boolean missed = scope.stream().anyMatch(m -> milestonesByKey.getOrDefault(m.entityKey(), List.of()).stream()
+                .anyMatch(x -> "COMPLETED_LATE".equals(x.slaOutcome())));
+        String health = complete ? "COMPLETED" : missed ? "BREACHED" : worstHealth(scope, slaState);
         boolean hasFallout = !complete && scope.stream().anyMatch(m -> m.activeFalloutCode() != null
                 || "IN_FALLOUT".equals(upper(m.status())));
         return new JourneyResponse.Journey(status, startedAt, dueAt, warningAt, jeopardyAt, completedAt, elapsedMs,

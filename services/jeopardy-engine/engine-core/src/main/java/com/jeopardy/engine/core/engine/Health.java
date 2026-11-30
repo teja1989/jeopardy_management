@@ -50,17 +50,28 @@ public final class Health {
         return ON_TRACK; // IN_PROGRESS, PAUSED, IN_FALLOUT within its deadlines
     }
 
-    /**
-     * An order or item: COMPLETED or SKIPPED (cancelled) when closed; otherwise the worst of its open milestones
-     * (BREACHED, then AT_RISK, then ON_TRACK). A milestone completed late does not make the running order breached:
-     * it shows as Completed with a late note. NOT_STARTED when no milestone has started.
-     */
+    /** {@link #ofEntity(String, Collection, boolean)} for an order that has not missed an SLA. */
     public static String ofEntity(String entityStatus, Collection<String> milestoneHealth) {
+        return ofEntity(entityStatus, milestoneHealth, false);
+    }
+
+    /**
+     * An order or item: COMPLETED or SKIPPED (cancelled) when closed. While it is still running: BREACHED if any
+     * milestone is past its breach deadline now <b>or missed it earlier</b> ({@code slaMissed}: completed late); a
+     * missed SLA cannot be un-missed, so the order stays "in progress, SLA breached" until it closes, and the same
+     * order counts as missed in SLA attainment. Otherwise the worst open milestone: AT_RISK, then ON_TRACK. At risk
+     * is a warning about time left, so it is not sticky: once that step finishes on time the order is back on track.
+     * NOT_STARTED when no milestone has started. A fallout never changes it.
+     */
+    public static String ofEntity(String entityStatus, Collection<String> milestoneHealth, boolean slaMissed) {
         if ("COMPLETED".equals(entityStatus)) {
             return COMPLETED;
         }
         if ("CANCELLED".equals(entityStatus)) {
             return SKIPPED;
+        }
+        if (slaMissed) {
+            return BREACHED;
         }
         boolean anyStarted = false;
         boolean atRisk = false;
@@ -91,6 +102,40 @@ public final class Health {
             return ON_TRACK;
         }
         return NOT_STARTED;
+    }
+
+    /** One record of an order (the order itself or an item) as stored on its view. */
+    public record Part(String health, boolean open, boolean breachedLate) {
+    }
+
+    /**
+     * The customer order as a whole, from all its records (004/FR-049, 005/FR-082): the one value the Overview tiles
+     * count and the Orders filters match, so a tile and the list it opens always agree. While anything is open: BREACHED
+     * if an open record is breached or any record finished a step late; else AT_RISK, ON_TRACK, or NOT_STARTED when
+     * nothing has started. When everything is closed: COMPLETED if anything completed, else SKIPPED.
+     */
+    public static String ofOrder(Collection<Part> parts) {
+        boolean anyOpen = false;
+        boolean missed = false;
+        boolean anyCompleted = false;
+        int worst = 0; // 3 breached, 2 at risk, 1 on track
+        for (Part p : parts) {
+            missed |= p.breachedLate();
+            anyCompleted |= COMPLETED.equals(p.health());
+            if (!p.open()) {
+                continue;
+            }
+            anyOpen = true;
+            int r = BREACHED.equals(p.health()) ? 3 : AT_RISK.equals(p.health()) ? 2 : ON_TRACK.equals(p.health()) ? 1 : 0;
+            worst = Math.max(worst, r);
+        }
+        if (!anyOpen) {
+            return anyCompleted ? COMPLETED : SKIPPED;
+        }
+        if (missed || worst == 3) {
+            return BREACHED;
+        }
+        return worst == 2 ? AT_RISK : worst == 1 ? ON_TRACK : NOT_STARTED;
     }
 
     private static boolean passed(Long deadlineMs, long clockMs) {

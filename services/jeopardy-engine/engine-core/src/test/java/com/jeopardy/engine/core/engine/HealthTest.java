@@ -47,7 +47,7 @@ class HealthTest {
     }
 
     @Test
-    @DisplayName("004/FR-049 order health: closed is Completed; otherwise the worst open milestone; late completed steps do not breach the order")
+    @DisplayName("004/FR-049 order health: closed is Completed; otherwise the worst open milestone; a step finished late keeps the running order breached")
     void entityHealth() {
         assertEquals(Health.COMPLETED, Health.ofEntity("COMPLETED", List.of(Health.BREACHED)));
         assertEquals(Health.SKIPPED, Health.ofEntity("CANCELLED", List.of(Health.ON_TRACK)));
@@ -58,5 +58,29 @@ class HealthTest {
         assertEquals(Health.ON_TRACK, Health.ofEntity("IN_PROGRESS", List.of(Health.COMPLETED, Health.NOT_STARTED)),
                 "between steps");
         assertEquals(Health.NOT_STARTED, Health.ofEntity("IN_PROGRESS", List.of(Health.NOT_STARTED, Health.NOT_STARTED)));
+        // a missed SLA cannot be un-missed: in progress, SLA breached, until the order closes
+        assertEquals(Health.BREACHED, Health.ofEntity("IN_PROGRESS", List.of(Health.COMPLETED, Health.ON_TRACK), true),
+                "a step finished late keeps the running order breached");
+        assertEquals(Health.COMPLETED, Health.ofEntity("COMPLETED", List.of(Health.COMPLETED), true),
+                "a finished order is Completed (late is a note, counted in SLA attainment)");
+        assertEquals(Health.ON_TRACK, Health.ofEntity("IN_PROGRESS", List.of(Health.COMPLETED, Health.ON_TRACK), false),
+                "at risk is not sticky: a step finished on time puts the order back on track");
+    }
+
+    @Test
+    @DisplayName("004/FR-049 the whole order: worst open record; a record finished late keeps it breached; closed is Completed")
+    void orderHealth() {
+        Health.Part openOnTrack = new Health.Part(Health.ON_TRACK, true, false);
+        assertEquals(Health.BREACHED, Health.ofOrder(List.of(openOnTrack, new Health.Part(Health.COMPLETED, false, true))),
+                "an item finished late: the running order stays breached");
+        assertEquals(Health.AT_RISK, Health.ofOrder(List.of(openOnTrack, new Health.Part(Health.AT_RISK, true, false),
+                new Health.Part(Health.BREACHED, false, false))), "a closed record does not count unless it was late");
+        assertEquals(Health.BREACHED, Health.ofOrder(List.of(openOnTrack, new Health.Part(Health.BREACHED, true, false))));
+        assertEquals(Health.ON_TRACK, Health.ofOrder(List.of(openOnTrack, new Health.Part(Health.COMPLETED, false, false))));
+        assertEquals(Health.NOT_STARTED, Health.ofOrder(List.of(new Health.Part(Health.NOT_STARTED, true, false),
+                new Health.Part(null, true, false))));
+        assertEquals(Health.COMPLETED, Health.ofOrder(List.of(new Health.Part(Health.COMPLETED, false, true),
+                new Health.Part(Health.SKIPPED, false, false))), "finished late is still Completed (and missed in attainment)");
+        assertEquals(Health.SKIPPED, Health.ofOrder(List.of(new Health.Part(Health.SKIPPED, false, false))));
     }
 }

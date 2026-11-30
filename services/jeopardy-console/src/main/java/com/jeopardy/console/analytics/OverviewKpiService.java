@@ -26,7 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The Overview tiles (spec 005, FR-079, FR-082), live from MongoDB. The big number counts customer orders (journeys);
  * items are the detail. Every open order is in exactly one health (004/FR-049): On track, At risk or Breached, the
- * worst of its records, so the three tiles add up to In flight. Orders with nothing started yet are counted apart.
+ * worst of its records, so the three tiles add up to In flight. An order that missed an SLA anywhere (a step or
+ * item finished late) stays Breached while it runs: it is in progress with its SLA breached. Orders with nothing started yet are counted apart.
  * A fallout is not a health: "Fallouts open" counts orders with an open fallout whatever their health. Completed and
  * SLA attainment are over the orders placed in the period that have finished. Stuck uses the same code as the anomaly
  * rule, so a tile and its rule always agree. Cached 15 s per filter: every signed-in user polls it.
@@ -98,7 +99,9 @@ public class OverviewKpiService {
                 new Document("$in", List.of("$status", OPEN))));
         Document item = cond(new Document("$eq", List.of("$entityLevel", "ORDER_ITEM")));
         Document rank = rank(health());
-        Document openRank = new Document("$cond", List.of(isOpen, rank, -1));
+        // an order that missed an SLA anywhere (an item or step finished late) stays breached while it runs
+        Document missed = new Document("$eq", List.of("$breachedLate", true));
+        Document openRank = new Document("$cond", List.of(isOpen, rank, new Document("$cond", List.of(missed, 3, -1))));
         Document fallout = new Document("$and", List.of(isOpen, new Document("$or", List.of(
                 new Document("$eq", List.of("$hasActiveFallout", true)), new Document("$eq", List.of("$status", "IN_FALLOUT"))))));
         Document late = new Document("$or", List.of(new Document("$eq", List.of("$breachedLate", true)),
@@ -179,10 +182,11 @@ public class OverviewKpiService {
      */
     static Document health() {
         Document fallback = new Document("$switch", new Document("branches", List.of(
+                branch(new Document("$eq", List.of("$status", "COMPLETED")), "COMPLETED"),
                 branch(new Document("$or", List.of(new Document("$eq", List.of("$breachedOpen", true)),
+                        new Document("$eq", List.of("$breachedLate", true)),
                         new Document("$eq", List.of("$status", "BREACHED")))), "BREACHED"),
                 branch(new Document("$in", List.of("$status", List.of("WARNING", "JEOPARDY"))), "AT_RISK"),
-                branch(new Document("$eq", List.of("$status", "COMPLETED")), "COMPLETED"),
                 branch(new Document("$eq", List.of("$status", "CANCELLED")), "SKIPPED")))
                 .append("default", "ON_TRACK"));
         return new Document("$ifNull", List.of("$health", fallback));

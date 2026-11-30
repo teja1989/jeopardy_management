@@ -24,7 +24,8 @@ public final class HealthView {
         if ("CANCELLED".equals(st)) {
             return "SKIPPED";
         }
-        if (Boolean.TRUE.equals(view.getBoolean("breachedOpen")) || "BREACHED".equals(st)) {
+        if (Boolean.TRUE.equals(view.getBoolean("breachedOpen")) || "BREACHED".equals(st)
+                || Boolean.TRUE.equals(view.getBoolean("breachedLate"))) { // a missed SLA keeps a running order breached
             return "BREACHED";
         }
         if ("WARNING".equals(st) || "JEOPARDY".equals(st)) {

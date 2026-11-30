@@ -66,21 +66,26 @@ public class TrackerRepository {
         switch (st) {
             case "ATTENTION":
                 return Filters.eq("attention", true);
-            // 004/FR-049 health; a view stored before health existed falls back to its status
+            // 004/FR-049, 005/FR-082: whole orders, by the order's health stamped on each of its records, so a tile
+            // opens exactly the orders it counts; a view not yet given orderHealth falls back to its own record
             case "ON_TRACK":
-                return Filters.or(Filters.eq("health", "ON_TRACK"), Filters.and(Filters.exists("health", false),
-                        Filters.in("status", List.of("IN_PROGRESS", "IN_FALLOUT", "PAUSED")), Filters.ne("breachedOpen", true)));
+                return orderHealth("ON_TRACK", Filters.or(Filters.eq("health", "ON_TRACK"), Filters.and(Filters.exists("health", false),
+                        Filters.in("status", List.of("IN_PROGRESS", "IN_FALLOUT", "PAUSED")), Filters.ne("breachedOpen", true),
+                        Filters.ne("breachedLate", true))));
             case "AT_RISK":
-                return Filters.or(Filters.eq("health", "AT_RISK"), Filters.and(Filters.exists("health", false),
-                        Filters.in("status", List.of("WARNING", "JEOPARDY")), Filters.ne("breachedOpen", true)));
+                return orderHealth("AT_RISK", Filters.or(Filters.eq("health", "AT_RISK"), Filters.and(Filters.exists("health", false),
+                        Filters.in("status", List.of("WARNING", "JEOPARDY")), Filters.ne("breachedOpen", true),
+                        Filters.ne("breachedLate", true))));
             case "OPEN": // in flight: not yet completed or cancelled
                 return Filters.and(Filters.eq("closedAt", null),
                         Filters.in("status", com.jeopardy.console.analytics.OverviewKpiService.OPEN_STATUSES));
             case "NOT_STARTED":
-                return Filters.and(Filters.eq("health", "NOT_STARTED"), Filters.eq("closedAt", null));
+                return orderHealth("NOT_STARTED", Filters.and(Filters.eq("health", "NOT_STARTED"), Filters.eq("closedAt", null)));
             case "BREACHED":
-                return Filters.or(Filters.eq("health", "BREACHED"), Filters.and(Filters.exists("health", false),
-                        Filters.or(Filters.eq("status", "BREACHED"), Filters.eq("breachedOpen", true))));
+                return orderHealth("BREACHED", Filters.or(Filters.eq("health", "BREACHED"), Filters.and(Filters.exists("health", false),
+                        Filters.or(Filters.eq("status", "BREACHED"), Filters.eq("breachedOpen", true),
+                                Filters.and(Filters.eq("breachedLate", true), Filters.ne("status", "COMPLETED"),
+                                        Filters.ne("status", "CANCELLED"))))));
             case "STUCK": {
                 com.jeopardy.console.anomalies.AnomalyDetectors detectors = new com.jeopardy.console.anomalies.AnomalyDetectors(db);
                 java.time.Instant wm = detectors.watermark();
@@ -93,6 +98,10 @@ public class TrackerRepository {
             default:
                 return Filters.eq("status", st);
         }
+    }
+
+    private static Bson orderHealth(String health, Bson legacy) {
+        return Filters.or(Filters.eq("orderHealth", health), Filters.and(Filters.exists("orderHealth", false), legacy));
     }
 
     /** All the filters of the tracker queue (US2.1). */
@@ -503,7 +512,8 @@ public class TrackerRepository {
                 d.getString("severity"), Boolean.TRUE.equals(d.getBoolean("hasActiveFallout")),
                 eta(d, 0), eta(d, 1),
                 prob == null ? null : prob.doubleValue(), attributes, instant(d.getDate("lastEventTime")),
-                instant(d.getDate("updatedAt")), instant(d.getDate("closedAt")), null, HealthView.entity(d));
+                instant(d.getDate("updatedAt")), instant(d.getDate("closedAt")), null, HealthView.entity(d),
+                d.getString("orderHealth"));
     }
 
     private static List<MilestoneDto> milestones(Document view) {
