@@ -32,13 +32,13 @@ export function inferStatusTone(status: string | null | undefined): PillTone {
     s.includes('BREACH') ||
     s.includes('CRITICAL') ||
     s.includes('FAILED') ||
-    s.includes('AT_RISK') ||
     s.includes('CANCELLED') ||
     s === 'OPEN'
   ) {
     return 'err';
   }
   if (
+    s.includes('AT_RISK') || // 005/FR-082: amber, like the At risk tile
     s.includes('JEOPARDY') ||
     s.includes('WARN') ||
     s.includes('PAUSED') ||
@@ -48,7 +48,7 @@ export function inferStatusTone(status: string | null | undefined): PillTone {
   ) {
     return 'warn';
   }
-  if (s.includes('PROGRESS') || s.includes('RUNNING') || s.includes('CONNECT')) {
+  if (s.includes('PROGRESS') || s.includes('RUNNING') || s.includes('CONNECT') || s.includes('ON_TRACK')) {
     return 'active';
   }
   return 'muted';

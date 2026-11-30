@@ -20,7 +20,9 @@ public record OrderItemTrackOverviewDto(
         Instant predictedP50At,
         Instant closedAt,
         List<TrackSummary> tracks,
-        List<String> linkedCompanionKeys
+        List<String> linkedCompanionKeys,
+        /** 004/FR-049 */
+        String health
 ) {
     public record TrackSummary(
             String domain,

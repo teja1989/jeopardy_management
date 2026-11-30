@@ -31,9 +31,11 @@ public record EntitySummaryDto(
         Instant updatedAt,
         Instant closedAt,
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        MatchedMilestoneDto matchedMilestone
+        MatchedMilestoneDto matchedMilestone,
+        /** 004/FR-049: ON_TRACK, AT_RISK, BREACHED, COMPLETED, NOT_STARTED or SKIPPED; fallouts do not change it */
+        String health
 ) {
-    /** Backward-compatible 25-arg constructor defaulting {@code matchedMilestone} to {@code null}. */
+    /** Backward-compatible 25-arg constructor defaulting {@code matchedMilestone} and {@code health} to {@code null}. */
     public EntitySummaryDto(
             String entityKey,
             Instant createdAt,
@@ -65,7 +67,7 @@ public record EntitySummaryDto(
                 parentEntityKey, customerId, subscriberId, accountType, channel, region,
                 journeyId, blueprintId, blueprintVersion, status, jeopardySeverity,
                 hasActiveFallout, predictedP50At, predictedP90At, breachProbability,
-                attributes, lastEventTime, updatedAt, closedAt, null);
+                attributes, lastEventTime, updatedAt, closedAt, null, null);
     }
 
     /** Returns a copy of this summary enriched with the matched milestone from a milestone-filtered search. */
@@ -75,6 +77,6 @@ public record EntitySummaryDto(
                 parentEntityKey, customerId, subscriberId, accountType, channel, region,
                 journeyId, blueprintId, blueprintVersion, status, jeopardySeverity,
                 hasActiveFallout, predictedP50At, predictedP90At, breachProbability,
-                attributes, lastEventTime, updatedAt, closedAt, matched);
+                attributes, lastEventTime, updatedAt, closedAt, matched, health);
     }
 }

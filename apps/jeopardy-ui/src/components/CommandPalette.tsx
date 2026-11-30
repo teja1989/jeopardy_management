@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { entityHealth, FALLOUT_BADGE, HEALTH_META } from '../utils/health';
 import {
   Activity,
   ArrowRight,
@@ -194,9 +195,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[10px] font-medium px-2.5 py-0.5 rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] text-[#444746] dark:text-[#C4C7C5]">
-                      {ent.hasActiveFallout ? 'Action Needed' : ent.status}
+                    {/* 005/FR-082: the health, and a separate Fallout badge */}
+                    <span className={`text-[10px] font-medium px-2.5 py-0.5 rounded-full border ${HEALTH_META[entityHealth(ent)].pillClass}`}>
+                      {HEALTH_META[entityHealth(ent)].label}
                     </span>
+                    {ent.hasActiveFallout && (
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${FALLOUT_BADGE.pillClass}`}>
+                        {FALLOUT_BADGE.label}
+                      </span>
+                    )}
                     <ArrowRight className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#9AA0A6]" />
                   </div>
                 </button>

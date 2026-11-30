@@ -1180,4 +1180,80 @@ class JourneyEngineScenarioTest {
         assertTrue(!ms.isEmpty(), "no mutations");
         return ms.get(ms.size() - 1);
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-046 a breached milestone stays BREACHED when a fallout on it is resolved and when the post-fallout watchdog fires (the stall is still raised)")
+    void breachSurvivesFalloutResolutionAndWatchdog() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_500_000L;
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-FB:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-FB:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)),
+                TimedEvent.watermark(t0 + 10 * 60_000L), // breach at t0+10+6m
+                new TimedEvent(500, EngineFixtures.falloutEvent("ORD-FB:ITM-1", "FLT-FB", "FALLOUT_OPENED", "OPEN", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", null, t0 + 11 * 60_000L)),
+                new TimedEvent(0, EngineFixtures.falloutEvent("ORD-FB:ITM-1", "FLT-FB", "FALLOUT_RESOLVED", "RESOLVED", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", "RETRY_SUCCEEDED", t0 + 12 * 60_000L)),
+                TimedEvent.watermark(t0 + 6 * 3_600_000L)); // past the post-fallout grace: the watchdog fires
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        List<EntityMutation> s2 = res.mutations.stream()
+                .filter(m -> "ORD-FB:ITM-1".equals(m.getEntityKey()) && "S2".equals(m.getMilestoneId())).collect(Collectors.toList());
+        assertTrue(s2.stream().anyMatch(m -> "BREACHED".equals(m.getMilestoneStatus())), "it breached first");
+        assertTrue(s2.stream().anyMatch(m -> "POST_FALLOUT_STALL".equals(m.getAlertReasonCode())), "the stall is still raised");
+        EntityMutation fin = last(s2);
+        assertEquals("BREACHED", fin.getMilestoneStatus(), "resolving a fallout does not undo a missed deadline");
+        assertTrue(fin.isMilestoneBreached());
+        assertTrue(s2.stream().filter(m -> !"BREACHED".equals(m.getMilestoneStatus()) && m.getStartedAtMs() != null
+                && m.getAlertReasonCode() == null && m.isMilestoneBreached()).noneMatch(m -> "JEOPARDY".equals(m.getMilestoneStatus())),
+                "never downgraded to JEOPARDY once breached");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-048 a fallout is shown on the milestone being waited on: its own task's milestone only while open, else the step in progress; the reason is recorded")
+    void falloutIsPlacedOnTheMilestoneBeingWaitedOn() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_600_000L;
+        CanonicalEvent doneTask = EngineFixtures.falloutEvent("ORD-PL:ITM-1", "FLT-DONE", "FALLOUT_OPENED", "OPEN", "TMPL_ORDER_RECEIVED",
+                "LATE_ORDER_FIX", "ORDER_L2", null, t0 + 20_000);
+        CanonicalEvent unknownTask = EngineFixtures.falloutEvent("ORD-PL:ITM-1", "FLT-UNKNOWN", "FALLOUT_OPENED", "OPEN", null,
+                "INVENTORY_DOWN", "FULFILMENT_L2", null, t0 + 30_000);
+        unknownTask.setFailedActivityId("task_reserve_inventory");
+        CanonicalEvent ownTask = EngineFixtures.falloutEvent("ORD-PL:ITM-1", "FLT-OWN", "FALLOUT_OPENED", "OPEN", "TMPL_FRAUD_CHECK",
+                "FRAUD_API_DOWN", "FRAUD_L2", null, t0 + 40_000);
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-PL:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-PL:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10_000)),
+                new TimedEvent(0, doneTask), new TimedEvent(0, unknownTask), new TimedEvent(0, ownTask));
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        java.util.function.Function<String, EntityMutation> fallout = id -> res.mutations.stream()
+                .filter(m -> id.equals(m.getFalloutId())).findFirst().orElseThrow(() -> new AssertionError("no mutation for " + id));
+        assertEquals("S2", fallout.apply("FLT-DONE").getMilestoneId(), "a failure in a task already completed is shown at the step being waited on");
+        assertEquals(JourneyEngine.PLACED_WAITING, fallout.apply("FLT-DONE").getFalloutPlacedBy());
+        assertEquals("S2", fallout.apply("FLT-UNKNOWN").getMilestoneId(), "a task that is no milestone is shown at the step being waited on");
+        assertEquals("task_reserve_inventory", fallout.apply("FLT-UNKNOWN").getFailedActivityId(), "the failed task is kept");
+        assertEquals(JourneyEngine.PLACED_TASK_MATCH, fallout.apply("FLT-OWN").getFalloutPlacedBy());
+        assertEquals("S2", fallout.apply("FLT-OWN").getMilestoneId());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-049 a warning that passes while the milestone is in fallout is kept: resolving the fallout returns it to at risk, not on track")
+    void atRiskSurvivesAFallout() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_700_000L;
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-AR:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-AR:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)),
+                new TimedEvent(0, EngineFixtures.falloutEvent("ORD-AR:ITM-1", "FLT-AR", "FALLOUT_OPENED", "OPEN", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", null, t0 + 60_000L)),
+                TimedEvent.watermark(t0 + 3 * 60_000L), // the 2 min warning passes while in fallout
+                new TimedEvent(500, EngineFixtures.falloutEvent("ORD-AR:ITM-1", "FLT-AR", "FALLOUT_RESOLVED", "RESOLVED", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", "RETRY_SUCCEEDED", t0 + 3 * 60_000L + 30_000L)));
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        List<EntityMutation> s2 = res.mutations.stream()
+                .filter(m -> "ORD-AR:ITM-1".equals(m.getEntityKey()) && "S2".equals(m.getMilestoneId())).collect(Collectors.toList());
+        assertTrue(s2.stream().anyMatch(m -> "IN_FALLOUT".equals(m.getMilestoneStatus())), "it was in fallout");
+        EntityMutation resolved = s2.stream().filter(m -> "FLT-AR".equals(m.getFalloutId()) && "RESOLVED".equals(m.getFalloutStatus()))
+                .findFirst().orElseThrow(() -> new AssertionError("no resolve mutation"));
+        assertEquals("WARNING", resolved.getMilestoneStatus(), "the warning that passed during the fallout is not lost");
+    }
 }

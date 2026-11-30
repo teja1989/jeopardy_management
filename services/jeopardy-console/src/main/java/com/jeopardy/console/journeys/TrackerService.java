@@ -550,7 +550,8 @@ public class TrackerService {
                     ent.predictedP50At(),
                     ent.closedAt(),
                     tracks,
-                    linkedCompanions
+                    linkedCompanions,
+                    ent.health()
             ));
         }
         return overviews;

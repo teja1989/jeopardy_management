@@ -315,7 +315,7 @@ public class JourneyService {
                 e.orderType(), e.itemType(), e.status(), e.jeopardySeverity(), currentStep, done, ordered.size(),
                 startedAt, completedAt, ownSla(e, bp, active, terminal, completedAt, now), owningTeam, visibility,
                 fallout != null ? fallout.errorCode() : null, fallout != null ? fallout.assignedGroup() : null,
-                "ANCHOR".equals(role));
+                "ANCHOR".equals(role), memberHealth(e));
     }
 
     private static JourneyResponse.OwnSla ownSla(
@@ -443,9 +443,12 @@ public class JourneyService {
         long elapsedMs = startedAt == null ? 0L
                 : Duration.between(startedAt, complete && completedAt != null ? completedAt : now).toMillis();
         Long remainingMs = complete || dueAt == null ? null : Duration.between(now, dueAt).toMillis();
+        String health = complete ? "COMPLETED" : worstHealth(scope, slaState);
+        boolean hasFallout = !complete && scope.stream().anyMatch(m -> m.activeFalloutCode() != null
+                || "IN_FALLOUT".equals(upper(m.status())));
         return new JourneyResponse.Journey(status, startedAt, dueAt, warningAt, jeopardyAt, completedAt, elapsedMs,
                 remainingMs, pauseMs, slaState, holds, critical,
-                summary(status, slaState, holds, remainingMs, complete, members));
+                summary(status, slaState, holds, remainingMs, complete, members), health, hasFallout);
     }
 
     private static String holdReason(JourneyResponse.Member m) {
@@ -517,12 +520,36 @@ public class JourneyService {
         return out;
     }
 
+    /** 004/FR-049: the member's stored health, else from its status (a fallout never changes it). */
+    static String memberHealth(EntitySummaryDto e) {
+        if (e.health() != null) {
+            return e.health();
+        }
+        return HealthView.entity(new org.bson.Document("status", e.status()));
+    }
+
+    private static final List<String> HEALTH_ORDER = List.of("BREACHED", "AT_RISK", "ON_TRACK", "NOT_STARTED");
+
+    /** The worst open member, raised by the journey's own SLA clock (warning or jeopardy is at risk). */
+    static String worstHealth(List<JourneyResponse.Member> scope, String slaState) {
+        String clock = "BREACHED".equals(slaState) ? "BREACHED"
+                : "JEOPARDY".equals(slaState) || "WARNING".equals(slaState) ? "AT_RISK" : null;
+        int best = clock == null ? HEALTH_ORDER.size() : HEALTH_ORDER.indexOf(clock);
+        for (JourneyResponse.Member m : scope) {
+            int i = HEALTH_ORDER.indexOf(m.health());
+            if (i >= 0 && i < best) {
+                best = i;
+            }
+        }
+        return best < HEALTH_ORDER.size() ? HEALTH_ORDER.get(best) : "ON_TRACK";
+    }
+
     private static JourneyResponse.Member withHolding(JourneyResponse.Member m) {
         return new JourneyResponse.Member(m.entityKey(), m.role(), m.relationType(), m.coupling(), m.couplingSource(),
                 m.inJourneyScope(), true, m.title(), m.blueprintId(), m.orderType(), m.itemType(), m.status(),
                 m.jeopardySeverity(), m.currentStep(), m.stepsDone(), m.stepsTotal(), m.startedAt(), m.completedAt(),
                 m.ownSla(), m.owningTeam(), m.visibility(), m.activeFalloutCode(), m.activeFalloutQueue(),
-                m.countsAsCustomerOrder());
+                m.countsAsCustomerOrder(), m.health());
     }
 
     private static JourneyResponse.Counts counts(List<JourneyResponse.Member> members) {

@@ -2,6 +2,7 @@ package com.jeopardy.engine.store.engine;
 
 import com.jeopardy.engine.core.engine.EngineResult;
 import com.jeopardy.engine.core.engine.EntityState;
+import com.jeopardy.engine.core.engine.Health;
 import com.jeopardy.engine.core.model.EntityMutation;
 import com.jeopardy.engine.core.model.RelatedLink;
 import com.jeopardy.engine.store.JourneyUnitOfWork;
@@ -66,24 +67,37 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
     /**
      * Builds missing entity views from the journey documents (journeys written before the read model existed, spec
      * 005). Existing views are left alone. The journey role is not stored on the journey, so rebuilt views have none
-     * until the entity's next event. @return how many views were written
+     * until the entity's next event. Views stored before 004/FR-049 get their {@code health} added. @return how many
+     * views were written
      */
     public static long rebuild(MongoDatabase db) {
         MongoCollection<Document> views = db.getCollection(COLLECTION);
         java.util.Set<String> have = new java.util.HashSet<>();
-        views.find().projection(new Document("_id", 1)).forEach(d -> have.add(d.getString("_id")));
+        java.util.Set<String> noHealth = new java.util.HashSet<>();
+        views.find().projection(new Document("_id", 1).append("health", 1)).forEach(d -> {
+            have.add(d.getString("_id"));
+            if (d.get("health") == null) {
+                noHealth.add(d.getString("_id"));
+            }
+        });
         long written = 0;
         Date now = new Date();
         for (Document j : db.getCollection("journeys").find()) {
             for (Document e : j.getList("entities", Document.class, List.of())) {
                 String entityKey = e.getString("entityKey");
                 Document state = e.get("state", Document.class);
-                if (entityKey == null || state == null || have.contains(entityKey)) {
+                if (entityKey == null || state == null || have.contains(entityKey) && !noHealth.contains(entityKey)) {
                     continue;
                 }
                 EntityState s = com.jeopardy.engine.store.StoreCodec.entityState(state);
-                views.replaceOne(Filters.eq("_id", entityKey), toDocument(j.getString("_id"), entityKey, s, null, null, now),
-                        new ReplaceOptions().upsert(true));
+                Document view = toDocument(j.getString("_id"), entityKey, s, null, null, now);
+                if (have.contains(entityKey)) {
+                    // 004/FR-049: a view stored before health existed: add health, keep everything else (journey role)
+                    views.updateOne(Filters.eq("_id", entityKey), new Document("$set",
+                            new Document("health", view.get("health")).append("milestones", view.get("milestones"))));
+                } else {
+                    views.replaceOne(Filters.eq("_id", entityKey), view, new ReplaceOptions().upsert(true));
+                }
                 written++;
             }
         }
@@ -130,6 +144,7 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                     m.append("sequenceNo", ms.getSequenceNo());
                     put(m, "domain", ms.getDomain());
                     put(m, "status", ms.getStatus());
+                    m.append("health", Health.of(ms, s.getLastEventTimeMs())); // 004/FR-049
                     put(m, "startedAt", date(ms.getStartedAtMs()));
                     put(m, "completedAt", date(ms.getCompletedAtMs()));
                     put(m, "pausedAt", date(ms.getPausedAtMs()));
@@ -157,6 +172,9 @@ public final class EntityViewStore implements JourneyUnitOfWork.SideEffect {
                     milestones.add(m);
                 });
         d.append("milestones", milestones);
+        // 004/FR-049: the order's health, ignoring fallouts (shown as their own badge, from hasActiveFallout)
+        d.append("health", Health.ofEntity(s.getEntityStatus(),
+                milestones.stream().map(x -> x.getString("health")).toList()));
         d.append("breachedOpen", milestones.stream().anyMatch(x -> "BREACHED_OPEN".equals(x.getString("slaOutcome"))));
         d.append("breachedLate", milestones.stream().anyMatch(x -> "COMPLETED_LATE".equals(x.getString("slaOutcome"))));
         s.getFallouts().values().forEach(f -> {

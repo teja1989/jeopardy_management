@@ -71,7 +71,7 @@ public class AnomalyDetectors {
     }
 
     /** The engine's global event-time watermark; null before the engine has run. */
-    Instant watermark() {
+    public Instant watermark() {
         Document g = watermarks.find(Filters.regex("_id", "^global\\|")).sort(Sorts.ascending("watermark")).first();
         return g == null || g.getDate("watermark") == null ? null : g.getDate("watermark").toInstant();
     }
@@ -97,13 +97,30 @@ public class AnomalyDetectors {
         if (wm == null) {
             return of(r, 0, 0, List.of(), "engine not running yet");
         }
-        double grace = r.param("graceFactor", 0.5);
+        List<Document> stuck = stuckEntities(r, wm, null);
         List<Subject> subjects = new ArrayList<>();
-        long total = 0;
-        for (Document v : views.find(Filters.and(Filters.eq("closedAt", null),
-                        Filters.elemMatch("milestones", Filters.and(Filters.in("status", ACTIVE_MILESTONE),
-                                Filters.lt("slaBreachAt", Date.from(wm))))))
-                .projection(Projections.include("_id", "orderType", "lastEventTime", "milestones")).limit(MAX_SCAN)) {
+        for (Document v : stuck) {
+            if (subjects.size() < MAX_SUBJECTS) {
+                subjects.add(new Subject("ENTITY", v.getString("_id"), v.getString("stuckDetail")));
+            }
+        }
+        return of(r, stuck.size(), stuck.size(), subjects, stuck.size() + " stuck past their milestone's SLA");
+    }
+
+    /**
+     * Entities overdue in a milestone (past its breach deadline by the rule's grace, judged on the event-time
+     * watermark) with no event since the breach. Shared by the anomaly rule and the Overview tiles (005/FR-079), so
+     * both always agree. {@code extra} narrows it (the Overview's filters); bounded by {@link #MAX_SCAN}.
+     */
+    public List<Document> stuckEntities(AnomalyRule r, Instant wm, Bson extra) {
+        double grace = r.param("graceFactor", 0.5);
+        List<Document> out = new ArrayList<>();
+        Bson base = Filters.and(Filters.eq("closedAt", null),
+                Filters.elemMatch("milestones", Filters.and(Filters.in("status", ACTIVE_MILESTONE),
+                        Filters.lt("slaBreachAt", Date.from(wm)))));
+        for (Document v : views.find(extra == null ? base : Filters.and(base, extra))
+                .projection(Projections.include("_id", "journeyKey", "entityLevel", "orderType", "lastEventTime", "milestones"))
+                .limit(MAX_SCAN)) {
             Date lastEvent = v.getDate("lastEventTime");
             @SuppressWarnings("unchecked")
             List<Document> ms = (List<Document>) v.get("milestones", List.class);
@@ -117,16 +134,23 @@ public class AnomalyDetectors {
                 Instant silentAfter = breach.toInstant().plusMillis((long) (slaMs * grace));
                 boolean quietSinceBreach = lastEvent == null || !lastEvent.after(breach);
                 if (wm.isAfter(silentAfter) && quietSinceBreach) {
-                    total++;
-                    if (subjects.size() < MAX_SUBJECTS) {
-                        subjects.add(new Subject("ENTITY", v.getString("_id"), (m.getString("displayName") != null ? m.getString("displayName") : m.getString("milestoneId")) + " overdue since "
-                                + breach.toInstant() + ", no event since"));
-                    }
+                    v.put("stuckDetail", (m.getString("displayName") != null ? m.getString("displayName") : m.getString("milestoneId"))
+                            + " overdue since " + breach.toInstant() + ", no event since");
+                    out.add(v);
                     break;
                 }
             }
         }
-        return of(r, total, total, subjects, total + " stuck past their milestone's SLA");
+        return out;
+    }
+
+    /** Entities with no milestone started the rule's minutes after arrival (shared with the Overview, 005/FR-079). */
+    public static Bson notStartedFilter(AnomalyRule r, Instant now) {
+        Instant cutoff = now.minus(Duration.ofMinutes((long) r.param("afterMinutes", 30)));
+        Instant lookback = now.minus(Duration.ofHours((long) r.param("lookbackHours", 24)));
+        return Filters.and(Filters.eq("closedAt", null), Filters.ne("blueprintId", null),
+                Filters.gte("createdAt", Date.from(lookback)), Filters.lt("createdAt", Date.from(cutoff)),
+                Filters.not(Filters.elemMatch("milestones", Filters.exists("startedAt"))));
     }
 
     /** 005/FR-077: the measure is the largest count for one milestone, so one bad step is not hidden by many quiet ones. */
@@ -146,11 +170,7 @@ public class AnomalyDetectors {
     }
 
     private Finding notStarted(AnomalyRule r, Instant now) {
-        Instant cutoff = now.minus(Duration.ofMinutes((long) r.param("afterMinutes", 30)));
-        Instant lookback = now.minus(Duration.ofHours((long) r.param("lookbackHours", 24)));
-        Bson q = Filters.and(Filters.eq("closedAt", null), Filters.ne("blueprintId", null),
-                Filters.gte("createdAt", Date.from(lookback)), Filters.lt("createdAt", Date.from(cutoff)),
-                Filters.not(Filters.elemMatch("milestones", Filters.exists("startedAt"))));
+        Bson q = notStartedFilter(r, now);
         return entityCount(r, q, "no milestone started " + (long) r.param("afterMinutes", 30) + " min after arrival");
     }
 

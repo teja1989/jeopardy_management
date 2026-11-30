@@ -3,6 +3,8 @@ import { AlertTriangle, ChevronDown, Clock, GitMerge, Info, Link2, PauseCircle, 
 import { getJourney } from '../../api/client';
 import type { JourneyMember, JourneyResponse, JourneySlaState } from '../../api/types';
 import { StatusPill, type PillTone } from '../StatusPill';
+import { entityHealth, FALLOUT_BADGE, HEALTH_META } from '../../utils/health';
+import type { Health } from '../../utils/health';
 
 /**
  * Customer journey view: the order the customer submitted, its line items, and the companion orders the
@@ -59,6 +61,22 @@ function slaTone(state: JourneySlaState | string | null | undefined): PillTone {
       return 'muted';
   }
 }
+
+/** 005/FR-082: a member's or the journey's health; a fallout is a separate badge. */
+function healthOf(x: { health?: string | null; status?: string | null }): Health {
+  return entityHealth(x);
+}
+
+function healthTone(h: Health): PillTone {
+  return h === 'COMPLETED' ? 'ok' : h === 'BREACHED' ? 'err' : h === 'AT_RISK' ? 'warn' : h === 'ON_TRACK' ? 'active' : 'muted';
+}
+
+const FalloutPill: React.FC<{ code?: string | null }> = ({ code }) => (
+  <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${FALLOUT_BADGE.pillClass}`}>
+    {FALLOUT_BADGE.label}
+    {code ? ` · ${code}` : ''}
+  </span>
+);
 
 function statusLabel(status: string): string {
   const s = status.toUpperCase();
@@ -201,7 +219,8 @@ const MemberRow: React.FC<{
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">{member.title}</span>
-          <StatusPill label={statusLabel(member.status)} tone={statusTone(member.status)} />
+          <StatusPill label={HEALTH_META[healthOf(member)].label} tone={healthTone(healthOf(member))} />
+          {(member.activeFalloutCode || member.status?.toUpperCase() === 'IN_FALLOUT') && <FalloutPill />}
           {member.holdingJourney && (
             <span className="text-xs font-semibold text-red-700 dark:text-red-300">Holding journey</span>
           )}
@@ -392,8 +411,15 @@ export const CustomerJourneyPanel: React.FC<CustomerJourneyPanelProps> = ({
             <h3 id="customer-journey-heading" className="text-sm font-bold text-slate-900 dark:text-white">
               Customer journey · <span className="font-mono">{data.anchorOrderId}</span>
             </h3>
-            <StatusPill label={`Journey: ${statusLabel(j.status)}`} tone={statusTone(j.status)} />
-            <StatusPill label={`Journey SLA: ${statusLabel(j.slaState === 'ON_TRACK' ? 'on track' : j.slaState)}`} tone={slaTone(j.slaState)} />
+            <StatusPill
+              label={`Journey: ${HEALTH_META[healthOf({ health: j.health, status: j.status })].label}`}
+              tone={healthTone(healthOf({ health: j.health, status: j.status }))}
+            />
+            {(j.hasFallout ?? j.status?.toUpperCase() === 'IN_FALLOUT') && <FalloutPill />}
+            {/* no pill when there is no journey SLA: the timeline below already says so once */}
+            {j.dueAt ? (
+              <StatusPill label={`Journey SLA: ${statusLabel(j.slaState === 'ON_TRACK' ? 'on track' : j.slaState)}`} tone={slaTone(j.slaState)} />
+            ) : null}
           </div>
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
             <span>

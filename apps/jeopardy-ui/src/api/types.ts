@@ -136,7 +136,11 @@ export interface MatchedMilestoneDto {
   slaOutcome?: 'BREACHED_OPEN' | 'COMPLETED_LATE' | null;
   /** how long after its breach deadline it completed (completed late only) */
   lateByMs?: number | null;
+  health?: Health | null;
 }
+
+/** 004/FR-049: the health users see. A fallout is shown beside it, never instead of it. */
+export type Health = 'ON_TRACK' | 'AT_RISK' | 'BREACHED' | 'COMPLETED' | 'NOT_STARTED' | 'SKIPPED';
 
 export interface EntitySummaryDto {
   entityKey: string;
@@ -165,6 +169,8 @@ export interface EntitySummaryDto {
   updatedAt: string | null;
   closedAt: string | null;
   matchedMilestone?: MatchedMilestoneDto | null;
+  /** 004/FR-049: one of the four states (or NOT_STARTED / SKIPPED); a fallout never changes it */
+  health?: Health | null;
 }
 
 export interface QueueSearchResponse {
@@ -360,6 +366,11 @@ export interface MilestoneDto {
   lastErrorCode: string | null;
   lastEventTime: string | null;
   updatedAt: string | null;
+  /** BREACHED_OPEN, COMPLETED_LATE or null (004/FR-046) */
+  slaOutcome?: 'BREACHED_OPEN' | 'COMPLETED_LATE' | null;
+  lateByMs?: number | null;
+  /** 004/FR-049 */
+  health?: Health | null;
 }
 
 export interface JeopardyCaseDto {
@@ -423,6 +434,8 @@ export interface OrderItemTrackOverviewDto {
   closedAt: string | null;
   tracks: OrderItemTrackSummary[];
   linkedCompanionKeys: string[];
+  /** 004/FR-049 */
+  health?: Health | null;
 }
 
 export interface EntityTimelineResponse {
@@ -865,6 +878,8 @@ export interface JourneyMember {
   activeFalloutCode: string | null;
   activeFalloutQueue: string | null;
   countsAsCustomerOrder: boolean;
+  /** 004/FR-049 */
+  health?: Health | null;
 }
 
 export interface JourneyResponse {
@@ -884,6 +899,10 @@ export interface JourneyResponse {
     slaState: JourneySlaState;
     heldBy: JourneyHold[];
     criticalPathEntityKey: string | null;
+    /** 004/FR-049: worst in-scope member, or the journey SLA clock if worse */
+    health?: Health | null;
+    /** an in-scope member has an open fallout */
+    hasFallout?: boolean;
     summary: string;
   };
   members: JourneyMember[];
@@ -1062,6 +1081,30 @@ export interface AnomalyDto {
   pagedAt?: string | null;
   acknowledgedAt?: string | null;
   subjects: AnomalySubject[];
+}
+
+/** Orders with their items, for the Overview tiles (005/FR-079). */
+export interface OrderItemCount {
+  orders: number;
+  items: number;
+}
+
+export interface OverviewKpis {
+  generatedAt: string;
+  /** on track + at risk + breached (005/FR-082) */
+  inFlight: OrderItemCount;
+  onTrack: OrderItemCount;
+  atRisk: OrderItemCount;
+  breached: OrderItemCount;
+  breachedMilestones: number;
+  stuck: OrderItemCount;
+  notStarted: OrderItemCount;
+  completed: OrderItemCount;
+  completedOnTime: number;
+  /** of the completed orders, share with no milestone past its deadline; null when none completed */
+  slaAttainmentPct: number | null;
+  inFallout: OrderItemCount;
+  rules: Array<{ ruleId: string; name: string; severity: string; total: number }>;
 }
 
 /** One group of milestones breached and still open (005/FR-076). */

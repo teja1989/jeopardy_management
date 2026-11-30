@@ -152,6 +152,8 @@ public class EntityState implements Serializable {
         private boolean breached;
         /** The deadline that was missed (event time), when breached. */
         private Long breachedAtMs;
+        /** 004/FR-049: WARNING or JEOPARDY once that threshold passed; kept through fallouts so health is not lost. */
+        private String riskLevel;
         private Long pausedAtMs;
         private long pausedDurationMs;
         private Long slaWarningAtMs;
@@ -207,6 +209,8 @@ public class EntityState implements Serializable {
         public void setCompletedAtMs(Long completedAtMs) { this.completedAtMs = completedAtMs; }
         public boolean isBreached() { return breached; }
         public void setBreached(boolean breached) { this.breached = breached; }
+        public String getRiskLevel() { return riskLevel; }
+        public void setRiskLevel(String riskLevel) { this.riskLevel = riskLevel; }
         public Long getBreachedAtMs() { return breachedAtMs; }
         public void setBreachedAtMs(Long breachedAtMs) { this.breachedAtMs = breachedAtMs; }
         public Long getPausedAtMs() { return pausedAtMs; }
@@ -272,6 +276,8 @@ public class EntityState implements Serializable {
         private String processInstanceId;
         private String parentProcessInstanceId;
         private String failedActivityId;
+        /** Why the fallout is on its milestone (004/FR-048): TASK_MATCH, WAITING_SAME_TRACK, WAITING or ORDER_LEVEL. */
+        private String placedBy;
         private String errorCode;
         private String falloutStatus;
         private String assignedQueue;
@@ -312,6 +318,8 @@ public class EntityState implements Serializable {
         public void setProcessInstanceId(String processInstanceId) { this.processInstanceId = processInstanceId; }
         public String getParentProcessInstanceId() { return parentProcessInstanceId; }
         public void setParentProcessInstanceId(String parentProcessInstanceId) { this.parentProcessInstanceId = parentProcessInstanceId; }
+        public String getPlacedBy() { return placedBy; }
+        public void setPlacedBy(String placedBy) { this.placedBy = placedBy; }
         public String getFailedActivityId() { return failedActivityId; }
         public void setFailedActivityId(String failedActivityId) { this.failedActivityId = failedActivityId; }
         public String getErrorCode() { return errorCode; }

@@ -183,7 +183,7 @@ public final class PlatformTools {
                 case "archive backfill" -> ops.archiveBackfill(flags);
                 case "views rebuild" -> {
                     out.println("entity_views: " + com.jeopardy.engine.store.engine.EntityViewStore.rebuild(
-                            client.getDatabase(database)) + " views built from journeys (existing views untouched)");
+                            client.getDatabase(database)) + " views built or given their health (004/FR-049) from journeys; other existing views untouched");
                     yield 0;
                 }
                 default -> {
@@ -237,7 +237,7 @@ public final class PlatformTools {
                   platform-tools config publish [--dir=config] [--dry-run] [--force]   YAML fills gaps; MongoDB (Studio) wins unless --force
                   platform-tools archive status
                   platform-tools archive backfill --topic=T (--partition=P --from-offset=A --to-offset=B | --from=ISO --to=ISO)
-                  platform-tools views rebuild        build missing entity_views from journeys (spec 005)
+                  platform-tools views rebuild        build missing entity_views from journeys; add health to old ones
                                         lanes/config/archive read MONGODB_URI (and MONGODB_DATABASE, default jeopardy);
                                         archive backfill by time and archive status also use Kafka as above
                 """;

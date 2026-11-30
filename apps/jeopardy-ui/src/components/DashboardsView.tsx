@@ -1,15 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
-  ArrowUpRight,
-  CheckCircle2,
   Download,
-  Layers,
   MoreHorizontal,
   RefreshCw,
   Search,
-  ShieldAlert,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -17,6 +12,8 @@ import {
   buildExportUrl,
   getAnalyticsFacets,
   getExecSummary,
+  getOpenBreaches,
+  getOverviewKpis,
   getSliceBreakdown,
   getTimelineHistogram,
 } from '../api/client';
@@ -36,6 +33,9 @@ import {
 } from './DateRangePicker';
 import { OverviewInitialSkeleton, RefreshingOverlay } from './RefreshingOverlay';
 import { ScopeToggle } from './filters/ScopeToggle';
+import { OverviewTiles } from './overview/OverviewTiles';
+import { OpenBreachesCard } from './AttentionPanel';
+import type { OpenBreachesResponse, OverviewKpis } from '../api/types';
 import { ActiveFilterChips, type ActiveFilter } from './filters/ActiveFilterChips';
 
 export interface DashboardDrilldownTarget {
@@ -133,6 +133,8 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summaryData, setSummaryData] = useState<ExecSummaryResponse | null>(null);
+  const [kpis, setKpis] = useState<OverviewKpis | null>(null);
+  const [breaches, setBreaches] = useState<OpenBreachesResponse | null>(null);
   const [sliceData, setSliceData] = useState<SliceBreakdownResponse | null>(null);
   const [trendHistogram, setTrendHistogram] = useState<TimelineHistogramResponse | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
@@ -288,6 +290,26 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
         if (seq !== loadSeqRef.current) {
           return;
         }
+        // live tiles from MongoDB; never let them block or fail the analytics above
+        const [kpiRes, breachRes] = await Promise.all([
+          getOverviewKpis({
+            journeyRole: journeyScope,
+            from: timeRange.from,
+            to: timeRange.to,
+            orderFamily: orderFamily === 'ALL' ? undefined : orderFamily,
+            orderType: orderTypeFilter === 'ALL' ? undefined : orderTypeFilter,
+            itemType: itemTypeFilter === 'ALL' ? undefined : itemTypeFilter,
+            accountType: accountType === 'ALL' ? undefined : accountType,
+            channel: channel === 'ALL' ? undefined : channel,
+            region: regionFilter === 'ALL' ? undefined : regionFilter,
+          }).catch(() => null),
+          getOpenBreaches().catch(() => null),
+        ]);
+        if (seq !== loadSeqRef.current) {
+          return;
+        }
+        setKpis(kpiRes);
+        setBreaches(breachRes);
         setSummaryData(summaryRes);
         setSliceData(sliceRes);
         setTrendHistogram(histRes);
@@ -365,8 +387,14 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
   });
 
   const hasLoadedOnce = summaryData !== null || sliceData !== null;
-  const totals = summaryData?.totals;
-  const attentionCount = (totals?.liveJeopardyCount ?? 0) + (totals?.liveBreachedCount ?? 0);
+  const inspect = (target: Partial<DashboardDrilldownTarget>) =>
+    onInspectOrders({
+      ...target,
+      journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
+      from: timeRange.from,
+      to: timeRange.to,
+      rangeLabel: timeRange.label,
+    } as DashboardDrilldownTarget);
 
   const resetFilters = () => {
     setOrderTypeFilter('ALL');
@@ -713,121 +741,20 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
           subtitle="Refreshing live order counts, breakdown, and trend"
           className="space-y-6"
         >
-          {/* Section 2: 4 Calm Hero KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* In-Flight Orders */}
-        <div className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-              {journeyScope === 'CUSTOMER'
-                ? 'In-Flight Customer Orders'
-                : journeyScope === 'COMPANION'
-                  ? 'In-Flight Companion Orders'
-                  : 'In-Flight (All Work)'}
-            </span>
-            <span className="w-10 h-10 rounded-full bg-[#E8F0FE] dark:bg-[#004A77]/70 text-[#1A73E8] dark:text-[#8AB4F8] flex items-center justify-center shrink-0">
-              <Layers className="w-[18px] h-[18px]" />
-            </span>
-          </div>
-          <div className="mt-3 font-display text-3xl font-bold tabular-nums tracking-tight text-[#1F1F1F] dark:text-white">
-            {(totals?.liveOpenCount ?? 0).toLocaleString()}
-          </div>
-          <div className="mt-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-            Active across all workflows
-          </div>
-        </div>
-
-        {/* At Risk / Jeopardy */}
-        <button
-          type="button"
-          onClick={() =>
-            onInspectOrders({
-              status: 'ATTENTION',
-              journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
-              from: timeRange.from,
-              to: timeRange.to,
-              rangeLabel: timeRange.label,
-            })
-          }
-          className="text-left rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] hover:border-[#F9AB00]/60 dark:hover:border-[#FDD663]/50 p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-all group"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-              At Risk / Jeopardy
-            </span>
-            <span className="w-10 h-10 rounded-full bg-[#FEF7E0] dark:bg-[#332609] text-[#B06000] dark:text-[#FDD663] flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-[18px] h-[18px]" />
-            </span>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-display text-3xl font-bold tabular-nums tracking-tight text-[#B06000] dark:text-[#FDD663]">
-              {attentionCount.toLocaleString()}
-            </span>
-            {(totals?.liveBreachedCount ?? 0) > 0 && (
-              <span className="text-xs tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-                {(totals?.liveBreachedCount ?? 0).toLocaleString()} breached
-              </span>
-            )}
-          </div>
-          <div className="mt-1.5 text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8] inline-flex items-center gap-1 group-hover:underline">
-            <span>Inspect orders</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </div>
-        </button>
-
-        {/* Active Fallouts */}
-        <button
-          type="button"
-          onClick={() => {
-            if (onOpenFallouts) {
-              onOpenFallouts();
-            } else {
-              onInspectOrders({
-                status: 'IN_FALLOUT',
-                journeyRole: journeyScope !== 'ALL' ? journeyScope : undefined,
-                from: timeRange.from,
-                to: timeRange.to,
-                rangeLabel: timeRange.label,
-              });
-            }
-          }}
-          className="text-left rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] hover:border-[#D93025]/50 dark:hover:border-[#F28B82]/50 p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-all group"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-              Active Fallouts
-            </span>
-            <span className="w-10 h-10 rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] text-[#C5221F] dark:text-[#F28B82] flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-[18px] h-[18px]" />
-            </span>
-          </div>
-          <div className="mt-3 font-display text-3xl font-bold tabular-nums tracking-tight text-[#C5221F] dark:text-[#F28B82]">
-            {(totals?.liveFalloutCount ?? 0).toLocaleString()}
-          </div>
-          <div className="mt-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] flex items-center justify-between gap-1">
-            <span>{(totals?.falloutCount ?? 0).toLocaleString()} events in {timeRange.label.toLowerCase()}</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-[#C5221F] dark:text-[#F28B82] opacity-70 group-hover:opacity-100 shrink-0" />
-          </div>
-        </button>
-
-        {/* SLA Attainment */}
-        <div className="rounded-[24px] border border-[#E0E6F0] dark:border-[#333639] bg-white dark:bg-[#1E1F20] p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-              SLA Attainment
-            </span>
-            <span className="w-10 h-10 rounded-full bg-[#E6F4EA] dark:bg-[#132E1C] text-[#137333] dark:text-[#81C995] flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-[18px] h-[18px]" />
-            </span>
-          </div>
-          <div className="mt-3 font-display text-3xl font-bold tabular-nums tracking-tight text-[#137333] dark:text-[#81C995]">
-            {formatPct(totals?.slaCompliancePct)}
-          </div>
-          <div className="mt-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-            {(totals?.completedCount ?? 0).toLocaleString()} milestones completed
-          </div>
-        </div>
-      </div>
+          {/* Section 2: tiles (spec 005, FR-079): live from MongoDB, customer orders with items as detail */}
+          <OverviewTiles
+            kpis={kpis}
+            onInFlight={() => inspect({ status: 'ACTIVE' })}
+            onOnTrack={() => inspect({ status: 'ON_TRACK' })}
+            onAtRisk={() => inspect({ status: 'AT_RISK' })}
+            onBreached={() => inspect({ status: 'BREACHED' })}
+            onCompleted={() => inspect({ status: 'COMPLETED' })}
+            onNotStarted={() => inspect({ status: 'NOT_STARTED' })}
+            onFallouts={() => (onOpenFallouts ? onOpenFallouts() : inspect({ status: 'IN_FALLOUT' }))}
+          />
+          {(kpis?.breached.orders ?? 0) > 0 && (
+            <OpenBreachesCard data={breaches} onInspect={(milestone) => inspect({ milestone, milestoneStatus: 'BREACHED_OPEN' })} />
+          )}
 
       {/* Companion workload: shown beside customer KPIs, never added into them (ADR-013) */}
       {journeyScope === 'CUSTOMER' && summaryData?.companionWorkload && (

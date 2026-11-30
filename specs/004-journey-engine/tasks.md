@@ -57,8 +57,10 @@ test covers the watermark rules. No ClickHouse anywhere in this phase. Items che
 | FR-043 | `EngineSamplesIntegrationTest#samplesReachJourneys` (fresh database, schema applied by the runtime) |
 | FR-044 | `NestedTriggerPathsTest#nestedPathMatchesWithoutPayload`, `#pathValidation`, `StudioStoreIntegrationTest#badTriggerPathRefused` |
 | FR-045 | `JourneyEngineScenarioTest#earlyCloseEventDoesNotCloseEntityOrCancelTimers` (mutation-checked twice), `SalesOrderScenarioIntegrationTest` (in order, billing lagging, Flowable lagging; mutation-checked) |
-| FR-046 | `JourneyEngineScenarioTest#breachOutcomeIsKeptAndIndependentOfArrivalOrder` (mutation-checked), `CaseStoreLateBreachTest` |
+| FR-046 | `JourneyEngineScenarioTest#breachOutcomeIsKeptAndIndependentOfArrivalOrder` (mutation-checked), `#breachSurvivesFalloutResolutionAndWatchdog` (mutation-checked), `CaseStoreLateBreachTest` |
 | FR-047 | `JourneyEngineScenarioTest#movedBackCompletionWritesNoSecondRowAndClearsALateBreach` (mutation-checked), `AnalyticsRowsTest#breachRowsDescribeTheirOwnMilestone` |
+| FR-048 | `JourneyEngineScenarioTest#falloutIsPlacedOnTheMilestoneBeingWaitedOn` (mutation-checked); manual: Chromium 2026-11-30, a fallout in `task_reserve_inventory` (no milestone) shown at the step being waited on, with the reason |
+| FR-049 | `HealthTest` (mutation-checked), `JourneyEngineScenarioTest#atRiskSurvivesAFallout` (mutation-checked), `EntityViewHealthIntegrationTest` (mutation-checked) |
 | FR-050 | `EngineV2RepositoryTest#journeyEngineRunsLocally` |
 | SC-001 | `EngineSamplesIntegrationTest#samplesReachJourneys` |
 | SC-002 | `JourneyEngineIntegrationTest#backlogProducesNoFalseBreach` (fails with all 18 in-time journeys breached when timers follow the wall clock: checked by mutation) |
