@@ -1234,4 +1234,26 @@ class JourneyEngineScenarioTest {
         assertEquals(JourneyEngine.PLACED_TASK_MATCH, fallout.apply("FLT-OWN").getFalloutPlacedBy());
         assertEquals("S2", fallout.apply("FLT-OWN").getMilestoneId());
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-049 a warning that passes while the milestone is in fallout is kept: resolving the fallout returns it to at risk, not on track")
+    void atRiskSurvivesAFallout() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_700_000L;
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-AR:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-AR:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)),
+                new TimedEvent(0, EngineFixtures.falloutEvent("ORD-AR:ITM-1", "FLT-AR", "FALLOUT_OPENED", "OPEN", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", null, t0 + 60_000L)),
+                TimedEvent.watermark(t0 + 3 * 60_000L), // the 2 min warning passes while in fallout
+                new TimedEvent(500, EngineFixtures.falloutEvent("ORD-AR:ITM-1", "FLT-AR", "FALLOUT_RESOLVED", "RESOLVED", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", "RETRY_SUCCEEDED", t0 + 3 * 60_000L + 30_000L)));
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        List<EntityMutation> s2 = res.mutations.stream()
+                .filter(m -> "ORD-AR:ITM-1".equals(m.getEntityKey()) && "S2".equals(m.getMilestoneId())).collect(Collectors.toList());
+        assertTrue(s2.stream().anyMatch(m -> "IN_FALLOUT".equals(m.getMilestoneStatus())), "it was in fallout");
+        EntityMutation resolved = s2.stream().filter(m -> "FLT-AR".equals(m.getFalloutId()) && "RESOLVED".equals(m.getFalloutStatus()))
+                .findFirst().orElseThrow(() -> new AssertionError("no resolve mutation"));
+        assertEquals("WARNING", resolved.getMilestoneStatus(), "the warning that passed during the fallout is not lost");
+    }
 }

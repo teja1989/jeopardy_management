@@ -527,6 +527,10 @@ public final class JourneyEngine {
 
             if ("WARN".equals(level) && Long.valueOf(timestamp).equals(ms.getWarningTimerTs())) {
                 ms.setWarningTimerTs(null);
+                if (ms.getRiskLevel() == null) {
+                    ms.setRiskLevel("WARNING"); // 004/FR-049: also while in fallout, so health survives it
+                    stateModified = true;
+                }
                 if ("IN_PROGRESS".equals(ms.getStatus())) {
                     ms.setStatus("WARNING");
                     ms.setBreachProbability(Math.max(0.55, ms.getBreachProbability()));
@@ -536,6 +540,10 @@ public final class JourneyEngine {
                 }
             } else if ("JEOPARDY".equals(level) && Long.valueOf(timestamp).equals(ms.getJeopardyTimerTs())) {
                 ms.setJeopardyTimerTs(null);
+                if (!"JEOPARDY".equals(ms.getRiskLevel())) {
+                    ms.setRiskLevel("JEOPARDY"); // 004/FR-049
+                    stateModified = true;
+                }
                 if ("IN_PROGRESS".equals(ms.getStatus()) || "WARNING".equals(ms.getStatus())) {
                     ms.setStatus("JEOPARDY");
                     ms.setBreachProbability(Math.max(0.85, ms.getBreachProbability()));
@@ -1175,7 +1183,7 @@ public final class JourneyEngine {
                                 || "BREACHED".equals(targetMs.getStatus())) {
                             // a resolved fallout does not undo a missed deadline (004/FR-046): the breach timer has
                             // already fired and never fires again
-                            targetMs.setStatus(isBreached(targetMs) ? "BREACHED" : "IN_PROGRESS");
+                            targetMs.setStatus(statusAfterFallout(targetMs)); // 004/FR-049: keep breached / at risk
                         }
                         targetMs.setFalloutResolvedAtMs(eventTimeMs);
                         if (!"COMPLETED".equals(targetMs.getStatus()) && !"CANCELLED".equals(targetMs.getStatus())) {
@@ -2143,6 +2151,14 @@ public final class JourneyEngine {
     }
 
     /** Breached now or completed late; a milestone stored before 004/FR-046 only has the BREACHED status. */
+    /** 004/FR-049: the status a milestone returns to when its fallout is resolved: its SLA health, not a reset. */
+    static String statusAfterFallout(MilestoneState ms) {
+        if (isBreached(ms)) {
+            return "BREACHED";
+        }
+        return ms.getRiskLevel() != null ? ms.getRiskLevel() : "IN_PROGRESS";
+    }
+
     static boolean isBreached(MilestoneState ms) {
         return ms.isBreached() || "BREACHED".equals(ms.getStatus());
     }
