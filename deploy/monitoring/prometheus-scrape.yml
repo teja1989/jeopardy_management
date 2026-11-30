@@ -1,0 +1,18 @@
+# Prometheus scrape jobs for the Jeopardy apps on Cloud Foundry (spec 007, FR-005). Each app has an internal route
+# (<app>-<env>.apps.internal) that resolves to every instance; a network policy must allow the scraper to reach
+# port 8080 (cf add-network-policy <scraper-app> <app> --port 8080 --protocol tcp). The actuator password is in
+# Vault (secret/jeopardy/<env>/<app>, key actuator-password); put it in password_file, never in this file.
+scrape_configs:
+  - job_name: jeopardy-event-processor
+    metrics_path: /actuator/prometheus
+    basic_auth: { username: ops, password_file: /etc/prometheus/secrets/jeopardy-event-processor }
+    dns_sd_configs: [{ names: [jeopardy-event-processor-prod.apps.internal], type: A, port: 8080 }]
+  - job_name: jeopardy-engine
+    metrics_path: /actuator/prometheus
+    basic_auth: { username: ops, password_file: /etc/prometheus/secrets/jeopardy-engine }
+    dns_sd_configs: [{ names: [jeopardy-engine-prod.apps.internal], type: A, port: 8080 }]
+  - job_name: jeopardy-console
+    metrics_path: /actuator/prometheus
+    basic_auth: { username: ops, password_file: /etc/prometheus/secrets/jeopardy-console }
+    dns_sd_configs: [{ names: [jeopardy-console-prod.apps.internal], type: A, port: 8080 }]
+rule_files: [alerts.yml]

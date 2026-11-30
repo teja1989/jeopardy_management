@@ -1,3 +1,8 @@
+> **Superseded (2026-11-30).** This describes the v1 design (Flink, PostgreSQL, a self-run Kafka cluster). For v2 see
+> [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md), [data-stores.md](../architecture/data-stores.md), the
+> [runbook](../operations/runbook.md) and [deploy/cloudfoundry](../../deploy/cloudfoundry/README.md). The readiness
+> guides for MongoDB DBAs, DevOps and developers come with spec 007 batch B. Kept for history only.
+
 > **Superseded by [ADR-016](../architecture/adr-016-jeopardy-engine-v2.md) (Jeopardy Engine v2, 2026-11-29).** This document describes the v1 design (Flink, PostgreSQL, Valkey, Kubernetes) and is kept for history only. Current specs: [`specs/`](../../specs/README.md).
 
 # Production Readiness, Infrastructure Sizing & Component Justification Guide

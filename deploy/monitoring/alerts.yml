@@ -1,0 +1,128 @@
+# Prometheus alert rules for the Jeopardy apps (spec 007, FR-005). Reference implementation of
+# docs/operations/alerts.md: if you use another tool, port the same expressions and thresholds.
+# Every alert names a metric the apps export (scripts/tests/monitoring_test.py) and a runbook section.
+groups:
+  - name: jeopardy
+    rules:
+      - alert: JeopardyAppDown
+        expr: up{job=~"jeopardy-.*"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} instance {{ $labels.instance }} is not answering"
+          runbook: docs/operations/runbook.md#jeopardyappdown
+
+      - alert: EngineBehindEventTime
+        expr: max by (application) (jeopardy_engine_watermark_lag_ms) > 300000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Engine is {{ $value | humanizeDuration }} behind event time (ms)"
+          runbook: docs/operations/runbook.md#enginebehindeventtime
+
+      - alert: EngineBehindEventTimeCritical
+        expr: max by (application) (jeopardy_engine_watermark_lag_ms) > 900000
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Engine more than 15 minutes behind event time: SLA alerts are late"
+          runbook: docs/operations/runbook.md#enginebehindeventtime
+
+      - alert: EngineConsumerLag
+        expr: max by (application) (kafka_consumer_fetch_manager_records_lag_max{application="jeopardy-engine"}) > 20000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Engine is {{ $value }} records behind on a journey-topic partition"
+          runbook: docs/operations/runbook.md#engineconsumerlag
+
+      - alert: ProcessorConsumerLag
+        expr: max by (application) (kafka_consumer_fetch_manager_records_lag_max{application="jeopardy-event-processor"}) > 200000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Event processor is {{ $value }} records behind on a source-topic partition"
+          runbook: docs/operations/runbook.md#processorconsumerlag
+
+      - alert: EngineBatchesFailing
+        expr: increase(jeopardy_engine_batch_failures_total[10m]) > 3
+        labels: { severity: critical }
+        annotations:
+          summary: "Engine batches keep failing (MongoDB or Kafka unavailable?)"
+          runbook: docs/operations/runbook.md#enginebatchesfailing
+
+      - alert: LaneBatchesFailing
+        expr: increase(jeopardy_lane_batch_failures_total[10m]) > 3
+        labels: { severity: critical }
+        annotations:
+          summary: "Lane {{ $labels.lane }} batches keep failing"
+          runbook: docs/operations/runbook.md#lanebatchesfailing
+
+      - alert: DeadLettersArriving
+        expr: sum by (lane, stage) (increase(jeopardy_lane_dead_letters_total[15m])) > 50
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} dead letters in 15 min on lane {{ $labels.lane }} ({{ $labels.stage }})"
+          runbook: docs/operations/runbook.md#deadlettersarriving
+
+      - alert: NotificationsNotDelivered
+        expr: max(jeopardy_engine_outbox_unsent{type="NOTIFICATION"}) > 1000
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} live updates and Teams alerts waiting in the outbox"
+          runbook: docs/operations/runbook.md#notificationsnotdelivered
+
+      - alert: AnalyticsNotDelivered
+        expr: max(jeopardy_engine_outbox_unsent{type=~"ANALYTICS.*"}) > 50000
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} analytics rows waiting for ClickHouse (dashboards stale)"
+          runbook: docs/operations/runbook.md#analyticsnotdelivered
+
+      - alert: RawArchiveGaps
+        expr: max(jeopardy_archive_gaps_open) > 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} raw-archive gaps not yet caught up (ClickHouse down or slow)"
+          runbook: docs/operations/runbook.md#rawarchivegaps
+
+      - alert: MongoCommandsSlow
+        expr: >
+          sum by (application) (rate(mongodb_driver_commands_seconds_sum[5m]))
+          / sum by (application) (rate(mongodb_driver_commands_seconds_count[5m])) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "MongoDB commands average {{ $value | humanizeDuration }} for {{ $labels.application }}"
+          runbook: docs/operations/runbook.md#mongocommandsslow
+
+      - alert: MongoPoolWaiting
+        expr: max by (application) (mongodb_driver_pool_waitqueuesize) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.application }} threads queue for MongoDB connections"
+          runbook: docs/operations/runbook.md#mongopoolwaiting
+
+      - alert: JvmHeapHigh
+        expr: >
+          sum by (application, instance) (jvm_memory_used_bytes{area="heap"})
+          / sum by (application, instance) (jvm_memory_max_bytes{area="heap"}) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.application }} {{ $labels.instance }} heap above 90%"
+          runbook: docs/operations/runbook.md#jvmheaphigh
+
+      - alert: ConsoleErrors
+        expr: >
+          sum(rate(http_server_requests_seconds_count{application="jeopardy-console",status=~"5.."}[5m]))
+          / sum(rate(http_server_requests_seconds_count{application="jeopardy-console"}[5m])) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5% of console requests fail"
+          runbook: docs/operations/runbook.md#consoleerrors

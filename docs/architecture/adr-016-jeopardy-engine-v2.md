@@ -22,7 +22,12 @@ Jeopardy watches every customer order and its companion orders as they move thro
 
 The v1 design ran a Flink job with RocksDB state, PostgreSQL, Valkey and an internal Kafka cluster on Kubernetes. The team is new to Flink, Flink was not in production, and the load is modest:
 - about 40k orders/day;
-- about 2M events/day, around 23/s on average and an assumed 250/s at peak.
+- about **40M raw messages/day** on the source topics, Flowable noise included (about 3,000/s at peak), all read by
+  the event processor;
+- of which about **2M/day are signal events** the engine applies (around 23/s on average, about 250/s at peak).
+
+*(Volumes confirmed 2026-11-30 for spec 007: the raw figure sizes the event processor and the raw archive, the
+signal figure sizes the engine and MongoDB.)*
 
 The goals are:
 - a system that scales;

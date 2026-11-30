@@ -11,7 +11,7 @@ SRC = ROOT / "deploy" / "cloudfoundry"
 
 
 class PushScriptTest(unittest.TestCase):
-    """007/FR-002 push.sh validates inputs, refuses secrets and placeholders, needs the Vault service, pushes rolling"""
+    """007/FR-001, 007/FR-002, 007/FR-004 push.sh validates inputs, refuses secrets and placeholders, needs the Vault service, pushes rolling"""
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())

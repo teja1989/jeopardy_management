@@ -39,6 +39,8 @@ jobs:
           python-version: '3.12'
       - name: Check requirement-to-test traceability
         run: python3 scripts/check-spec-trace.py
+      - name: Prometheus alert rules are valid (spec 007, FR-005)
+        run: docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/m:ro" prom/prometheus:v2.53.2 check rules /m/alerts.yml
       - name: Developer and deploy script tests (scripts/dev.sh, deploy/cloudfoundry/push.sh)
         run: |
           python3 -m pip install --quiet pyyaml==6.0.2
