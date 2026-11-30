@@ -45,6 +45,15 @@ public final class JourneyUnitOfWork {
     public record Outcome(Status status, EngineResult result, long journeyVersion) {
     }
 
+    /**
+     * Extra writes made inside the same transaction, after the journey is saved (spec 004: fallouts, jeopardy cases,
+     * analytics outbox rows). They commit or roll back with the journey.
+     */
+    @FunctionalInterface
+    public interface SideEffect {
+        void apply(ClientSession session, String journeyKey, EngineResult result, Date now);
+    }
+
     private static final TransactionOptions TX = TransactionOptions.builder()
             .writeConcern(WriteConcern.MAJORITY)
             .readConcern(ReadConcern.SNAPSHOT)
@@ -60,6 +69,7 @@ public final class JourneyUnitOfWork {
     private final OutboxStore outbox;
     /** Test hook: runs inside the transaction just before commit. */
     private Consumer<ClientSession> beforeCommit = s -> { };
+    private java.util.List<SideEffect> sideEffects = java.util.List.of();
 
     public JourneyUnitOfWork(MongoClient client, MongoDatabase db, JourneyEngine engine,
                              Supplier<CompiledBlueprintRegistry> registry) {
@@ -74,6 +84,12 @@ public final class JourneyUnitOfWork {
 
     void beforeCommit(Consumer<ClientSession> hook) {
         this.beforeCommit = hook;
+    }
+
+    /** Registers the side effects run inside every transaction of this unit of work. */
+    public JourneyUnitOfWork withSideEffects(java.util.List<SideEffect> effects) {
+        this.sideEffects = java.util.List.copyOf(effects);
+        return this;
     }
 
     /** Applies a canonical event to its journey. */
@@ -116,6 +132,9 @@ public final class JourneyUnitOfWork {
         }
         for (CrossOrderSignal s : result.signals()) {
             outbox.add(session, OutboxStore.TYPE_CROSS_ORDER_SIGNAL, doc.journeyKey(), StoreCodec.toDocument(s), now);
+        }
+        for (SideEffect effect : sideEffects) {
+            effect.apply(session, doc.journeyKey(), result, now);
         }
         beforeCommit.accept(session);
         return new Outcome(Status.APPLIED, result, version);

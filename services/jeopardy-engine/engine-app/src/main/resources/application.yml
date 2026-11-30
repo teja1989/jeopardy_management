@@ -1,0 +1,84 @@
+# jeopardy-engine (spec 004). Secrets come from Vault (VAULT_ENABLED=true) or the environment.
+spring:
+  application:
+    name: jeopardy-engine
+  config:
+    import: "optional:vault://"
+  cloud:
+    vault:
+      enabled: ${VAULT_ENABLED:false}
+      uri: ${VAULT_ADDR:https://vault.invalid}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID:}
+        secret-id: ${VAULT_SECRET_ID:}
+      kv:
+        enabled: true
+        backend: secret
+        # secret/jeopardy/<env>/{kafka,engine} (deploy/vault/README.md)
+        default-context: jeopardy/${JEOPARDY_ENV:local}/engine
+        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/engine
+        profile-separator: "-"
+
+server:
+  port: ${PORT:8082}
+  shutdown: graceful
+
+jeopardy:
+  engine:
+    instance-id: ${CF_INSTANCE_GUID:${HOSTNAME:local}}
+    consumers: ${ENGINE_CONSUMERS:4}
+    max-poll-records: 200
+    stale-alert-threshold: 30m
+    bundle-refresh: ${BUNDLE_REFRESH:30s}
+    mongo:
+      uri: ${MONGODB_URI:${mongodb-uri:mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}}
+      database: ${MONGODB_DATABASE:jeopardy}
+    kafka:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:${bootstrap-servers:localhost:29092}}
+      group-id: ${KAFKA_GROUP_ID:jeopardy-engine}
+      journey-topic: jeopardy.journey-events.v1
+      notifications-topic: jeopardy.notifications.v1
+      ack-timeout: 60s
+    watermark:
+      allowed-lateness: ${WATERMARK_ALLOWED_LATENESS:2m}
+      idle-timeout: ${WATERMARK_IDLE_TIMEOUT:5m}
+      heartbeat: 5s
+    timers:
+      interval: 1s
+      lease: 60s
+      batch-size: 200
+    relay:
+      interval: 200ms
+      lease: 60s
+      batch-size: 500
+    retry:
+      interval: 2s
+      lease: 60s
+      batch-size: 100
+      window: 24h
+    routing:
+      default-team: ${ROUTING_DEFAULT_TEAM:UNASSIGNED}
+      refresh: 30s
+    analytics:
+      enabled: ${ANALYTICS_OUTBOX_ENABLED:true}
+    actuator:
+      username: ${ACTUATOR_USERNAME:ops}
+      password: ${ACTUATOR_PASSWORD:${actuator-password:}}
+
+# KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* are read by jeopardy-kafka-tls (spec 001). From Vault, the MSK CA PEM:
+KAFKA_SSL_TRUSTSTORE_CERTIFICATES: ${truststore-pem:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: jeopardy-engine

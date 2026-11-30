@@ -26,6 +26,8 @@ public final class OutboxStore {
     public static final String COLLECTION = "outbox";
     public static final String TYPE_MUTATION = "MUTATION";
     public static final String TYPE_CROSS_ORDER_SIGNAL = "CROSS_ORDER_SIGNAL";
+    /** Milestone telemetry and fallout rows for ClickHouse; drained by the analytics writer (spec 007), not the relay. */
+    public static final String TYPE_ANALYTICS = "ANALYTICS";
 
     public record Message(ObjectId id, String type, String journeyKey, Document payload, String owner) {
     }
@@ -41,11 +43,19 @@ public final class OutboxStore {
                 .append("state", "PENDING").append("createdAt", now).append("payload", payload));
     }
 
-    /** Claims up to {@code limit} pending (or lease-expired) messages, oldest first. */
+    /** Claims up to {@code limit} pending (or lease-expired) messages of any type, oldest first. */
     public List<Message> claim(long nowMs, String owner, long leaseMs, int limit) {
+        return claim(null, nowMs, owner, leaseMs, limit);
+    }
+
+    /** Claims up to {@code limit} pending (or lease-expired) messages of the given types (null: any), oldest first. */
+    public List<Message> claim(List<String> types, long nowMs, String owner, long leaseMs, int limit) {
         Date now = new Date(nowMs);
         Bson claimable = Filters.or(Filters.eq("state", "PENDING"),
                 Filters.and(Filters.eq("state", "CLAIMED"), Filters.lt("leaseUntil", now)));
+        if (types != null) {
+            claimable = Filters.and(claimable, Filters.in("type", types));
+        }
         List<Message> out = new ArrayList<>();
         for (int i = 0; i < limit; i++) {
             Document d = outbox.findOneAndUpdate(claimable,
@@ -59,6 +69,11 @@ public final class OutboxStore {
                     d.get("payload", Document.class), owner));
         }
         return out;
+    }
+
+    /** Messages not yet sent (pending or claimed) of one type. */
+    public long unsentCount(String type) {
+        return outbox.countDocuments(Filters.and(Filters.in("state", "PENDING", "CLAIMED"), Filters.eq("type", type)));
     }
 
     /** @return false when this owner no longer holds the claim (it expired and another relay took it). */

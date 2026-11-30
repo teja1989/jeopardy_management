@@ -16,6 +16,7 @@
         <module>engine-core</module>
         <module>engine-store</module>
         <module>event-processor</module>
+        <module>engine-app</module>
     </modules>
 
     <properties>
