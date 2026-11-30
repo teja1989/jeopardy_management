@@ -32,7 +32,7 @@
 | FR-009 | `ReplayWorkerIntegrationTest` (requester, approver, bundle version; a config published after the dry-run fails the apply) |
 | FR-010 | `ReplayWorkerIntegrationTest#jobLifecycleAndResume` (lease, resume on another instance) |
 | FR-011 | `ConsoleIntegrationTest#replayJobs`; `replay.test.ts` (request body, encoded ids, polling) |
-| FR-012 | `ConsoleIntegrationTest#explainWhy`; `replay.test.ts` (explain URL) |
+| FR-012 | `ConsoleIntegrationTest#explainWhy`; `replay.test.ts` (explain URL); `history.test.ts` (History tab in words); `health.test.ts#stepWhy` (the per-step why) |
 | FR-020 | manual: future scope (deferred 2026-11-30 for the MVP launch) |
 | FR-021 | manual: future scope (deferred 2026-11-30 for the MVP launch) |
 | FR-022 | manual: future scope (deferred 2026-11-30 for the MVP launch) |

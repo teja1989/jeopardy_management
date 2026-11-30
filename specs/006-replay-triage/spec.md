@@ -46,7 +46,7 @@ An adapter mapped a field wrongly; after the fix, an admin re-ingests one lane's
 - **FR-009:** Every job MUST be audited: requester, approver, selection, workflow version, counts, timestamps; kept one year.
 - **FR-010:** Jobs run in the engine (claimed with a lease, resumable); the console creates and approves them.
 - **FR-011:** The console MUST offer a Replay screen (create with orders or a filter, dry-run summary, per-journey diff, ADMIN apply, job history).
-- **FR-012:** The order view MUST offer a timeline: the entity's events in event-time order with their effects, and per milestone a "why": start and completion events, SLA deadlines and their source, and the reason it is open, held or breached.
+- **FR-012:** The order view MUST offer a timeline: the entity's events in event-time order with their effects, and per milestone a "why": start and completion events, SLA deadlines and their source, and the reason it is open, held or breached. *(Amended 2026-11-30: one **History** tab lists every event once, newest first, with its effects in words and its raw payload on demand; it replaces the "Timeline & why" and "Technical Audit" tabs, which listed the same events twice. The per-milestone "why" is a sentence in the Progress step detail, beside its warning and breach times, instead of a second table of the same steps.)*
 
 ### Functional requirements: batch B (next PR)
 - **FR-020:** ADMIN MAY re-ingest one lane's raw events from ClickHouse for a time window through the current adapters; the affected journeys are then rebuilt (FR-002..FR-008).

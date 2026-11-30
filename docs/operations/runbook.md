@@ -115,8 +115,10 @@ Azure AD sign-in errors.
 ### Deploy and roll back
 `deploy/cloudfoundry/push.sh <env> <app> <jar>`, in order: ClickHouse `ALTER`s, event processor, engine, console.
 After the first deploy of schema v9 (order health, 004/FR-049), run `platform-tools views rebuild` once: it adds
-`health` to order views written before it (safe to re-run; it touches only views without health). Until then the
-console derives health from the status, so nothing is wrong in the meantime, only less precise for orders in fallout.
+`health` to order views written before it, corrects running orders that missed an SLA, and stamps each record with
+its order's `orderHealth` (safe to re-run: a second run reports 0). Until then the console derives health from each
+record's status: the tiles are right, but an Orders filter matches records rather than whole orders, so a tile can
+open an order it counted elsewhere.
 Rolling: a failing health check stops the rollout with the old version serving. Roll back: `cf rollback <app>`.
 
 ### Scale the engine

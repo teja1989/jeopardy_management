@@ -81,7 +81,7 @@
 | FR-079 | `ConsoleIntegrationTest#overviewTilesCountOrders`; `overview.test.ts`; manual: Chromium 2026-11-30, tiles replace the banner and agree with each other, live update without reload |
 | FR-080 | `EtaEstimatorTest` (it caught an unboxing crash on steps not started) |
 | FR-081 | `slaOutcome.test.ts` (overdue wording); manual: Chromium 2026-11-30 on a 9-milestone item through breach, fallout, resolution and late completion |
-| FR-082 | `ConsoleIntegrationTest#overviewTilesCountOrders` (mutation-checked: worst-of order, stored health); `health.test.ts`; manual: Chromium 2026-11-30, Overview, Orders, order and item pages agree (an order at risk with two items in fallout) |
+| FR-082 | `ConsoleIntegrationTest#overviewTilesCountOrders` (mutation-checked: worst-of order, stored health, a missed SLA keeps the order breached, the Breached filter returns whole orders); `health.test.ts`; manual: Chromium 2026-11-30, Overview, Orders, order and item pages agree (an order at risk with two items in fallout) |
 | SC-005 | `ConsoleIntegrationTest#attentionAndAnomalies`, `#pipelineHealth` |
 | SC-006 | `ConsoleIntegrationTest#breachOutcomeViews` |
 | SC-004 | manual: local stack 2026-11-30, every UI screen opened in Chromium against the console (none 'coming soon'), every screen's API 200, engine filled ClickHouse from the outbox, dashboards read it; Postgres removed |
