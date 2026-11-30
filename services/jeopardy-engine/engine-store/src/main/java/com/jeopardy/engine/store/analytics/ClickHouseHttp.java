@@ -104,6 +104,30 @@ public final class ClickHouseHttp {
         }
     }
 
+    /** Runs one statement (DDL, ALTER, INSERT ... SELECT) and returns the response body (TSV for a SELECT). */
+    public String execute(String sql) throws IOException {
+        HttpRequest.Builder req = HttpRequest.newBuilder(base).timeout(timeout.multipliedBy(6))
+                .header("Content-Type", "text/plain")
+                .POST(HttpRequest.BodyPublishers.ofString(sql, StandardCharsets.UTF_8));
+        if (user != null && !user.isBlank()) {
+            req.header("X-ClickHouse-User", user);
+            req.header("X-ClickHouse-Key", password == null ? "" : password);
+        }
+        HttpResponse<String> r;
+        try {
+            r = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted while talking to ClickHouse", e);
+        }
+        if (r.statusCode() != 200) {
+            String msg = r.body() == null ? "" : r.body().strip();
+            throw new IOException("ClickHouse statement failed: HTTP " + r.statusCode() + " "
+                    + (msg.length() > 300 ? msg.substring(0, 300) + "..." : msg));
+        }
+        return r.body() == null ? "" : r.body();
+    }
+
     private static String enc(String s) {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }

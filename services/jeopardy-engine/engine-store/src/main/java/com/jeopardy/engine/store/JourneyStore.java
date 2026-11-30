@@ -68,6 +68,10 @@ public final class JourneyStore {
             return entities.computeIfAbsent(entityKey, k -> new JourneySnapshot());
         }
 
+        public Date createdAt() {
+            return createdAt;
+        }
+
         public Map<String, JourneySnapshot> entities() {
             return entities;
         }

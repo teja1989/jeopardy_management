@@ -76,6 +76,8 @@ import {
 } from './DateRangePicker';
 import { RefreshingOverlay } from './RefreshingOverlay';
 import { CustomerJourneyPanel } from './journey/CustomerJourneyPanel';
+import { WhyPanel } from './journey/WhyPanel';
+import { hasFeature } from '../api/features';
 import { FalloutFocusCard } from './fallouts/FalloutFocusCard';
 import { ScopeToggle, scopeLabel } from './filters/ScopeToggle';
 import { ActiveFilterChips, type ActiveFilter } from './filters/ActiveFilterChips';
@@ -100,7 +102,7 @@ type MilestoneStatusFilter =
   | 'BREACHED'
   | 'PAUSED'
   | 'COMPLETED';
-type OrderDetailTab = 'progress' | 'linked' | 'account' | 'audit';
+type OrderDetailTab = 'progress' | 'linked' | 'account' | 'why' | 'audit';
 
 const MILESTONE_STATE_PILLS: Array<{ id: MilestoneStatusFilter; label: string }> = [
   { id: 'ANY', label: 'Any State' },
@@ -3204,6 +3206,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     label: 'Account Orders',
                     count: entity.customerId ? acctOrderCount : null,
                   },
+                  ...(hasFeature('replay')
+                    ? [{ id: 'why' as const, label: 'Timeline & why', count: null }]
+                    : []),
                   {
                     id: 'audit' as const,
                     label: 'Technical Audit',
@@ -4612,6 +4617,9 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   </div>
                 );
               })()}
+
+            {/* Timeline and "why" (spec 006, FR-012) */}
+            {detailTab === 'why' && selectedEntityKey && <WhyPanel entityKey={selectedEntityKey} />}
 
             {/* TAB 4: TECHNICAL AUDIT (Lazy ClickHouse raw events fetch) */}
             {detailTab === 'audit' && (

@@ -55,3 +55,7 @@ Because MongoDB takes precedence, roll a YAML change like this out with `platfor
 `./scripts/dev.sh scenario` replays `samples/scenarios/sales-5-items-tradein.json`: one sales upgrade with 5 handsets,
 each with a trade-in, through OMS, Flowable, fulfilment, provisioning and billing, as of 12 days ago. Each replay
 gets its own order number. The generator is `tools/scenarios/sales_5_items_tradein.py`.
+
+After fixing an SLA or workflow here and publishing it, orders that already ran under the old rule keep their old
+result until they are replayed (Admin → Replay, spec 006). Replay uses the latest publication; the dry-run records
+its version and an apply on any other version is refused.

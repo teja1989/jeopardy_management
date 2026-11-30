@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   GitBranch,
   HelpCircle,
+  History,
   Lock,
   LogOut,
   Menu,
@@ -39,6 +40,9 @@ const GuidePlaybookView = lazy(() =>
 );
 const AnomalyRulesView = lazy(() =>
   import('./components/AnomalyRulesView').then((m) => ({ default: m.AnomalyRulesView })),
+);
+const ReplayView = lazy(() =>
+  import('./components/ReplayView').then((m) => ({ default: m.ReplayView })),
 );
 const WorkflowStudioView = lazy(() =>
   import('./components/workflow/WorkflowStudioView').then((m) => ({
@@ -92,7 +96,7 @@ const WorkspaceSkeleton: React.FC = () => (
   </div>
 );
 
-type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'insights' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'anomalies' | 'users';
+type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'insights' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'anomalies' | 'replay' | 'users';
 const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'anomalies', 'users'];
 
 export const App: React.FC = () => {
@@ -315,6 +319,16 @@ export const App: React.FC = () => {
       mobileLabel: 'Anomalies',
       icon: <Siren className="w-[18px] h-[18px] shrink-0" />,
     },
+    ...(hasFeature('replay')
+      ? [
+          {
+            id: 'replay' as WorkspaceTab,
+            label: 'Replay',
+            mobileLabel: 'Replay',
+            icon: <History className="w-[18px] h-[18px] shrink-0" />,
+          },
+        ]
+      : []),
     {
       id: 'users',
       label: 'Users',
@@ -443,7 +457,9 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={() => setWorkspace(item.id)}
                   title={
-                    isAdminAuthenticated ? item.label : `${item.label} (Admin sign-in required)`
+                    isAdminAuthenticated || !ADMIN_WORKSPACES.includes(item.id)
+                      ? item.label
+                      : `${item.label} (Admin sign-in required)`
                   }
                   className={`w-full flex items-center gap-3 rounded-full transition-all duration-150 text-xs ${
                     effectiveRailCollapsed ? 'justify-center h-11 px-0 relative' : 'px-3.5 py-2.5'
@@ -455,7 +471,7 @@ export const App: React.FC = () => {
                 >
                   {item.icon}
                   {!effectiveRailCollapsed && <span className="truncate">{item.label}</span>}
-                  {!isAdminAuthenticated &&
+                  {!isAdminAuthenticated && ADMIN_WORKSPACES.includes(item.id) &&
                     (effectiveRailCollapsed ? (
                       <Lock className="w-2.5 h-2.5 text-[#5F6368] dark:text-[#9AA0A6] absolute top-2 right-2.5" />
                     ) : (
@@ -732,6 +748,7 @@ export const App: React.FC = () => {
                     onCancelToTracker={() => setWorkspace('overview')}
                   />
                 ))}
+              {workspace === 'replay' && <ReplayView isAdmin={isAdminAuthenticated} />}
               {workspace === 'integrations' &&
                 (authLoading ? (
                   <div className="py-20 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">

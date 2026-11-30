@@ -69,6 +69,7 @@ public final class EngineRuntime implements AutoCloseable {
     private final TimerScheduler timerScheduler;
     private final OutboxRelay relay;
     private final ProcessingRetryWorker retryWorker;
+    private final com.jeopardy.engineapp.replay.ReplayWorker replayWorker;
     private final OutboxStore outbox;
     private final com.jeopardy.engineapp.analytics.AnalyticsWriter analyticsWriter;
     private final ScheduledExecutorService scheduler;
@@ -132,6 +133,13 @@ public final class EngineRuntime implements AutoCloseable {
         this.relay = new OutboxRelay(outbox, producer, props.kafka().notificationsTopic(), props.kafka().journeyTopic(),
                 metrics, clock, props.instanceId(), props.relay().lease().toMillis(), props.relay().batchSize(),
                 props.kafka().ackTimeout());
+        com.jeopardy.engine.store.replay.ReplayApplier replayApplier = new com.jeopardy.engine.store.replay.ReplayApplier(
+                mongoClient, db, () -> new ConfigStore(db).buildRegistry(), fallouts, Duration.ofDays(90));
+        this.replayWorker = new com.jeopardy.engineapp.replay.ReplayWorker(db, replayApplier, () -> {
+            WatermarkStore.Global g = watermark.last();
+            return g == null || g.watermarkMs() == Long.MIN_VALUE ? clock.millis() - props.watermark().allowedLateness().toMillis()
+                    : g.watermarkMs();
+        }, clock, props.instanceId(), Duration.ofMinutes(2).toMillis(), props.staleAlertThreshold().toMillis());
         this.retryWorker = new ProcessingRetryWorker(new DeadLetterStore(db), newEngine(), metrics, clock,
                 props.retry().lease().toMillis(), props.retry().batchSize());
 
@@ -139,7 +147,8 @@ public final class EngineRuntime implements AutoCloseable {
         this.analyticsWriter = a.enabled() && a.writerEnabled()
                 ? new com.jeopardy.engineapp.analytics.AnalyticsWriter(outbox,
                         new com.jeopardy.engine.store.analytics.ClickHouseHttp(a.url(), a.username(), a.password(), a.database(),
-                                Duration.ofSeconds(10)), metrics, clock, props.instanceId(), a.lease().toMillis(), a.batchSize())
+                                Duration.ofSeconds(10)), metrics, clock, props.instanceId(), a.lease().toMillis(), a.batchSize(),
+                        db.getCollection("analytics_rebuild_hours"), a.database())
                 : null;
 
         for (int i = 0; i < props.consumers(); i++) {
@@ -155,7 +164,8 @@ public final class EngineRuntime implements AutoCloseable {
             return t;
         });
         metrics.gauge("jeopardy.engine.watermark.lag.ms", watermark, WatermarkTracker::lagMs);
-        for (String type : List.of(OutboxStore.TYPE_MUTATION, OutboxStore.TYPE_CROSS_ORDER_SIGNAL, OutboxStore.TYPE_ANALYTICS)) {
+        for (String type : List.of(OutboxStore.TYPE_MUTATION, OutboxStore.TYPE_CROSS_ORDER_SIGNAL, OutboxStore.TYPE_ANALYTICS,
+                OutboxStore.TYPE_ANALYTICS_REPLACE)) {
             metrics.gauge("jeopardy.engine.outbox.unsent", "type", type, outbox, o -> {
                 try {
                     return o.unsentCount(type);
@@ -187,6 +197,11 @@ public final class EngineRuntime implements AutoCloseable {
         schedule("timer scheduler", timerScheduler::runOnce, props.timers().interval());
         schedule("outbox relay", relay::runOnce, props.relay().interval());
         schedule("processing retry", retryWorker::runOnce, props.retry().interval());
+        schedule("replay", () -> {
+            while (replayWorker.runOnce()) {
+                // drain waiting jobs one at a time
+            }
+        }, Duration.ofSeconds(5));
         if (analyticsWriter != null) {
             schedule("analytics writer", analyticsWriter::runOnce, props.analytics().interval());
         }
