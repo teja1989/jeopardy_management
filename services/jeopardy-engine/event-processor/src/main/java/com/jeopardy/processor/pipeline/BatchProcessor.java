@@ -26,6 +26,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -50,7 +51,8 @@ public final class BatchProcessor {
     public record Context(JourneyKeyResolver resolver, ProcessRegistryStore registry, DeadLetterStore deadLetters,
                           LaneStatsStore stats, ArchiveProgressStore archiveProgress, CanonicalPublisher publisher,
                           BundleHolder bundles, ProcessorMetrics metrics, Clock clock, int maxCanonicalBytes,
-                          com.jeopardy.engine.store.engine.ActivityStore activity) {
+                          com.jeopardy.engine.store.engine.ActivityStore activity,
+                          com.jeopardy.engine.store.lanes.FlowStatsStore flow) {
     }
 
     /** What the caller does after committing: hand these to the archive. */
@@ -82,6 +84,7 @@ public final class BatchProcessor {
         Date nowDate = new Date(now);
 
         Map<String, Long> counters = new LinkedHashMap<>();
+        Map<String, Long> steps = new HashMap<>(); // 003/FR-051: matches per step trigger, live lanes only
         List<OutgoingEvent> outgoing = new ArrayList<>();
         List<DeadLetter> letters = new ArrayList<>();
         List<ProcessRegistryStore.Entry> registrations = new ArrayList<>();
@@ -110,8 +113,15 @@ public final class BatchProcessor {
                 inc(counters, "events");
                 Resolution how = ctx.resolver().resolve(ev, registrations); // registers processes either way
                 ctx.metrics().resolution(lane.laneId(), how, 1);
+                com.jeopardy.engine.core.engine.Relevance.Verdict verdict = live || filter != LaneDefinition.Relevance.OFF
+                        ? relevance.judge(ev) : null;
+                if (live) {
+                    for (String step : verdict.steps()) {
+                        steps.merge(step, 1L, Long::sum);
+                    }
+                }
                 com.jeopardy.engine.core.engine.Relevance.Reason why = filter == LaneDefinition.Relevance.OFF ? null
-                        : relevance.why(ev);
+                        : verdict.reason();
                 if (why != null) {
                     inc(counters, why.relevant() ? "needed" : "untracked");
                     inc(counters, "relevance_" + why.name());
@@ -168,6 +178,9 @@ public final class BatchProcessor {
         }
 
         recordStats(lane, counters, samples, nowDate, live ? outgoing.size() : 0, live ? letters : List.of());
+        if (live) {
+            recordFlow(lane, steps, counters, nowDate);
+        }
         if (!live) {
             return new Result(List.of(), 0, 0);
         }
@@ -212,6 +225,19 @@ public final class BatchProcessor {
         } catch (RuntimeException e) {
             // Stats are a report, not data: never fail (and so re-process) a committed-ready batch for them.
             LOG.warn("Lane stats not recorded for {}: {}", lane.laneId(), e.getMessage());
+        }
+    }
+
+    /** 003/FR-051: hourly counts for the tracking-break alarms; a report, so a failure never fails the batch. */
+    private void recordFlow(LaneDefinition lane, Map<String, Long> steps, Map<String, Long> counters, Date now) {
+        if (ctx.flow() == null) {
+            return;
+        }
+        try {
+            ctx.flow().record(now.toInstant(), steps, lane.laneId(), counters.getOrDefault("needed", 0L),
+                    counters.getOrDefault("untracked", 0L));
+        } catch (RuntimeException e) {
+            LOG.warn("Flow stats not recorded for {}: {}", lane.laneId(), e.getMessage());
         }
     }
 

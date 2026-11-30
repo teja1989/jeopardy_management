@@ -114,7 +114,8 @@ Azure AD sign-in errors.
 
 ### Deploy and roll back
 `deploy/cloudfoundry/push.sh <env> <app> <jar>`, in order: ClickHouse `ALTER`s, event processor, engine, console.
-Schema v10 (applied by the apps at start) adds `entity_activity` and the lanes' `relevance` setting; nothing to run.
+Schema v10 (applied by the apps at start) adds `entity_activity` and the lanes' `relevance` setting; v11 adds
+`flow_stats` (hourly counts for the tracking-break alarms, 15 days); nothing to run.
 After the first deploy of schema v9 (order health, 004/FR-049), run `platform-tools views rebuild` once: it adds
 `health` to order views written before it, corrects running orders that missed an SLA, and stamps each record with
 its order's `orderHealth` (safe to re-run: a second run reports 0). Until then the console derives health from each
@@ -148,6 +149,22 @@ Every lane starts in `MEASURE`: everything goes to the engine and the processor 
    activity kept in `entity_activity`; nothing else of them is stored. `lanes report` then shows "stopped here".
 4. To undo, set `MEASURE` again. Nothing is lost while `ENFORCE` was on except the untracked events in MongoDB, which
    remain in the archive.
+
+Switch a lane to `ENFORCE` only once the tracking-break alarms below have learned (3 days of `flow_stats`; until then
+they say "still learning"), so a task renamed at the source is caught.
+
+### A tracking-break alarm fired (005/FR-085..FR-087)
+These say tracking itself broke, not that an order is late. All three are built-in rules (Admin → Anomaly rules):
+thresholds and parameters are editable, every change is audited.
+
+| Alarm | Where | What it means | What to do |
+|---|---|---|---|
+| **Workflow step no longer seen** | System health; pages at 100% | A step's start or complete trigger matched far fewer events than at the same hours on the last 7 days (100%: none). Almost always the OMS renamed the task or changed the payload field the trigger reads, or the trigger was just edited | `platform-tools lanes report --lane=<id>`: the untracked share is usually up too. Find the new task name in the raw archive (ClickHouse `raw_events`, last hours, that process), fix the trigger in Studio (dry-run against a recent event), publish. Then replay the orders that passed the step meanwhile; on an `ENFORCE` lane their events need the re-ingest (006b) |
+| **Untracked events changed sharply** | System health; warns only | A lane's share of events no workflow tracks moved by 15 points or more | Up: new or renamed OMS tasks; check whether a tracked one is among them (the alarm above). Down: a new step started being tracked; nothing to do |
+| **Orders stalled between steps** | Overview Attention; pages at 25 after one step | Orders finished a step, the next never started, and nothing has happened for 4 hours | Open the step group: if one step dominates, the hand-off after it is broken (the next step's start trigger, or the OMS). Single orders: work them like stuck orders |
+
+A planned change of a trigger or an OMS release can fire the first two once; acknowledge them, they clear by themselves
+after `windowHours` (3) once the counts are back to usual.
 
 ### Rotate a secret
 Write the new value in Vault (`secret/jeopardy/<env>/<app>`), then `cf restart <app>` (rolling: `cf restart <app>

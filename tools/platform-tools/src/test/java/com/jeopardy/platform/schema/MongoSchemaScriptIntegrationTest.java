@@ -128,6 +128,8 @@ class MongoSchemaScriptIntegrationTest {
         expected.put("process_registry.lastSeenAt", 120 * day);
         // 003/FR-018: a last-seen time, like the registry; once gone the stuck rule uses the order's own last event
         expected.put("entity_activity.lastActivityAt", 30 * day);
+        // 003/FR-051: hourly counts for the tracking-break alarms, which look back 8 days at most
+        expected.put("flow_stats.hour", 15 * day);
         expected.put("replay_jobs.finishedAt", 365 * day);
         expected.put("replay_diffs.createdAt", 30 * day);
         expected.put("alert_deliveries.sentAt", 90 * day);

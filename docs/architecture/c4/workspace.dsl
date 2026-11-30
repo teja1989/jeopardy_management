@@ -55,7 +55,7 @@ workspace "Jeopardy" "Tracks every customer order against its SLAs and pages the
                 auth = component "Sign-in and roles" "Azure AD OIDC, signed session cookie, READ / WRITE / ADMIN checks on every endpoint." "Spring Security"
                 live = component "NotificationFanout and SseHub" "Reads notifications with no consumer group and pushes deltas to open browsers (SSE, 25 s heartbeat)." "Kafka consumer, SSE"
                 alerts = component "AlertConsumer and Teams connector" "One shared consumer group, so each card is sent once; retries short Teams outages; dedupes redelivery." "Kafka consumer, HTTPS"
-                anomalies = component "AnomalyService" "Runs anomaly rules every 60 s on one instance; pages Teams once when a rule reaches HIGH." "Java"
+                anomalies = component "AnomalyService" "Runs anomaly rules every 60 s on one instance, including the tracking-break alarms (a step no longer seen, untracked share jumps, orders stalled between steps); pages Teams once when a rule reaches HIGH." "Java"
                 assistant = component "Assistant" "Answers questions about orders with tools over the APIs." "Java"
             }
             cli = container "platform-tools" "Command line for the platform team: schema, topics, lanes, config publish, archive backfill, views rebuild, latency bench." "Java 21 CLI"
@@ -84,7 +84,7 @@ workspace "Jeopardy" "Tracks every customer order against its SLAs and pages the
         jeopardy.processor.resolver -> jeopardy.mongo "Reads and writes the process registry" "MongoDB driver"
         jeopardy.processor.batch -> jeopardy.mongo "Parks unresolved events (dead_letters)" "MongoDB driver"
         jeopardy.processor.batch -> jeopardy.processor.relevance "Keeps only what a workflow needs, with"
-        jeopardy.processor.relevance -> jeopardy.mongo "Records untracked tasks' last activity (entity_activity)" "MongoDB driver"
+        jeopardy.processor.relevance -> jeopardy.mongo "Records untracked tasks' last activity (entity_activity) and hourly counts per step trigger (flow_stats)" "MongoDB driver"
         jeopardy.processor.batch -> jeopardy.processor.publisher "Publishes with"
         jeopardy.processor.publisher -> jeopardy.journeyTopic "Writes canonical events keyed by order" "Kafka, TLS"
         jeopardy.processor.batch -> jeopardy.processor.archive "Hands raw payloads to, after the commit"
@@ -133,7 +133,7 @@ workspace "Jeopardy" "Tracks every customer order against its SLAs and pages the
         jeopardy.notificationsTopic -> jeopardy.console.alerts "Delivers paging alerts" "Kafka, TLS"
         jeopardy.console.alerts -> teams "Posts adaptive cards to" "HTTPS webhook"
         jeopardy.console.alerts -> jeopardy.mongo "Records deliveries (alert_deliveries)" "MongoDB driver"
-        jeopardy.console.anomalies -> jeopardy.mongo "Scans entity_views; records anomalies" "MongoDB driver"
+        jeopardy.console.anomalies -> jeopardy.mongo "Scans entity_views and flow_stats; records anomalies" "MongoDB driver"
         jeopardy.console.anomalies -> teams "Pages once per HIGH rule" "HTTPS webhook"
 
         # platform tools and shared services

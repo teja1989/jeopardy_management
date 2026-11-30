@@ -38,23 +38,56 @@ public final class Relevance {
     static final Set<String> PROCESS_LIFECYCLE = Set.of("PROCESS_STARTED", "PROCESS_COMPLETED", "PROCESS_CANCELLED",
             "PROCESS_TERMINATED");
 
-    private final List<CompiledBlueprintRegistry.TriggerSpec> triggers;
+    /** 003/FR-051: the step a counted trigger belongs to, as {@code templateId|START} or {@code templateId|COMPLETE}. */
+    public static String key(String templateId, String phase) {
+        return templateId + "|" + phase;
+    }
 
-    private Relevance(List<CompiledBlueprintRegistry.TriggerSpec> triggers) {
+    private record Counted(String key, CompiledBlueprintRegistry.TriggerSpec trigger) {
+    }
+
+    /** What the filter decided, and which steps' start or complete triggers the event matched (003/FR-051). */
+    public record Verdict(Reason reason, List<String> steps) {
+    }
+
+    private final List<CompiledBlueprintRegistry.TriggerSpec> triggers;
+    private final List<CompiledBlueprintRegistry.TriggerSpec> failTriggers;
+    private final List<Counted> counted;
+
+    private Relevance(List<CompiledBlueprintRegistry.TriggerSpec> triggers,
+                      List<CompiledBlueprintRegistry.TriggerSpec> failTriggers, List<Counted> counted) {
         this.triggers = triggers;
+        this.failTriggers = failTriggers;
+        this.counted = counted;
     }
 
     /** From the registry built from every published configuration (the same one the engine uses). */
     public static Relevance of(CompiledBlueprintRegistry registry) {
         List<CompiledBlueprintRegistry.TriggerSpec> all = new ArrayList<>();
+        List<CompiledBlueprintRegistry.TriggerSpec> fail = new ArrayList<>();
+        List<Counted> counted = new ArrayList<>();
         if (registry != null) {
             for (CompiledBlueprintRegistry.TemplateSpec t : registry.getTemplates()) {
-                all.addAll(t.getStartTriggers());
-                all.addAll(t.getCompleteTriggers());
-                all.addAll(t.getFailTriggers());
+                add(all, counted, t.getStartTriggers(), key(t.getTemplateId(), "START"));
+                add(all, counted, t.getCompleteTriggers(), key(t.getTemplateId(), "COMPLETE"));
+                if (t.getFailTriggers() != null) {
+                    all.addAll(t.getFailTriggers());
+                    fail.addAll(t.getFailTriggers());
+                }
             }
         }
-        return new Relevance(List.copyOf(all));
+        return new Relevance(List.copyOf(all), List.copyOf(fail), List.copyOf(counted));
+    }
+
+    private static void add(List<CompiledBlueprintRegistry.TriggerSpec> all, List<Counted> counted,
+                            List<CompiledBlueprintRegistry.TriggerSpec> triggers, String key) {
+        if (triggers == null) {
+            return;
+        }
+        for (CompiledBlueprintRegistry.TriggerSpec t : triggers) {
+            all.add(t);
+            counted.add(new Counted(key, t));
+        }
     }
 
     /** How many triggers the filter knows (0: nothing is dropped). */
@@ -63,6 +96,27 @@ public final class Relevance {
     }
 
     public Reason why(CanonicalEvent e) {
+        return judge(e).reason();
+    }
+
+    /**
+     * The reason, plus every step whose start or complete trigger the event matches, whatever the reason (a fallout
+     * can also complete a step). The steps feed the silent-trigger alarm (005/FR-085), so each trigger is tried.
+     */
+    public Verdict judge(CanonicalEvent e) {
+        List<String> steps = List.of();
+        for (Counted c : counted) {
+            if (c.trigger().matches(e) && !steps.contains(c.key())) {
+                if (steps.isEmpty()) {
+                    steps = new ArrayList<>(2);
+                }
+                steps.add(c.key());
+            }
+        }
+        return new Verdict(reason(e, !steps.isEmpty()), steps);
+    }
+
+    private Reason reason(CanonicalEvent e, boolean matchedStep) {
         if (e.isFalloutOverlay()) {
             return Reason.FALLOUT;
         }
@@ -78,6 +132,6 @@ public final class Relevance {
         if (triggers.isEmpty()) {
             return Reason.NO_CONFIG;
         }
-        return CompiledBlueprintRegistry.matchesAnyTrigger(triggers, e) ? Reason.TRIGGER : Reason.NONE;
+        return matchedStep || CompiledBlueprintRegistry.matchesAnyTrigger(failTriggers, e) ? Reason.TRIGGER : Reason.NONE;
     }
 }

@@ -100,7 +100,7 @@ Policies grant `read` on the app's own paths only ([deploy/vault/policies](../..
 | Schema | `db/mongo/schema.json`, version 10; applied idempotently at start-up (`MongoDB schema v10 applied` in the log) |
 | After the first deploy of v9 | `platform-tools views rebuild` once per environment (a second run reports 0) |
 | Write concern | majority, read concern snapshot, in every journey transaction |
-| Retention (TTL, only on finished documents) | journeys, views, fallouts, cases, incidents 180 days after close; `journey_events` 90 days; `process_registry` 120 days; replay jobs 365 days; alert deliveries, anomalies 90 days; dead letters 30 days after resolved; outbox 3 days after sent; fired timers 7 days; `entity_activity` 30 days after the last activity. Open documents never expire |
+| Retention (TTL, only on finished documents) | journeys, views, fallouts, cases, incidents 180 days after close; `journey_events` 90 days; `process_registry` 120 days; replay jobs 365 days; alert deliveries, anomalies 90 days; dead letters 30 days after resolved; outbox 3 days after sent; fired timers 7 days; `entity_activity` 30 days after the last activity; `flow_stats` 15 days after its hour. Open documents never expire |
 | Backups | point-in-time backups of `jeopardy` (B4). Journey state, configuration and users exist only here |
 | Scale-out | next step is sharding by `journeyKey` |
 
@@ -120,7 +120,7 @@ Policies grant `read` on the app's own paths only ([deploy/vault/policies](../..
 | Roles | Azure AD app roles → READ (see everything, use the assistant), WRITE (move fallouts), ADMIN (Studio, routing, anomaly rules, replay, integrations, users, system health) |
 | Teams channels and alert rules | Admin → Integrations; start with one pilot channel, "Send test card" |
 | Teams and routing | Admin → Fallout routing |
-| Anomaly rules (stuck orders, breached-open, custom counts) | Admin → Anomaly rules |
+| Anomaly rules (stuck orders, stalled between steps, breached-open, tracking breaks, custom counts) | Admin → Anomaly rules |
 
 ## 4. What has been verified
 

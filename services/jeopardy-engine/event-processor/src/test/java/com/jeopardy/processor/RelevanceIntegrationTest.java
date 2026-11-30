@@ -84,6 +84,15 @@ class RelevanceIntegrationTest {
             assertThat(itemActivity).as("the item's last activity is kept").isNotNull();
             assertThat(itemActivity.getString("journeyKey")).isEqualTo("ORD-R1");
             assertThat(ns.db.getCollection("entity_activity").countDocuments(new Document("_id", "ORD-R1"))).isEqualTo(1);
+
+            // 003/FR-051: this hour's counts for the tracking-break alarms, per step trigger and per lane
+            Document step = ns.db.getCollection("flow_stats").find(new Document("kind", "STEP")
+                    .append("key", "TMPL_PAYMENT_AUTH|COMPLETE")).first();
+            assertThat(step).as("the payment step's complete trigger was counted").isNotNull();
+            assertThat(step.get("n", Number.class).intValue()).isEqualTo(1);
+            Document laneFlow = ns.db.getCollection("flow_stats").find(new Document("kind", "LANE").append("key", "flowable")).first();
+            assertThat(laneFlow.get("needed", Number.class).intValue()).isEqualTo(1);
+            assertThat(laneFlow.get("untracked", Number.class).intValue()).isEqualTo(3);
         }
     }
 
