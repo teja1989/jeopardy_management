@@ -54,6 +54,7 @@ MongoDB runs as a replica set because the engine uses multi-document transaction
 ```bash
 ./scripts/dev.sh lanes       # publish config/ (adapters, workflows) and apply config/lanes.local.json
 ./scripts/dev.sh processor   # jeopardy-event-processor on http://localhost:8081 (actuator user ops / password local)
+./scripts/dev.sh engine      # jeopardy-engine on http://localhost:8082 (actuator user ops / password local)
 ./scripts/dev.sh produce     # send the synthetic OMS samples in samples/oms to the source topics
 ./scripts/dev.sh api         # current API on http://localhost:8080, local sign-in admin / admin123
 ./scripts/dev.sh ui          # React UI on http://localhost:5173, proxies /api to :8080
@@ -72,8 +73,22 @@ Onboarding a topic locally is the same as in an environment: add an adapter YAML
 lane to `config/lanes.local.json` (start with `"mode": "SHADOW"`), run `./scripts/dev.sh lanes`. The running processor
 picks both up within 30 seconds; check `lanes report`, then switch the lane to `LIVE` and apply again.
 
-**Transition note:** `jeopardy-engine` arrives in spec 004. Until then canonical events stop at
-`jeopardy.journey-events.v1`: nothing turns them into journeys, so the API and UI don't show new orders yet.
+**See the journey engine work** (after `processor`, `engine` and `produce`):
+
+```bash
+docker exec jeopardy-mongo mongosh --quiet jeopardy --eval 'db.journeys.find({}, {_id:1, version:1}).toArray()'
+docker exec jeopardy-mongo mongosh --quiet jeopardy --eval 'db.watermarks.find().toArray()'    # per partition + global
+docker exec jeopardy-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic jeopardy.notifications.v1 --from-beginning --property print.key=true      # live updates and alerts
+curl -s -u ops:local localhost:8082/actuator/health                                   # consumers, watermark lag
+```
+
+SLA timers fire behind the event-time watermark: with local traffic stopped, every partition goes idle after
+5 minutes and the watermark then follows the wall clock minus 2 minutes. For a quicker loop, start the engine with
+`WATERMARK_IDLE_TIMEOUT=20s ./scripts/dev.sh engine`.
+
+**Transition note:** the API and UI still read Postgres until spec 005, so journeys written by the engine are visible
+in MongoDB (and on `jeopardy.notifications.v1`) but not in the UI yet.
 
 ## Tests
 

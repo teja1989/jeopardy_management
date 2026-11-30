@@ -40,6 +40,16 @@ public final class ConfigStore {
                 x.getDate("publishedAt"), x.getString("publishedBy")));
     }
 
+    /** Every publication, oldest first (the order {@link #buildRegistry()} folds them in). */
+    public java.util.List<Publication> all() {
+        java.util.List<Publication> out = new java.util.ArrayList<>();
+        for (Document x : publications.find().sort(Sorts.ascending("publishedAt", "_id"))) {
+            out.add(new Publication(x.getInteger("bundleVersion", 0), x.getString("bundleJson"), x.getDate("publishedAt"),
+                    x.getString("publishedBy")));
+        }
+        return out;
+    }
+
     /** Registry holding every published workflow version; the newest publication's versions are the active ones. */
     public CompiledBlueprintRegistry buildRegistry() {
         CompiledBlueprintRegistry registry = null;

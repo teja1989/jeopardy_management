@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Jeopardy local developer script (specs 002 and 003). One entry point for the local stack.
+# Jeopardy local developer script (specs 002 to 004). One entry point for the local stack.
 #
 #   ./scripts/dev.sh doctor            check prerequisites and free ports
 #   ./scripts/dev.sh up [--tools|--bi] start Kafka, MongoDB (+schema), ClickHouse, Postgres; create topics
@@ -12,6 +12,7 @@
 #   ./scripts/dev.sh bench [seconds]   short MongoDB latency benchmark against the local replica set
 #   ./scripts/dev.sh lanes             publish config/ adapters and apply config/lanes.local.json
 #   ./scripts/dev.sh processor         run jeopardy-event-processor on :8081 (spec 003)
+#   ./scripts/dev.sh engine            run jeopardy-engine on :8082 (spec 004)
 #   ./scripts/dev.sh produce           send the synthetic OMS samples (samples/oms) to the source topics
 #   ./scripts/dev.sh api               run the current API on :8080 (Postgres-backed until spec 005)
 #   ./scripts/dev.sh ui                run the React UI dev server on :5173
@@ -31,7 +32,8 @@ KAFKA_LOCAL="${KAFKA_LOCAL:-localhost:29092}"
 MONGO_LOCAL_URI="${MONGO_LOCAL_URI:-mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}"
 TOOLS_JAR="tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar"
 API_JAR="services/jeopardy-api/target/jeopardy-api-0.1.0-SNAPSHOT.jar"
-PROCESSOR_JAR="services/jeopardy-engine/event-processor/target/event-processor-0.1.0-SNAPSHOT.jar"
+PROCESSOR_JAR="services/jeopardy-engine/event-processor/target/event-processor-0.1.0-SNAPSHOT-exec.jar"
+ENGINE_JAR="services/jeopardy-engine/engine-app/target/engine-app-0.1.0-SNAPSHOT-exec.jar"
 CORE_SERVICES=(kafka kafka-init mongo mongo-init clickhouse postgres db-migrate)
 
 if [ -t 1 ]; then
@@ -215,7 +217,7 @@ cmd_status() {
 
 cmd_build() {
   step "Building Java modules (tests skipped)"
-  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-api -am package -DskipTests
+  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-engine/engine-app,services/jeopardy-api -am package -DskipTests
   ok "built"
 }
 
@@ -272,6 +274,15 @@ cmd_processor() {
   CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-jeopardy}" \
   ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
     exec java -jar "$PROCESSOR_JAR"
+}
+
+cmd_engine() {
+  [ -f "$ENGINE_JAR" ] || { step "Building the journey engine"; mvn -B -q -f pom.xml -pl services/jeopardy-engine/engine-app -am package -DskipTests; }
+  step "Journey engine on http://localhost:8082 (actuator user ops / local-only password 'local')"
+  MONGODB_URI="$MONGO_LOCAL_URI" \
+  KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
+  ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
+    exec java -jar "$ENGINE_JAR"
 }
 
 cmd_produce() {
@@ -337,6 +348,7 @@ main() {
     bench) cmd_bench "$@" ;;
     lanes) cmd_lanes "$@" ;;
     processor) cmd_processor "$@" ;;
+    engine)    cmd_engine "$@" ;;
     produce) cmd_produce "$@" ;;
     api) cmd_api "$@" ;;
     ui) cmd_ui "$@" ;;

@@ -72,6 +72,14 @@ class EngineV2RepositoryTest {
         assertThat(Files.readString(REPO.resolve("docs/development/local-setup.md"))).contains("./scripts/dev.sh processor");
     }
 
+    @Test
+    @DisplayName("004/FR-050 the local stack runs the journey engine with dev.sh, documented in the local setup guide")
+    void journeyEngineRunsLocally() throws Exception {
+        String dev = Files.readString(REPO.resolve("scripts/dev.sh"));
+        assertThat(dev).contains("cmd_engine()").contains("engine-app-0.1.0-SNAPSHOT-exec.jar");
+        assertThat(Files.readString(REPO.resolve("docs/development/local-setup.md"))).contains("./scripts/dev.sh engine");
+    }
+
     private static Map<String, TopicDefinitions.Topic> byName(List<TopicDefinitions.Topic> topics) {
         return topics.stream().collect(Collectors.toMap(TopicDefinitions.Topic::name, t -> t));
     }

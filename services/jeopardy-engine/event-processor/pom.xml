@@ -127,6 +127,11 @@
                         <goals>
                             <goal>repackage</goal>
                         </goals>
+                        <configuration>
+                            <!-- The runnable jar is *-exec.jar; the plain jar stays usable as a dependency
+                                 (engine-app's end-to-end test runs the real processor). -->
+                            <classifier>exec</classifier>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

@@ -24,7 +24,7 @@ import java.util.Map;
  * the exact version from the workflow registry on load. That keeps journey documents small and means a change to the
  * workflow classes can never make stored state unreadable.
  */
-final class StoreCodec {
+public final class StoreCodec {
 
     abstract static class EntityStateMixin {
         @JsonIgnore
@@ -44,7 +44,7 @@ final class StoreCodec {
     private StoreCodec() {
     }
 
-    static Document toDocument(Object value) {
+    public static Document toDocument(Object value) {
         return new Document(MAPPER.convertValue(value, MAP));
     }
 
@@ -56,11 +56,11 @@ final class StoreCodec {
         return MAPPER.convertValue(d, CanonicalEvent.class);
     }
 
-    static EntityMutation mutation(Document d) {
+    public static EntityMutation mutation(Document d) {
         return MAPPER.convertValue(d, EntityMutation.class);
     }
 
-    static CrossOrderSignal signal(Document d) {
+    public static CrossOrderSignal signal(Document d) {
         return MAPPER.convertValue(d, CrossOrderSignal.class);
     }
 

@@ -10,6 +10,7 @@
 ./scripts/dev.sh status   # everything should say ok
 ./scripts/dev.sh lanes    # publish config/ adapters and apply the local topic lanes
 ./scripts/dev.sh processor  # jeopardy-event-processor on :8081; then ./scripts/dev.sh produce sends samples
+./scripts/dev.sh engine     # jeopardy-engine on :8082: journeys, SLA timers, fallouts, notifications (spec 004)
 ./scripts/dev.sh api      # current API on :8080 (admin / admin123)
 ./scripts/dev.sh ui       # UI on :5173
 ./scripts/dev.sh test     # quick tests; "test all" runs every suite
