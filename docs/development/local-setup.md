@@ -71,6 +71,8 @@ java -jar tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar lanes re
 Onboarding a topic locally is the same as in an environment: add an adapter YAML under `config/adapters/`, add a
 lane to `config/lanes.local.json` (start with `"mode": "SHADOW"`), run `./scripts/dev.sh lanes`. The running processor
 picks both up within 30 seconds; check `lanes report`, then switch the lane to `LIVE` and apply again.
+`lanes report` also shows how many of the lane's events a workflow needs and how many are untracked tasks; once that
+looks right, add `"relevance": "ENFORCE"` to the lane so untracked tasks stop at the processor (003/FR-019).
 
 **See the journey engine work** (after `processor`, `engine` and `produce`):
 

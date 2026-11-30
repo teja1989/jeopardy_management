@@ -44,8 +44,10 @@ public class AnomalyDetectors {
     private final MongoCollection<Document> lanes;
     private final MongoCollection<Document> laneStats;
     private final com.jeopardy.console.breaches.BreachCounts breaches;
+    private final com.jeopardy.engine.store.engine.ActivityStore activity;
 
     public AnomalyDetectors(MongoDatabase db) {
+        this.activity = new com.jeopardy.engine.store.engine.ActivityStore(db);
         this.views = db.getCollection("entity_views");
         this.watermarks = db.getCollection("watermarks");
         this.deadLetters = db.getCollection("dead_letters");
@@ -109,7 +111,7 @@ public class AnomalyDetectors {
 
     /**
      * Entities overdue in a milestone (past its breach deadline by the rule's grace, judged on the event-time
-     * watermark) with no event since the breach. Shared by the anomaly rule and the Overview tiles (005/FR-079), so
+     * watermark) with no event since the breach, counting events of tasks no workflow tracks (entity_activity). Shared by the anomaly rule and the Overview tiles (005/FR-079), so
      * both always agree. {@code extra} narrows it (the Overview's filters); bounded by {@link #MAX_SCAN}.
      */
     public List<Document> stuckEntities(AnomalyRule r, Instant wm, Bson extra) {
@@ -118,10 +120,13 @@ public class AnomalyDetectors {
         Bson base = Filters.and(Filters.eq("closedAt", null),
                 Filters.elemMatch("milestones", Filters.and(Filters.in("status", ACTIVE_MILESTONE),
                         Filters.lt("slaBreachAt", Date.from(wm)))));
-        for (Document v : views.find(extra == null ? base : Filters.and(base, extra))
+        List<Document> candidates = views.find(extra == null ? base : Filters.and(base, extra))
                 .projection(Projections.include("_id", "journeyKey", "entityLevel", "orderType", "lastEventTime", "milestones"))
-                .limit(MAX_SCAN)) {
-            Date lastEvent = v.getDate("lastEventTime");
+                .limit(MAX_SCAN).into(new ArrayList<>());
+        // 003/FR-018: tasks no workflow tracks stop at the processor but still count as activity
+        Map<String, Date> untracked = activity.lastActivity(candidates.stream().map(d -> d.getString("_id")).toList());
+        for (Document v : candidates) {
+            Date lastEvent = latest(v.getDate("lastEventTime"), untracked.get(v.getString("_id")));
             @SuppressWarnings("unchecked")
             List<Document> ms = (List<Document>) v.get("milestones", List.class);
             for (Document m : ms == null ? List.<Document>of() : ms) {
@@ -142,6 +147,10 @@ public class AnomalyDetectors {
             }
         }
         return out;
+    }
+
+    private static Date latest(Date a, Date b) {
+        return a == null ? b : b == null ? a : (a.after(b) ? a : b);
     }
 
     /** Entities with no milestone started the rule's minutes after arrival (shared with the Overview, 005/FR-079). */

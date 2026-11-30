@@ -1,14 +1,16 @@
 # Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
-# Block 1: Event Adapter — Flowable BPMN Activity Stream
-# Source Topic: flowable.activity.events
-# Guardrails:
-#   1. O(1) includeFilter drops ~95% Flowable BPMN micro-event noise in Stage 1.
-#   2. processDefinitionKey-scoped rules distinguish primary entityKey from
-#      secondary relationship links (e.g. tradeInMainBpmn).
-#   3. Wildcard "*" rule resolves deep nested Sub-BPMNs carrying ONLY
-#      (processInstanceId, parentProcessInstanceId) via Stage 2 AsyncDataStream
-#      + Caffeine LRU + PostgreSQL/Valkey bpmn_process_registry + 15s OOO buffer.
+# Event adapter: Flowable BPMN activity stream (topic flowable.activity.events)
+# Three filters, in order (docs/architecture/how-it-works.md, step 1-3b):
+#   1. includeFilter (below) drops noise by event TYPE and activity TYPE: variable
+#      updates, gateways, sequence flows... (~95% of Flowable traffic). Never stored.
+#   2. processDefinitionRules find the order: business key from the variables, or,
+#      for sub-processes with only (processInstanceId, parentProcessInstanceId),
+#      a walk up the process registry in MongoDB (process_registry).
+#   3. The relevance filter (003/FR-019) keeps only what a workflow needs: milestone
+#      triggers, fallouts, failures, cancellations, process start/end. Untracked tasks
+#      stop there on lanes with "relevance": "ENFORCE". Driven by the workflows, not
+#      by this file: adding a task to a workflow makes its events relevant.
 # =============================================================================
 schemaVersion: "1.0"
 configType: "EVENT_ADAPTER"
@@ -21,7 +23,7 @@ description: >-
   High-volume Flowable BPMN adapter filtering ~95% micro-event noise and
   resolving multi-level (processInstanceId, parentProcessInstanceId) hierarchies.
 
-# Stage 1 O(1) Noise Filter (~95% drop before JsonPath extraction)
+# Filter 1: noise, by event type and activity type, before any field is read
 includeFilter:
   eventTypePath: "$.eventType"
   allowedValues:

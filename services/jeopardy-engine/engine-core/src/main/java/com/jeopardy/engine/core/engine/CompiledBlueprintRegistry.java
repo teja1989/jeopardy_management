@@ -580,6 +580,11 @@ public class CompiledBlueprintRegistry implements Serializable {
         return orderFamilies;
     }
 
+    /** Every milestone template the engine can use (003/FR-019: the relevance filter's triggers). */
+    public java.util.Collection<TemplateSpec> getTemplates() {
+        return java.util.Collections.unmodifiableCollection(templates.values());
+    }
+
     public TemplateSpec getTemplate(String templateId) {
         return templateId != null ? templates.get(templateId) : null;
     }

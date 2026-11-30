@@ -21,11 +21,12 @@ workspace "Jeopardy" "Tracks every customer order against its SLAs and pages the
         monitoring = softwareSystem "Monitoring" "Scrapes metrics, evaluates the alert rules, pages on-call (vendor not chosen; Prometheus and Grafana reference)." "External"
 
         jeopardy = softwareSystem "Jeopardy" "Follows every order and item through its workflow, judges each milestone against its SLA, places fallouts where the order waits, and alerts the owning team." {
-            processor = container "jeopardy-event-processor" "Reads every OMS topic through config-driven lanes, drops noise, maps each event with its adapter, finds the order it belongs to, publishes a compact canonical event keyed by order; archives raw payloads." "Java 21, Spring Boot, Cloud Foundry" {
+            processor = container "jeopardy-event-processor" "Reads every OMS topic through config-driven lanes, drops noise, maps each event with its adapter, finds the order it belongs to, keeps only what a workflow needs, publishes a compact canonical event keyed by order; archives raw payloads." "Java 21, Spring Boot, Cloud Foundry" {
                 laneManager = component "LaneManager" "Starts one consumer group per source topic from topic_lanes; re-reads lanes every 30 s, so a topic is onboarded without a deploy." "Java"
                 laneWorker = component "LaneWorker" "Polls one topic's partitions in batches." "Kafka consumer"
                 batch = component "BatchProcessor" "Adapt, assign ids and journey keys, write registry links and dead letters, publish and wait for every ack, then commit offsets." "Java"
                 adapters = component "Adapters" "Compiled adapter rules from the published config: noise filter, field mapping, PII redaction." "engine-core"
+                relevance = component "Relevance filter" "Lets through only what a workflow needs: milestone triggers, fallouts, failures, cancellations, process start and end. Untracked tasks stop here on ENFORCE lanes (counted on MEASURE lanes)." "engine-core Relevance"
                 resolver = component "JourneyKeyResolver" "Finds the order: business key first, else walks up Flowable parent processes (depth 6)." "Java"
                 publisher = component "CanonicalPublisher" "Publishes canonical events keyed by order." "Kafka producer"
                 archive = component "RawArchiveWriter" "Writes redacted raw payloads to ClickHouse after the commit, off the journey path; records gaps when ClickHouse is down." "Java"
@@ -82,6 +83,8 @@ workspace "Jeopardy" "Tracks every customer order against its SLAs and pages the
         jeopardy.processor.batch -> jeopardy.processor.resolver "Finds the order with"
         jeopardy.processor.resolver -> jeopardy.mongo "Reads and writes the process registry" "MongoDB driver"
         jeopardy.processor.batch -> jeopardy.mongo "Parks unresolved events (dead_letters)" "MongoDB driver"
+        jeopardy.processor.batch -> jeopardy.processor.relevance "Keeps only what a workflow needs, with"
+        jeopardy.processor.relevance -> jeopardy.mongo "Records untracked tasks' last activity (entity_activity)" "MongoDB driver"
         jeopardy.processor.batch -> jeopardy.processor.publisher "Publishes with"
         jeopardy.processor.publisher -> jeopardy.journeyTopic "Writes canonical events keyed by order" "Kafka, TLS"
         jeopardy.processor.batch -> jeopardy.processor.archive "Hands raw payloads to, after the commit"

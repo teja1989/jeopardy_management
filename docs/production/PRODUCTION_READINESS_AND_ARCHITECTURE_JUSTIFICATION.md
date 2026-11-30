@@ -42,7 +42,7 @@ tracking goes on. **Medium** = a supporting feature degrades. **Low** = convenie
 | **Azure OpenAI** | The assistant (Ask Genie) | Low | The assistant says it is not configured; nothing else is affected | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`; key in Vault `console/azure-openai-api-key`. Data in prompts leaves to Azure: confirm with security | Vault, manifest | Optional |
 | **Cloud Foundry** | Runs the three apps, rolling deploys, health checks, autoscaling | Critical | Apps down | Space, buildpack (`java_buildpack_offline`), App Autoscaler plugin, routes, network policies | `deploy/cloudfoundry/` | Ready |
 | **Workflow configuration** (Workflow Studio → `config_publications`) | Adapters, milestone templates, workflows and SLAs for each order type | Critical | Without a publication nothing can be mapped; a bad one is rejected and the previous one kept | Publish the MVP workflows; check with dry-run | Console → Admin → Workflows | Pending content |
-| **Lanes** (`topic_lanes`) | Which source topics are read, SHADOW or LIVE, thread counts | Critical | A topic not listed is not read | `platform-tools lanes apply --file=...`; start SHADOW, switch to LIVE at go-live | `config/` lanes file | Pending |
+| **Lanes** (`topic_lanes`) | Which source topics are read, SHADOW or LIVE, thread counts, and whether tasks no workflow tracks are stopped (`relevance`: MEASURE, then ENFORCE) | Critical | A topic not listed is not read | `platform-tools lanes apply --file=...`; start SHADOW, switch to LIVE at go-live; after a week of `lanes report`, switch busy lanes to `relevance: ENFORCE` (runbook) | `config/` lanes file | Pending |
 | **platform-tools** (CLI) | Schema, topics, lanes, `config publish`, archive backfill, `views rebuild`, `bench` | Low (operations only) | Operators use it by hand | `MONGODB_URI` from Vault for the run only | Run as a CF task or from an ops host | Ready |
 
 ## 3. What to configure, component by component
@@ -97,10 +97,10 @@ Policies grant `read` on the app's own paths only ([deploy/vault/policies](../..
 |---|---|
 | Database | `jeopardy` on the enterprise 6.0 replica set (transactions need a replica set) |
 | Users | one per app (`mongodb-uri` in each app's Vault path). Each app applies the schema at start-up, so each needs **`readWrite` and `dbAdmin` on `jeopardy`** (create collections and indexes, set validators). To tighten later: apply the schema with `platform-tools` in the pipeline and give the apps `readWrite` only |
-| Schema | `db/mongo/schema.json`, version 9; applied idempotently at start-up (`MongoDB schema v9 applied` in the log) |
+| Schema | `db/mongo/schema.json`, version 10; applied idempotently at start-up (`MongoDB schema v10 applied` in the log) |
 | After the first deploy of v9 | `platform-tools views rebuild` once per environment (a second run reports 0) |
 | Write concern | majority, read concern snapshot, in every journey transaction |
-| Retention (TTL, only on finished documents) | journeys, views, fallouts, cases, incidents 180 days after close; `journey_events` 90 days; `process_registry` 120 days; replay jobs 365 days; alert deliveries, anomalies 90 days; dead letters 30 days after resolved; outbox 3 days after sent; fired timers 7 days. Open documents never expire |
+| Retention (TTL, only on finished documents) | journeys, views, fallouts, cases, incidents 180 days after close; `journey_events` 90 days; `process_registry` 120 days; replay jobs 365 days; alert deliveries, anomalies 90 days; dead letters 30 days after resolved; outbox 3 days after sent; fired timers 7 days; `entity_activity` 30 days after the last activity. Open documents never expire |
 | Backups | point-in-time backups of `jeopardy` (B4). Journey state, configuration and users exist only here |
 | Scale-out | next step is sharding by `journeyKey` |
 
@@ -168,7 +168,7 @@ failover, ClickHouse down, MSK broker restart) (B3), sign-in with Azure AD (B1).
 | App | Instances | Memory | Scaling | Basis |
 |---|---|---|---|---|
 | Event processor | 3 | 2G | CPU autoscaling | ≈40M raw messages/day, peak ≈3,000/s |
-| Engine | 3 × 8 consumers = 24 threads | 2G | Fixed; up to 96 threads | ≈2M signal events/day, peak ≈250/s; ≈7.4 MongoDB commands per event |
+| Engine | 3 × 8 consumers = 24 threads | 2G | Fixed; up to 96 threads | ≈2M signal events/day, peak ≈250/s, less on `ENFORCE` lanes (only what a workflow needs); ≈7.4 MongoDB commands per event |
 | Console | 2 | 1536M | Autoscaling | Stateless; SSE per open browser |
 
 The 10× load test (B3) confirms or corrects these numbers.

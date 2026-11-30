@@ -49,7 +49,8 @@ public final class BatchProcessor {
     /** Everything a processor shares with the rest of the app. */
     public record Context(JourneyKeyResolver resolver, ProcessRegistryStore registry, DeadLetterStore deadLetters,
                           LaneStatsStore stats, ArchiveProgressStore archiveProgress, CanonicalPublisher publisher,
-                          BundleHolder bundles, ProcessorMetrics metrics, Clock clock, int maxCanonicalBytes) {
+                          BundleHolder bundles, ProcessorMetrics metrics, Clock clock, int maxCanonicalBytes,
+                          com.jeopardy.engine.store.engine.ActivityStore activity) {
     }
 
     /** What the caller does after committing: hand these to the archive. */
@@ -73,6 +74,10 @@ public final class BatchProcessor {
             throw new MissingAdapterException(lane.topic());
         }
         boolean live = lane.mode() == LaneDefinition.Mode.LIVE;
+        // 003/FR-019: events no workflow needs are counted (MEASURE) or stopped here (ENFORCE)
+        LaneDefinition.Relevance filter = lane.relevance() == null ? LaneDefinition.Relevance.MEASURE : lane.relevance();
+        com.jeopardy.engine.core.engine.Relevance relevance = ctx.bundles().current().relevance();
+        List<com.jeopardy.engine.store.engine.ActivityStore.Seen> untracked = new ArrayList<>();
         long now = ctx.clock().millis();
         Date nowDate = new Date(now);
 
@@ -103,8 +108,24 @@ public final class BatchProcessor {
             EventIds.assign(events, r.topic(), r.partition(), r.offset());
             for (CanonicalEvent ev : events) {
                 inc(counters, "events");
-                Resolution how = ctx.resolver().resolve(ev, registrations);
+                Resolution how = ctx.resolver().resolve(ev, registrations); // registers processes either way
                 ctx.metrics().resolution(lane.laneId(), how, 1);
+                com.jeopardy.engine.core.engine.Relevance.Reason why = filter == LaneDefinition.Relevance.OFF ? null
+                        : relevance.why(ev);
+                if (why != null) {
+                    inc(counters, why.relevant() ? "needed" : "untracked");
+                    inc(counters, "relevance_" + why.name());
+                }
+                boolean drop = filter == LaneDefinition.Relevance.ENFORCE && why != null && !why.relevant();
+                if (drop) {
+                    // archived above; the engine never needs it: keep only when its order last did something
+                    inc(counters, "untrackedDropped");
+                    if (how != Resolution.UNRESOLVED) {
+                        untracked.add(new com.jeopardy.engine.store.engine.ActivityStore.Seen(ev.getEntityKey(),
+                                JourneyKeys.of(ev), ev.getEventTimeMs()));
+                    }
+                    continue;
+                }
                 if (how == Resolution.UNRESOLVED) {
                     inc(counters, "unresolved");
                     samples.add(sample(ev, r));
@@ -136,6 +157,9 @@ public final class BatchProcessor {
                     }
                 }
                 ctx.deadLetters().parkAll(letters, nowDate);
+                if (!untracked.isEmpty() && ctx.activity() != null) {
+                    ctx.activity().recordAll(untracked); // one bulk write per batch, before the commit
+                }
                 ctx.publisher().publishAll(outgoing);
             }
         } catch (RuntimeException e) {
@@ -174,6 +198,12 @@ public final class BatchProcessor {
         m.records(lane.laneId(), counters.getOrDefault("records", 0L));
         m.noise(lane.laneId(), counters.getOrDefault("noise", 0L));
         m.published(lane.laneId(), published);
+        counters.forEach((k, v) -> {
+            if (k.startsWith("relevance_")) {
+                m.relevance(lane.laneId(), k.substring("relevance_".length()), v);
+            }
+        });
+        m.untrackedDropped(lane.laneId(), counters.getOrDefault("untrackedDropped", 0L));
         letters.stream().map(l -> l.stage().name()).distinct().forEach(stage ->
                 m.deadLetters(lane.laneId(), stage, letters.stream().filter(l -> l.stage().name().equals(stage)).count()));
         try {

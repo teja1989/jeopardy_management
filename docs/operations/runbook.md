@@ -114,6 +114,7 @@ Azure AD sign-in errors.
 
 ### Deploy and roll back
 `deploy/cloudfoundry/push.sh <env> <app> <jar>`, in order: ClickHouse `ALTER`s, event processor, engine, console.
+Schema v10 (applied by the apps at start) adds `entity_activity` and the lanes' `relevance` setting; nothing to run.
 After the first deploy of schema v9 (order health, 004/FR-049), run `platform-tools views rebuild` once: it adds
 `health` to order views written before it, corrects running orders that missed an SLA, and stamps each record with
 its order's `orderHealth` (safe to re-run: a second run reports 0). Until then the console derives health from each
@@ -132,6 +133,21 @@ reading that topic within 30 seconds; its committed offset stays, so re-enabling
 ### Publish a configuration fix
 Workflow Studio (Admin → Workflows) → publish; the apps load it within 30 seconds. To correct orders already
 processed with the wrong rule: Admin → Replay (dry-run, check, apply). Replay never sends Teams alerts.
+**A new milestone on a task that was untracked:** on `ENFORCE` lanes that task's earlier events were never stored, so
+replay cannot fill the step in for orders that already passed it (it shows Not started on them); new orders are fine.
+Those events are in the ClickHouse archive for a re-ingest (spec 006b, not built yet).
+
+### Stop untracked tasks at the processor (per lane, 003/FR-019)
+Every lane starts in `MEASURE`: everything goes to the engine and the processor counts what a workflow needs.
+1. After a week of real traffic: `platform-tools lanes report --lane=<id>` shows "needed by a workflow N, untracked
+   tasks M (x% of events)" and why events are needed (trigger, fallout, failure, cancel, process).
+2. Check the untracked share against what you expect from the workflows; a surprisingly high share usually means a
+   task is missing from a workflow, so fix the workflow first.
+3. Add `"relevance": "ENFORCE"` to the lane in the lanes file and `platform-tools lanes apply --file=...`. Within 30
+   seconds untracked events stop at the processor: archived, their process still registered, their order's last
+   activity kept in `entity_activity`; nothing else of them is stored. `lanes report` then shows "stopped here".
+4. To undo, set `MEASURE` again. Nothing is lost while `ENFORCE` was on except the untracked events in MongoDB, which
+   remain in the archive.
 
 ### Rotate a secret
 Write the new value in Vault (`secret/jeopardy/<env>/<app>`), then `cf restart <app>` (rolling: `cf restart <app>
