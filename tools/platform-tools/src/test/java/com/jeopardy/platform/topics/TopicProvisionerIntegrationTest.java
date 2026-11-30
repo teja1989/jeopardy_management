@@ -7,6 +7,7 @@ import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.clients.admin.ConfigEntry;
+import org.apache.kafka.clients.admin.ListTopicsResult;
 import org.apache.kafka.common.config.ConfigResource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,6 +18,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -115,6 +118,49 @@ class TopicProvisionerIntegrationTest {
         assertThat(fewer).anyMatch(a -> a.kind() == Kind.PARTITIONS_ABOVE && a.remaining());
         assertThat(partitions(topic)).isEqualTo(6);
         assertThat(admin.listTopics().names().get()).contains(topic);
+    }
+
+    @Test
+    @DisplayName("001/FR-021 a stale topic list is not an error: an existing topic is checked, never re-created or shrunk")
+    void staleTopicListTreatsExistingTopicAsPresent() throws Exception {
+        String prefix = "s" + System.nanoTime();
+        String topic = prefix + ".journey-events.v1";
+        // Snapshot the topic list before the topics exist, then serve it to later runs. This is what a broker whose
+        // metadata trails the controller (or a concurrent provisioner) looks like, made deterministic.
+        ListTopicsResult stale = admin.listTopics();
+        assertThat(stale.names().get()).noneMatch(n -> n.startsWith(prefix));
+        run(defs(prefix, 3, "604800000"), DEFAULT);
+        Admin lagging = staleListing(stale);
+
+        List<Action> same = new TopicProvisioner(lagging, DEFAULT).run(TopicDefinitions.load(defs(prefix, 3, "604800000")));
+        assertThat(same).hasSize(2).allMatch(a -> a.kind() == Kind.OK);
+        assertThat(TopicProvisioner.hasRemainingDrift(same)).isFalse();
+
+        List<Action> more = new TopicProvisioner(lagging, DEFAULT).run(TopicDefinitions.load(defs(prefix, 6, "604800000")));
+        assertThat(more).noneMatch(a -> a.kind() == Kind.CREATE)
+                .anyMatch(a -> a.kind() == Kind.PARTITIONS_BELOW && a.topic().equals(topic) && a.remaining());
+        assertThat(partitions(topic)).isEqualTo(3);
+
+        List<Action> fewer = new TopicProvisioner(lagging, new Options(false, true, true))
+                .run(TopicDefinitions.load(defs(prefix, 2, "1000")));
+        assertThat(fewer).anyMatch(a -> a.kind() == Kind.PARTITIONS_ABOVE && a.remaining())
+                .anyMatch(a -> a.kind() == Kind.CONFIG_APPLIED && a.detail().contains("retention.ms"));
+        assertThat(partitions(topic)).isEqualTo(3);
+        assertThat(config(topic, "retention.ms")).isEqualTo("1000");
+    }
+
+    /** The real admin client, except {@code listTopics()} always returns {@code snapshot}. */
+    private static Admin staleListing(ListTopicsResult snapshot) {
+        return (Admin) Proxy.newProxyInstance(Admin.class.getClassLoader(), new Class<?>[] {Admin.class}, (p, m, args) -> {
+            if (m.getName().equals("listTopics") && m.getParameterCount() == 0) {
+                return snapshot;
+            }
+            try {
+                return m.invoke(admin, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
     }
 
     @Test

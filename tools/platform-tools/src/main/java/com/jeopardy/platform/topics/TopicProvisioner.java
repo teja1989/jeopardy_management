@@ -8,6 +8,8 @@ import org.apache.kafka.clients.admin.NewPartitions;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.common.config.ConfigResource;
+import org.apache.kafka.common.errors.TopicExistsException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,6 +26,10 @@ import java.util.stream.Collectors;
  *
  * <p>Safe by construction: it never deletes a topic and never reduces partitions. It creates missing topics; drift in
  * partitions or configs is reported and changed only with an explicit flag. {@code dryRun} changes nothing at all.
+ *
+ * <p>Idempotent under races: the topic list can be stale (KRaft brokers serve metadata from a cache that trails the
+ * controller, and another provisioner may run at the same time), so a create that fails with
+ * {@link TopicExistsException} is treated as "already present" and the topic is described and checked like any other.
  */
 public final class TopicProvisioner {
 
@@ -40,6 +46,10 @@ public final class TopicProvisioner {
     public record Options(boolean dryRun, boolean applyConfig, boolean allowPartitionIncrease) {
     }
 
+    /** How long to wait for a broker's metadata to show a topic the cluster says exists. */
+    private static final long METADATA_WAIT_MS = 15_000;
+    private static final long METADATA_RETRY_BACKOFF_MS = 100;
+
     private final Admin admin;
     private final Options options;
 
@@ -54,13 +64,12 @@ public final class TopicProvisioner {
         Set<String> existing = admin.listTopics().names().get(30, TimeUnit.SECONDS);
         for (TopicDefinitions.Topic t : topics) {
             if (!existing.contains(t.name())) {
-                if (!options.dryRun()) {
-                    NewTopic nt = new NewTopic(t.name(), t.partitions(), t.replicationFactor()).configs(t.configs());
-                    admin.createTopics(List.of(nt)).all().get();
+                if (options.dryRun() || create(t)) {
+                    actions.add(new Action(Kind.CREATE, t.name(), t.partitions() + " partitions, replication "
+                            + t.replicationFactor() + (options.dryRun() ? " (dry run)" : ""), options.dryRun()));
+                    continue;
                 }
-                actions.add(new Action(Kind.CREATE, t.name(), t.partitions() + " partitions, replication "
-                        + t.replicationFactor() + (options.dryRun() ? " (dry run)" : ""), options.dryRun()));
-                continue;
+                // The topic list was stale: it already exists. Fall through and check it like any existing topic.
             }
             checkPartitions(t, actions);
             checkConfigs(t, actions);
@@ -68,9 +77,47 @@ public final class TopicProvisioner {
         return actions;
     }
 
+    /** Creates the topic; returns false when the broker says it already exists. Any other error propagates. */
+    private boolean create(TopicDefinitions.Topic t) throws ExecutionException, InterruptedException {
+        NewTopic nt = new NewTopic(t.name(), t.partitions(), t.replicationFactor()).configs(t.configs());
+        try {
+            admin.createTopics(List.of(nt)).all().get();
+            return true;
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof TopicExistsException) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Runs a metadata read, retrying while the broker does not yet know the topic. Only used for topics the cluster
+     * has confirmed exist (listed, or rejected as existing on create), so a persistent unknown-topic error after
+     * {@code METADATA_WAIT_MS} is a real failure and propagates.
+     */
+    private <T> T whenKnown(MetadataRead<T> read) throws ExecutionException, InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(METADATA_WAIT_MS);
+        while (true) {
+            try {
+                return read.get();
+            } catch (ExecutionException e) {
+                if (!(e.getCause() instanceof UnknownTopicOrPartitionException) || System.nanoTime() >= deadline) {
+                    throw e;
+                }
+                Thread.sleep(METADATA_RETRY_BACKOFF_MS);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface MetadataRead<T> {
+        T get() throws ExecutionException, InterruptedException;
+    }
+
     private void checkPartitions(TopicDefinitions.Topic t, List<Action> actions)
             throws ExecutionException, InterruptedException {
-        TopicDescription d = admin.describeTopics(List.of(t.name())).allTopicNames().get().get(t.name());
+        TopicDescription d = whenKnown(() -> admin.describeTopics(List.of(t.name())).allTopicNames().get().get(t.name()));
         int have = d.partitions().size();
         if (have == t.partitions()) {
             actions.add(new Action(Kind.OK, t.name(), have + " partitions", false));
@@ -95,7 +142,7 @@ public final class TopicProvisioner {
             return;
         }
         ConfigResource res = new ConfigResource(ConfigResource.Type.TOPIC, t.name());
-        Config cfg = admin.describeConfigs(List.of(res)).all().get().get(res);
+        Config cfg = whenKnown(() -> admin.describeConfigs(List.of(res)).all().get().get(res));
         List<AlterConfigOp> ops = new ArrayList<>();
         List<String> diffs = new ArrayList<>();
         for (Map.Entry<String, String> want : t.configs().entrySet()) {
