@@ -1,5 +1,6 @@
 package com.jeopardy.engine.store.analytics;
 
+import com.jeopardy.engine.core.engine.JourneyEngine;
 import com.jeopardy.engine.core.model.EntityMutation;
 
 import java.util.Collections;
@@ -23,7 +24,14 @@ public final class AnalyticsRows {
             return null;
         }
         long ts = m.getLastEventTimeMs() > 0 ? m.getLastEventTimeMs() : nowMs;
-        boolean breached = "BREACHED".equalsIgnoreCase(m.getMilestoneStatus()) || "BREACHED".equalsIgnoreCase(m.getJeopardySeverity());
+        // 004/FR-047: one row per breach, the row where it was decided (the breach timer, or a completion that came after
+        // the deadline), and only for this milestone: never the order's severity, which a sibling milestone may have set
+        boolean breached = m.isHasJeopardyAlert() && ("SLA_BREACHED".equals(m.getAlertReasonCode())
+                || JourneyEngine.REASON_COMPLETED_AFTER_BREACH.equals(m.getAlertReasonCode()));
+        String outcome = !m.isMilestoneBreached() && !"BREACHED".equalsIgnoreCase(m.getMilestoneStatus()) ? "NONE"
+                : "COMPLETED".equalsIgnoreCase(m.getMilestoneStatus()) ? "COMPLETED_LATE" : "OPEN";
+        long lateBy = "COMPLETED_LATE".equals(outcome) && m.getCompletedAtMs() != null && m.getSlaBreachAtMs() != null
+                ? Math.max(0L, m.getCompletedAtMs() - m.getSlaBreachAtMs()) : 0L;
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("event_time", ClickHouseHttp.dateTime64(ts));
         row.put("entity_key", safe(m.getEntityKey()));
@@ -49,6 +57,8 @@ public final class AnalyticsRows {
         row.put("sla_hard_max_ms", m.getHardMaxMs() != null ? Math.max(0L, m.getHardMaxMs()) : 0L);
         row.put("is_breached", breached ? 1 : 0);
         row.put("is_completed", "COMPLETED".equalsIgnoreCase(m.getMilestoneStatus()) ? 1 : 0);
+        row.put("breach_outcome", outcome);
+        row.put("late_by_ms", lateBy);
         row.put("dimensions", m.getAttributes() != null ? m.getAttributes() : Collections.emptyMap());
         return row;
     }

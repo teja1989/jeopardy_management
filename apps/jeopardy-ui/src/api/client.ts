@@ -45,6 +45,7 @@ import type {
   UiDeltaEvent,
   AnomalyDto,
   AnomalyRuleDto,
+  OpenBreachesResponse,
   AnomalyRulesResponse,
   AttentionResponse,
 } from './types';
@@ -994,6 +995,11 @@ export function clearFalloutMove(falloutId: string, reason: string): Promise<Fal
 // ---------------------------------------------------------------------------
 // Attention & anomalies (spec 005, batch B2)
 // ---------------------------------------------------------------------------
+
+/** Live counts of milestones breached and still open, from MongoDB (005/FR-076). */
+export function getOpenBreaches(): Promise<OpenBreachesResponse> {
+  return fetchJson<OpenBreachesResponse>(`${API_BASE}/breaches/open`);
+}
 
 export function getAttention(): Promise<AttentionResponse> {
   return fetchJson<AttentionResponse>(`${API_BASE}/attention`);

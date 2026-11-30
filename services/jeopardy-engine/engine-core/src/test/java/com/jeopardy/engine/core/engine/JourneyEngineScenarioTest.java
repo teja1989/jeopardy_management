@@ -1109,4 +1109,75 @@ class JourneyEngineScenarioTest {
         assertTrue(item.stream().anyMatch(m -> "S2".equals(m.getMilestoneId()) && m.isHasJeopardyAlert() && "BREACHED".equals(m.getMilestoneStatus())),
                 "the fraud check's SLA timers must still fire after the early close event");
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/SC-005 a milestone completed after its deadline is breached and completed late, nobody paged, whether the completion or the breach timer comes first; an open one stays breached and open (004/FR-046)")
+    void breachOutcomeIsKeptAndIndependentOfArrivalOrder() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_300_000L;
+        List<TimedEvent> events = new java.util.ArrayList<>();
+        for (String o : List.of("ORD-TIMER", "ORD-LATE", "ORD-OK", "ORD-OPEN")) {
+            events.add(new TimedEvent(0, domainEvent(o + ":ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)));
+            events.add(new TimedEvent(0, domainEvent(o + ":ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)));
+        }
+        // completions that arrive while the watermark is still before their deadline (t0+10+6m)
+        events.add(new TimedEvent(0, domainEvent("ORD-LATE:ITM-1", "domain.fraud.events", "FRAUD_CHECK_APPROVED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 8 * 60_000L)));
+        events.add(new TimedEvent(0, domainEvent("ORD-OK:ITM-1", "domain.fraud.events", "FRAUD_CHECK_APPROVED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 5 * 60_000L)));
+        events.add(TimedEvent.watermark(t0 + 10 * 60_000L)); // ORD-TIMER and ORD-OPEN breach by their timers
+        events.add(new TimedEvent(1_000, domainEvent("ORD-TIMER:ITM-1", "domain.fraud.events", "FRAUD_CHECK_APPROVED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 11 * 60_000L)));
+        events.add(TimedEvent.watermark(t0 + 30 * 60_000L));
+
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        java.util.function.Function<String, List<EntityMutation>> s2 = o -> res.mutations.stream()
+                .filter(m -> (o + ":ITM-1").equals(m.getEntityKey()) && "S2".equals(m.getMilestoneId())).collect(Collectors.toList());
+        long deadline = t0 + 10 + 6 * 60_000L;
+
+        EntityMutation timerDone = last(s2.apply("ORD-TIMER"));
+        assertEquals("COMPLETED", timerDone.getMilestoneStatus());
+        assertTrue(timerDone.isMilestoneBreached(), "the breach stays after completion");
+        assertEquals(Long.valueOf(deadline), timerDone.getBreachedAtMs());
+        assertEquals(1, s2.apply("ORD-TIMER").stream().filter(EntityMutation::shouldPage).filter(m -> "BREACHED".equals(m.getMilestoneStatus())).count());
+
+        List<EntityMutation> late = s2.apply("ORD-LATE");
+        EntityMutation lateDone = last(late);
+        assertEquals("COMPLETED", lateDone.getMilestoneStatus());
+        assertTrue(lateDone.isMilestoneBreached(), "completed 2 minutes after the deadline: breached, though no timer fired");
+        assertTrue(lateDone.isHasJeopardyAlert(), "recorded as a case for audit");
+        assertEquals(JourneyEngine.REASON_COMPLETED_AFTER_BREACH, lateDone.getAlertReasonCode());
+        assertTrue(late.stream().noneMatch(EntityMutation::shouldPage), "nobody is paged for work that is already done");
+        assertTrue(late.stream().noneMatch(m -> "BREACHED".equals(m.getMilestoneStatus())), "the timer was cancelled by the completion");
+
+        EntityMutation ok = last(s2.apply("ORD-OK"));
+        assertTrue(!ok.isMilestoneBreached() && !ok.isHasJeopardyAlert(), "completed in time");
+
+        EntityMutation open = last(s2.apply("ORD-OPEN"));
+        assertEquals("BREACHED", open.getMilestoneStatus());
+        assertTrue(open.isMilestoneBreached());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-047 an earlier completion arriving after a later one moves the completion back without a second analytics row, and re-judges the breach")
+    void movedBackCompletionWritesNoSecondRowAndClearsALateBreach() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_400_000L;
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-MB:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-MB:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)),
+                // a lagging topic delivers the later completion (after the deadline) first, then the real, earlier one
+                new TimedEvent(0, domainEvent("ORD-MB:ITM-1", "domain.fraud.events", "FRAUD_CHECK_APPROVED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 8 * 60_000L)),
+                new TimedEvent(0, domainEvent("ORD-MB:ITM-1", "domain.fraud.events", "FRAUD_CHECK_APPROVED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 3 * 60_000L)));
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        List<EntityMutation> s2 = res.mutations.stream()
+                .filter(m -> "ORD-MB:ITM-1".equals(m.getEntityKey()) && "S2".equals(m.getMilestoneId())).collect(Collectors.toList());
+        assertEquals(1, s2.stream().filter(m -> m.isEmitTelemetry() && "COMPLETED".equals(m.getMilestoneStatus())).count(),
+                "one completion row for one completion");
+        EntityMutation fin = last(s2);
+        assertEquals(Long.valueOf(t0 + 3 * 60_000L), fin.getCompletedAtMs());
+        assertTrue(!fin.isMilestoneBreached(), "it really completed in time");
+    }
+
+    private static EntityMutation last(List<EntityMutation> ms) {
+        assertTrue(!ms.isEmpty(), "no mutations");
+        return ms.get(ms.size() - 1);
+    }
 }

@@ -132,6 +132,10 @@ export interface MatchedMilestoneDto {
   status: string;
   slaBreachAt?: string | null;
   lastErrorCode?: string | null;
+  /** 004/FR-046: BREACHED_OPEN, COMPLETED_LATE, or null when not breached */
+  slaOutcome?: 'BREACHED_OPEN' | 'COMPLETED_LATE' | null;
+  /** how long after its breach deadline it completed (completed late only) */
+  lateByMs?: number | null;
 }
 
 export interface EntitySummaryDto {
@@ -1058,6 +1062,22 @@ export interface AnomalyDto {
   pagedAt?: string | null;
   acknowledgedAt?: string | null;
   subjects: AnomalySubject[];
+}
+
+/** One group of milestones breached and still open (005/FR-076). */
+export interface BreachGroup {
+  key: string;
+  label: string;
+  count: number;
+  oldestBreachedAt: string | null;
+}
+
+export interface OpenBreachesResponse {
+  generatedAt: string;
+  total: number;
+  byMilestone: BreachGroup[];
+  byTeam: BreachGroup[];
+  byOrderType: BreachGroup[];
 }
 
 export interface AttentionResponse {

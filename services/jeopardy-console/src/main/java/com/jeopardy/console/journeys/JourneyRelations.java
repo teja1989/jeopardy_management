@@ -5,8 +5,8 @@ import java.util.Locale;
 /**
  * Single vocabulary for entity relationships.
  *
- * <p>Adapters configure link names such as {@code TRIGGERED_BY_ORDER} or {@code CHANGE_ORDER_OF}, while the Flink
- * PostgreSQL sink normalises them to the {@code entity_relationships.relation_type} CHECK values
+ * <p>Adapters configure link names such as {@code TRIGGERED_BY_ORDER} or {@code CHANGE_ORDER_OF}, while older
+ * data (the Flink pipeline) stored them normalised to the relation types
  * ({@code PARENT_CHILD, INTERNAL_TRIGGERED, BUNDLED_FEATURE, CHANGE_ORDER, DEPENDENCY}). Every reader must accept
  * both, otherwise links written by the pipeline are silently ignored (previously only {@code BUNDLED_FEATURE}
  * companions were recognised).

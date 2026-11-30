@@ -43,6 +43,7 @@ public class AnomalyDetectors {
     private final MongoCollection<Document> outbox;
     private final MongoCollection<Document> lanes;
     private final MongoCollection<Document> laneStats;
+    private final com.jeopardy.console.breaches.BreachCounts breaches;
 
     public AnomalyDetectors(MongoDatabase db) {
         this.views = db.getCollection("entity_views");
@@ -51,6 +52,7 @@ public class AnomalyDetectors {
         this.outbox = db.getCollection("outbox");
         this.lanes = db.getCollection("topic_lanes");
         this.laneStats = db.getCollection("lane_stats");
+        this.breaches = new com.jeopardy.console.breaches.BreachCounts(db, "UNASSIGNED");
     }
 
     public Finding evaluate(AnomalyRule rule, Instant now) {
@@ -63,6 +65,7 @@ public class AnomalyDetectors {
             case AnomalyRule.OUTBOX_BACKLOG -> outboxBacklog(rule, now);
             case AnomalyRule.SOURCE_SILENT -> sourceSilent(rule, now);
             case AnomalyRule.CUSTOM_COUNT -> custom(rule, now);
+            case AnomalyRule.BREACHED_OPEN -> breachedOpen(rule);
             default -> new Finding(rule, null, 0, 0, List.of(), "unknown rule kind");
         };
     }
@@ -126,6 +129,22 @@ public class AnomalyDetectors {
         return of(r, total, total, subjects, total + " stuck past their milestone's SLA");
     }
 
+    /** 005/FR-077: the measure is the largest count for one milestone, so one bad step is not hidden by many quiet ones. */
+    private Finding breachedOpen(AnomalyRule r) {
+        com.jeopardy.console.breaches.BreachCounts.Counts c = breaches.open();
+        List<Subject> subjects = new ArrayList<>();
+        for (com.jeopardy.console.breaches.BreachCounts.Group g : c.byMilestone()) {
+            if (subjects.size() < MAX_SUBJECTS) {
+                subjects.add(new Subject("MILESTONE", g.key(), g.label() + ": " + g.count() + " breached and still open"
+                        + (g.oldestBreachedAt() != null ? ", oldest since " + g.oldestBreachedAt() : "")));
+            }
+        }
+        long worst = c.byMilestone().isEmpty() ? 0 : c.byMilestone().get(0).count();
+        String detail = c.total() + " milestones breached and still open"
+                + (c.byMilestone().isEmpty() ? "" : "; most at " + c.byMilestone().get(0).label() + " (" + worst + ")");
+        return of(r, worst, c.total(), subjects, detail);
+    }
+
     private Finding notStarted(AnomalyRule r, Instant now) {
         Instant cutoff = now.minus(Duration.ofMinutes((long) r.param("afterMinutes", 30)));
         Instant lookback = now.minus(Duration.ofHours((long) r.param("lookbackHours", 24)));
@@ -172,6 +191,14 @@ public class AnomalyDetectors {
         List<Bson> ms = new ArrayList<>();
         eq(ms, "templateId", f.get("milestoneTemplateId"));
         eq(ms, "status", f.get("milestoneStatus"));
+        Object outcome = f.get("slaOutcome");
+        if (outcome != null && !String.valueOf(outcome).isBlank()) {
+            String o = String.valueOf(outcome).trim().toUpperCase(java.util.Locale.ROOT);
+            if (!o.equals("BREACHED_OPEN") && !o.equals("COMPLETED_LATE")) {
+                throw new IllegalArgumentException("slaOutcome must be BREACHED_OPEN or COMPLETED_LATE");
+            }
+            ms.add(Filters.eq("slaOutcome", o));
+        }
         if (!ms.isEmpty()) {
             and.add(Filters.elemMatch("milestones", Filters.and(ms)));
         }

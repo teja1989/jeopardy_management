@@ -12,5 +12,9 @@ public record MatchedMilestoneDto(
         String displayName,
         String status,
         Instant slaBreachAt,
-        String lastErrorCode
+        String lastErrorCode,
+        /** BREACHED_OPEN, COMPLETED_LATE or null (004/FR-046) */
+        String slaOutcome,
+        /** how long after its breach deadline it completed, when completed late */
+        Long lateByMs
 ) {}

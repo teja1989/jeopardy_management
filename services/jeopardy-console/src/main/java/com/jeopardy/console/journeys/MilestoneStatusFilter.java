@@ -22,7 +22,11 @@ public enum MilestoneStatusFilter {
     COMPLETED("status = 'COMPLETED'"),
     PENDING("status = 'PENDING'"),
     SKIPPED("status = 'SKIPPED'"),
-    CANCELLED("status = 'CANCELLED'");
+    CANCELLED("status = 'CANCELLED'"),
+    /** 005/FR-076: hard-max deadline passed, still running. */
+    BREACHED_OPEN("slaOutcome = 'BREACHED_OPEN'"),
+    /** 005/FR-076: completed after its hard-max deadline. */
+    COMPLETED_LATE("slaOutcome = 'COMPLETED_LATE'");
 
     private static final Pattern SAFE_ALIAS_PATTERN = Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_]{0,15}$");
 
@@ -47,8 +51,13 @@ public enum MilestoneStatusFilter {
             throw new IllegalArgumentException(
                     "Invalid milestoneStatus '" + raw
                             + "': expected ANY, ACTIVE, ATTENTION, IN_PROGRESS, WARNING, JEOPARDY, "
-                            + "IN_FALLOUT, BREACHED, PAUSED, COMPLETED, PENDING, SKIPPED, or CANCELLED");
+                            + "IN_FALLOUT, BREACHED, PAUSED, COMPLETED, PENDING, SKIPPED, CANCELLED, BREACHED_OPEN or COMPLETED_LATE");
         }
+    }
+
+    /** The SLA outcome this filter selects (004/FR-046), or null when it filters on status. */
+    public String slaOutcome() {
+        return this == BREACHED_OPEN || this == COMPLETED_LATE ? name() : null;
     }
 
     /** Returns {@code true} when no milestone status restriction applies ({@link #ANY}). */

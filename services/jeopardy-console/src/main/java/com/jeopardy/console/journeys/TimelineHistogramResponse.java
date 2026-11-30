@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Time-bucketed order volume & health histogram powering the interactive
- * Calendar Timeline bar chart in Order Tracker (pure PostgreSQL partition-pruned).
+ * Calendar Timeline bar chart in Order Tracker (MongoDB, no ClickHouse).
  */
 public record TimelineHistogramResponse(
         Instant from,

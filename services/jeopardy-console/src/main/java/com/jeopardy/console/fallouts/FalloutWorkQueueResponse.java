@@ -59,7 +59,7 @@ public record FalloutWorkQueueResponse(
     public record Facet(String value, String label, long openCount) {
     }
 
-    /** Per-queue load and resolution speed, computed from PostgreSQL (no ClickHouse dependency). */
+    /** Per-queue load and resolution speed, computed from MongoDB (no ClickHouse dependency). */
     public record QueueStats(
             String assignedQueue,
             String displayName,

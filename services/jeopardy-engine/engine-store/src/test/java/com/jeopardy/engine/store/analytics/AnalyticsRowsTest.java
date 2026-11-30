@@ -42,6 +42,8 @@ class AnalyticsRowsTest {
         m.setEntityKey("ORD-1:ITM-1");
         m.setMilestoneId("S2");
         m.setMilestoneStatus("BREACHED");
+        m.setHasJeopardyAlert(true);
+        m.setAlertReasonCode("SLA_BREACHED");
         m.setEmitTelemetry(true);
         m.setHasFalloutUpdate(true);
         m.setFalloutId("FLT-1");
@@ -62,5 +64,46 @@ class AnalyticsRowsTest {
         m.setHasFalloutUpdate(false);
         assertThat(AnalyticsRows.milestone(m, 0)).isNull();
         assertThat(AnalyticsRows.fallout(m, null, 0)).isNull();
+    }
+
+    @Test
+    @DisplayName("004/FR-047 one breach row per breach, decided by the timer or a late completion; a sibling's breach never marks this milestone; the outcome and lateness ride on every row")
+    void breachRowsDescribeTheirOwnMilestone() {
+        EntityMutation sibling = new EntityMutation(); // this milestone completed in time while another one of the order breached
+        sibling.setEntityKey("ORD-1:ITM-1");
+        sibling.setMilestoneId("S3");
+        sibling.setMilestoneStatus("COMPLETED");
+        sibling.setJeopardySeverity("BREACHED");
+        sibling.setEmitTelemetry(true);
+        Map<String, Object> r = AnalyticsRows.milestone(sibling, 0);
+        assertThat(r.get("is_breached")).isEqualTo(0);
+        assertThat(r.get("breach_outcome")).isEqualTo("NONE");
+
+        EntityMutation late = new EntityMutation(); // completion after the deadline, no timer fired
+        late.setEntityKey("ORD-1:ITM-1");
+        late.setMilestoneId("S2");
+        late.setMilestoneStatus("COMPLETED");
+        late.setMilestoneBreached(true);
+        late.setHasJeopardyAlert(true);
+        late.setAlertReasonCode("COMPLETED_AFTER_BREACH");
+        late.setSlaBreachAtMs(1_000L);
+        late.setCompletedAtMs(121_000L);
+        late.setEmitTelemetry(true);
+        r = AnalyticsRows.milestone(late, 0);
+        assertThat(r.get("is_breached")).isEqualTo(1);
+        assertThat(r.get("breach_outcome")).isEqualTo("COMPLETED_LATE");
+        assertThat(r.get("late_by_ms")).isEqualTo(120_000L);
+
+        EntityMutation afterTimer = new EntityMutation(); // completion of a milestone the timer already breached
+        afterTimer.setEntityKey("ORD-1:ITM-1");
+        afterTimer.setMilestoneId("S4");
+        afterTimer.setMilestoneStatus("COMPLETED");
+        afterTimer.setMilestoneBreached(true);
+        afterTimer.setSlaBreachAtMs(1_000L);
+        afterTimer.setCompletedAtMs(61_000L);
+        afterTimer.setEmitTelemetry(true);
+        r = AnalyticsRows.milestone(afterTimer, 0);
+        assertThat(r.get("is_breached")).as("the breach was counted on the timer's row").isEqualTo(0);
+        assertThat(r.get("breach_outcome")).isEqualTo("COMPLETED_LATE");
     }
 }

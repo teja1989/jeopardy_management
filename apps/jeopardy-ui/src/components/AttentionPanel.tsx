@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
-import { acknowledgeAnomaly, getAttention } from '../api/client';
-import type { AnomalyDto, AttentionResponse } from '../api/types';
+import { acknowledgeAnomaly, getAttention, getOpenBreaches } from '../api/client';
+import type { AnomalyDto, AttentionResponse, BreachGroup, OpenBreachesResponse } from '../api/types';
 
 const POLL_MS = 30_000;
 
@@ -10,7 +10,63 @@ export interface AttentionPanelProps {
   onOpenEntity: (entityKey: string) => void;
   /** WRITE or ADMIN: may acknowledge. */
   canAcknowledge: boolean;
+  /** Opens Orders filtered to milestones breached and still open, optionally one milestone (005/FR-076). */
+  onInspectBreaches?: (milestone?: string) => void;
 }
+
+const BreachList: React.FC<{ title: string; groups: BreachGroup[]; onPick?: (g: BreachGroup) => void }> = ({ title, groups, onPick }) => (
+  <div className="min-w-0">
+    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">{title}</div>
+    {groups.length === 0 ? (
+      <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">None</div>
+    ) : (
+      <ul className="space-y-0.5">
+        {groups.slice(0, 5).map((g) => (
+          <li key={g.key} className="flex items-baseline gap-2 text-xs">
+            {onPick ? (
+              <button type="button" onClick={() => onPick(g)} className="truncate text-left text-[#1967D2] dark:text-[#8AB4F8] hover:underline">
+                {g.label}
+              </button>
+            ) : (
+              <span className="truncate">{g.label}</span>
+            )}
+            <span className="ml-auto font-semibold tabular-nums">{g.count}</span>
+            <span className="w-20 shrink-0 text-right text-[10px] text-[#5F6368] dark:text-[#9AA0A6]" title="Oldest overdue">
+              {g.oldestBreachedAt ? elapsed(g.oldestBreachedAt) : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+);
+
+/** Live count of milestones breached and still open, by milestone, team and order type (005/FR-076). */
+export const OpenBreachesCard: React.FC<{ data: OpenBreachesResponse | null; onInspect?: (milestone?: string) => void }> = ({ data, onInspect }) => {
+  if (!data) return null;
+  return (
+    <div className="mt-3 rounded-2xl border border-[#E0E6F0] dark:border-[#333639] bg-[#F8FAFD] dark:bg-[#131314] p-3">
+      <div className="mb-2 flex items-center gap-2 text-xs">
+        <span className="font-semibold">Breached and still open</span>
+        <span className={`rounded-full px-2 py-0.5 font-semibold tabular-nums ${data.total > 0 ? 'bg-[#FCE8E6] text-[#C5221F] dark:bg-[#3C1919] dark:text-[#F28B82]' : 'bg-[#E6F4EA] text-[#137333] dark:bg-[#0F2E1A] dark:text-[#81C995]'}`}>
+          {data.total}
+        </span>
+        {onInspect && data.total > 0 && (
+          <button type="button" onClick={() => onInspect()} className="ml-auto text-[11px] text-[#1967D2] dark:text-[#8AB4F8] hover:underline">
+            View orders
+          </button>
+        )}
+      </div>
+      {data.total > 0 && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <BreachList title="By milestone" groups={data.byMilestone} onPick={onInspect ? (g) => onInspect(g.key) : undefined} />
+          <BreachList title="By team" groups={data.byTeam} />
+          <BreachList title="By order type" groups={data.byOrderType} />
+        </div>
+      )}
+    </div>
+  );
+};
 
 /** Elapsed time, e.g. "under a minute", "12 min", "3.5 h", "2 d". */
 export function elapsed(iso: string | null | undefined): string {
@@ -30,8 +86,9 @@ function measureLabel(a: AnomalyDto): string {
 /**
  * What needs attention now (spec 005, FR-075): open anomalies, HIGH first. Refreshes every 30 s without a reload.
  */
-export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, canAcknowledge }) => {
+export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, canAcknowledge, onInspectBreaches }) => {
   const [data, setData] = useState<AttentionResponse | null>(null);
+  const [breaches, setBreaches] = useState<OpenBreachesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -40,7 +97,9 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, ca
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await getAttention());
+      const [attention, open] = await Promise.all([getAttention(), getOpenBreaches().catch(() => null)]);
+      setData(attention);
+      setBreaches(open);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load attention items');
@@ -105,6 +164,8 @@ export const AttentionPanel: React.FC<AttentionPanelProps> = ({ onOpenEntity, ca
           {error}
         </p>
       )}
+
+      <OpenBreachesCard data={breaches} onInspect={onInspectBreaches} />
 
       {allClear && (
         <div className="mt-4 flex items-center gap-2 text-sm text-[#137333] dark:text-[#81C995]">

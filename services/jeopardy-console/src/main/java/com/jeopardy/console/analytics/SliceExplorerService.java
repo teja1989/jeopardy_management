@@ -33,8 +33,7 @@ import org.springframework.stereotype.Service;
 /**
  * Zero-Extra-Storage Multi-Dimension Slice-and-Dice & Facets Service.
  *
- * <p>Uses existing partitioned PostgreSQL {@code tracked_entities} indexes (with partition
- * pruning on {@code created_at >= :from AND created_at <= :to}) + columnar ClickHouse
+ * <p>Uses MongoDB {@code entity_views} indexes (filtered on {@code createdAt} between from and to) + columnar ClickHouse
  * {@code milestone_telemetry} (reading only the single projected dimension column +
  * {@code duration_ms}) to slice by ANY field without duplicating tables or inflating storage.
  */
@@ -48,7 +47,7 @@ public class SliceExplorerService {
     private static final long CH_QUERY_TIMEOUT_MS = 2_500L;
     private static final AtomicInteger THREAD_SEQ = new AtomicInteger(1);
 
-    /** Strict allowlist of native PostgreSQL/ClickHouse columns safe for dynamic GROUP BY. */
+    /** Strict allowlist of native MongoDB/ClickHouse columns safe for dynamic GROUP BY. */
     private static final Set<String> NATIVE_SLICE_COLUMNS = Set.of(
             "order_type",
             "item_type",

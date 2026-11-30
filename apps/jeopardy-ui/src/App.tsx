@@ -649,7 +649,13 @@ export const App: React.FC = () => {
             ) : (<>
             {workspace === 'overview' && (
               <div className="mb-5">
-                <AttentionPanel onOpenEntity={openEntity} canAcknowledge={canMoveFallouts} />
+                <AttentionPanel
+                  onOpenEntity={openEntity}
+                  canAcknowledge={canMoveFallouts}
+                  onInspectBreaches={(milestone) =>
+                    handleInspectOrders({ milestone, milestoneStatus: 'BREACHED_OPEN' })
+                  }
+                />
               </div>
             )}
             {workspace === 'overview' && !hasFeature('analytics') && <ComingSoon title="Overview dashboards" />}

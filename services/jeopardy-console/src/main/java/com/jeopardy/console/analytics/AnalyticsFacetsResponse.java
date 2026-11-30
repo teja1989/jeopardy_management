@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Cached live facet values discovered from PostgreSQL so Overview & Order Tracker
+ * Cached live facet values discovered from MongoDB so Overview & Order Tracker
  * filter dropdowns and Slice &amp; Dice chips automatically adapt to whichever native
  * columns and custom JSONB dimensions actually exist in your events (zero hardcoding).
  */

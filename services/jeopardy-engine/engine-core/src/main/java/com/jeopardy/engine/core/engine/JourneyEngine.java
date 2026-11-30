@@ -320,6 +320,7 @@ public final class JourneyEngine {
 
                 boolean changed = false;
                 boolean emitTelemetry = false;
+                boolean lateBreach = false;
 
                 // Start trigger -> PENDING -> IN_PROGRESS (idempotent: never regress COMPLETED)
                 if (matchedStart && "PENDING".equals(ms.getStatus())) {
@@ -376,6 +377,10 @@ public final class JourneyEngine {
                     }
                     ms.setCompletedAtMs(eventTimeMs);
                     ms.setStatus("COMPLETED");
+                    lateBreach = settleOutcome(ms);
+                    if (lateBreach) {
+                        ensureCaseId(state, ms, eventTimeMs);
+                    }
                     long durationMs = Math.max(
                             0L,
                             eventTimeMs - ms.getStartedAtMs() - ms.getPausedDurationMs());
@@ -408,8 +413,10 @@ public final class JourneyEngine {
                         if (ms.isTerminalMilestone() && "COMPLETED".equals(state.getEntityStatus())) {
                             state.setClosedAtMs(at);
                         }
+                        settleOutcome(ms); // earlier completion: can only clear a breach, never add one
                         changed = true;
-                        emitTelemetry = true;
+                        // 004/FR-047: the completion was already written to analytics; a second row would count it twice
+                        emitTelemetry = false;
                     }
                 }
 
@@ -419,11 +426,14 @@ public final class JourneyEngine {
                             state,
                             ms,
                             emitTelemetry,
-                            false,
-                            null,
-                            null,
+                            lateBreach,
+                            lateBreach ? REASON_COMPLETED_AFTER_BREACH : null,
+                            lateBreach ? completedLateMessage(ms) : null,
                             "MILESTONE_UPDATED",
                             event.getRelatedLinks());
+                    if (lateBreach) {
+                        mutation.setAlertPagingSuppressed(true); // recorded and audited; the work is done, nobody is paged
+                    }
                     emitted.add(mutation);
                 }
             }
@@ -537,6 +547,8 @@ public final class JourneyEngine {
                 ms.setBreachTimerTs(null);
                 if (!"BREACHED".equals(ms.getStatus())) {
                     ms.setStatus("BREACHED");
+                    ms.setBreached(true);
+                    ms.setBreachedAtMs(ms.getSlaBreachAtMs() != null ? ms.getSlaBreachAtMs() : timestamp);
                     ms.setBreachProbability(1.0);
                     reasonCode = "SLA_BREACHED";
                     alertMsg = "Milestone '" + ms.getDisplayName() + "' BREACHED hardMax SLA threshold";
@@ -1134,6 +1146,7 @@ public final class JourneyEngine {
                         }
                         targetMs.setCompletedAtMs(eventTimeMs);
                         targetMs.setStatus("COMPLETED");
+                        settleOutcome(targetMs);
                         targetMs.setDurationMs(Math.max(0L, eventTimeMs - targetMs.getStartedAtMs() - targetMs.getPausedDurationMs()));
                         targetMs.setLastEventTimeMs(Math.max(targetMs.getLastEventTimeMs(), eventTimeMs));
                         cancelMilestoneTimers(targetMs, timerService);
@@ -1866,6 +1879,10 @@ public final class JourneyEngine {
             }
             ms.setCompletedAtMs(closeAt);
             ms.setStatus("COMPLETED");
+            boolean late = settleOutcome(ms);
+            if (late) {
+                ensureCaseId(state, ms, closeAt);
+            }
             ms.setDurationMs(Math.max(0L, closeAt - ms.getStartedAtMs() - ms.getPausedDurationMs()));
             ms.setLastEventTimeMs(Math.max(ms.getLastEventTimeMs(), closeAt));
             cancelMilestoneTimers(ms, ctx.timerService());
@@ -1875,7 +1892,12 @@ public final class JourneyEngine {
             state.getAttributes().remove(PENDING_CLOSE_AT);
             state.getAttributes().remove(PENDING_CLOSE_EVENT);
             recomputeEntityRollup(state);
-            return buildMutation(state, ms, true, false, null, null, "MILESTONE_UPDATED", event.getRelatedLinks());
+            EntityMutation m = buildMutation(state, ms, true, late, late ? REASON_COMPLETED_AFTER_BREACH : null,
+                    late ? completedLateMessage(ms) : null, "MILESTONE_UPDATED", event.getRelatedLinks());
+            if (late) {
+                m.setAlertPagingSuppressed(true);
+            }
+            return m;
         }
         return null;
     }
@@ -2055,6 +2077,8 @@ public final class JourneyEngine {
             m.setRetryCount(ms.getRetryCount());
             m.setLastErrorCode(ms.getLastErrorCode());
             m.setDurationMs(ms.getDurationMs());
+            m.setMilestoneBreached(isBreached(ms));
+            m.setBreachedAtMs(ms.getBreachedAtMs());
             if (hasJeopardyAlert) {
                 m.setCaseId(ms.getCaseId());
             }
@@ -2100,6 +2124,39 @@ public final class JourneyEngine {
             ms.setHardMaxMs(step.getEffectiveSla().getHardMaxMs());
         }
         return ms;
+    }
+
+    /** Case reason for a breach decided by a completion that arrived after the deadline (004/FR-046). */
+    public static final String REASON_COMPLETED_AFTER_BREACH = "COMPLETED_AFTER_BREACH";
+
+    /**
+     * Decides a completed milestone's SLA outcome in event time (004/FR-046): breached exactly when it completed after
+     * its hard-max deadline, whichever arrived first, the breach timer or the completion.
+     *
+     * @return true when this call newly records a breach (the completion came first; nobody was told yet)
+     */
+    static boolean settleOutcome(MilestoneState ms) {
+        Long done = ms.getCompletedAtMs();
+        Long due = ms.getSlaBreachAtMs();
+        if (done == null || due == null) {
+            return false;
+        }
+        boolean late = done > due;
+        boolean newly = late && !ms.isBreached();
+        ms.setBreached(late);
+        ms.setBreachedAtMs(late ? due : null);
+        return newly;
+    }
+
+    /** Breached now or completed late; a milestone stored before 004/FR-046 only has the BREACHED status. */
+    static boolean isBreached(MilestoneState ms) {
+        return ms.isBreached() || "BREACHED".equals(ms.getStatus());
+    }
+
+    private static String completedLateMessage(MilestoneState ms) {
+        long late = ms.getCompletedAtMs() - ms.getSlaBreachAtMs();
+        return "Milestone '" + ms.getDisplayName() + "' completed " + Math.max(1L, late / 60_000L)
+                + " min after its breach deadline";
     }
 
     private static void ensureCaseId(EntityState state, MilestoneState ms, long nowMs) {
