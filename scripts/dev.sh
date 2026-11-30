@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Jeopardy local developer script (spec 002). One entry point for the local stack.
+# Jeopardy local developer script (specs 002 and 003). One entry point for the local stack.
 #
 #   ./scripts/dev.sh doctor            check prerequisites and free ports
 #   ./scripts/dev.sh up [--tools|--bi] start Kafka, MongoDB (+schema), ClickHouse, Postgres; create topics
@@ -10,6 +10,9 @@
 #   ./scripts/dev.sh build             build the Java modules (no tests)
 #   ./scripts/dev.sh test [quick|all]  quick: engine-core + UI unit tests; all: every suite (needs Docker)
 #   ./scripts/dev.sh bench [seconds]   short MongoDB latency benchmark against the local replica set
+#   ./scripts/dev.sh lanes             publish config/ adapters and apply config/lanes.local.json
+#   ./scripts/dev.sh processor         run jeopardy-event-processor on :8081 (spec 003)
+#   ./scripts/dev.sh produce           send the synthetic OMS samples (samples/oms) to the source topics
 #   ./scripts/dev.sh api               run the current API on :8080 (Postgres-backed until spec 005)
 #   ./scripts/dev.sh ui                run the React UI dev server on :5173
 #   ./scripts/dev.sh logs [service]    follow container logs
@@ -28,6 +31,7 @@ KAFKA_LOCAL="${KAFKA_LOCAL:-localhost:29092}"
 MONGO_LOCAL_URI="${MONGO_LOCAL_URI:-mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}"
 TOOLS_JAR="tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar"
 API_JAR="services/jeopardy-api/target/jeopardy-api-0.1.0-SNAPSHOT.jar"
+PROCESSOR_JAR="services/jeopardy-engine/event-processor/target/event-processor-0.1.0-SNAPSHOT.jar"
 CORE_SERVICES=(kafka kafka-init mongo mongo-init clickhouse postgres db-migrate)
 
 if [ -t 1 ]; then
@@ -211,7 +215,7 @@ cmd_status() {
 
 cmd_build() {
   step "Building Java modules (tests skipped)"
-  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-api -am package -DskipTests
+  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-api -am package -DskipTests
   ok "built"
 }
 
@@ -250,6 +254,41 @@ cmd_bench() {
     --threads=8 --journeys=2000 --cleanup=true
 }
 
+cmd_lanes() {
+  ensure_tools_jar
+  step "Publishing adapters and workflows from config/"
+  MONGODB_URI="$MONGO_LOCAL_URI" java -jar "$TOOLS_JAR" config publish --dir=config --actor=local-dev | sed 's/^/  /'
+  step "Applying config/lanes.local.json"
+  MONGODB_URI="$MONGO_LOCAL_URI" java -jar "$TOOLS_JAR" lanes apply --file=config/lanes.local.json --actor=local-dev | sed 's/^/  /'
+}
+
+cmd_processor() {
+  [ -f "$PROCESSOR_JAR" ] || { step "Building the event processor"; mvn -B -q -f pom.xml -pl services/jeopardy-engine/event-processor -am package -DskipTests; }
+  step "Event processor on http://localhost:8081 (actuator user ops / local-only password 'local')"
+  MONGODB_URI="$MONGO_LOCAL_URI" \
+  KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
+  CLICKHOUSE_URL="${CLICKHOUSE_URL:-http://localhost:8123}" \
+  CLICKHOUSE_USER="${CLICKHOUSE_USER:-jeopardy}" \
+  CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-jeopardy}" \
+  ACTUATOR_PASSWORD="${ACTUATOR_PASSWORD:-local}" \
+    exec java -jar "$PROCESSOR_JAR"
+}
+
+cmd_produce() {
+  step "Sending samples/oms/*.json to the local source topics"
+  python3 - "$ROOT/samples/oms" <<'PY' | while IFS=$'\t' read -r topic line; do
+import json, pathlib, sys
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
+    s = json.loads(f.read_text())
+    value = s["payloadRaw"] if "payloadRaw" in s else json.dumps(s["payload"], separators=(",", ":"))
+    print(s["topic"] + "\t" + value)
+PY
+    printf '%s\n' "$line" | docker exec -i jeopardy-kafka /opt/kafka/bin/kafka-console-producer.sh \
+      --bootstrap-server localhost:9092 --topic "$topic" >/dev/null
+    ok "$topic"
+  done
+}
+
 cmd_api() {
   [ -f "$API_JAR" ] || { step "Building the API"; mvn -B -q -f pom.xml -pl services/jeopardy-api -am package -DskipTests; }
   step "API on http://localhost:8080 (admin / admin123 locally)"
@@ -282,7 +321,7 @@ cmd_reset() {
   compose --profile tools --profile bi down -v
 }
 
-usage() { sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'; }
 
 main() {
   local cmd="${1:-help}"
@@ -296,6 +335,9 @@ main() {
     build) cmd_build "$@" ;;
     test) cmd_test "$@" ;;
     bench) cmd_bench "$@" ;;
+    lanes) cmd_lanes "$@" ;;
+    processor) cmd_processor "$@" ;;
+    produce) cmd_produce "$@" ;;
     api) cmd_api "$@" ;;
     ui) cmd_ui "$@" ;;
     logs) cmd_logs "$@" ;;

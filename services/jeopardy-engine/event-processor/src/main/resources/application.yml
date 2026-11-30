@@ -1,0 +1,82 @@
+# jeopardy-event-processor (spec 003). Lanes are NOT configured here: they live in MongoDB (topic_lanes) and are
+# managed with `platform-tools lanes apply`. Secrets come from Vault (VAULT_ENABLED=true) or the environment.
+spring:
+  application:
+    name: jeopardy-event-processor
+  config:
+    import: "optional:vault://"
+  cloud:
+    vault:
+      enabled: ${VAULT_ENABLED:false}
+      uri: ${VAULT_ADDR:https://vault.invalid}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID:}
+        secret-id: ${VAULT_SECRET_ID:}
+      kv:
+        enabled: true
+        backend: secret
+        # secret/jeopardy/<env>/{kafka,clickhouse,event-processor} (deploy/vault/README.md)
+        default-context: jeopardy/${JEOPARDY_ENV:local}/event-processor
+        application-name: jeopardy/${JEOPARDY_ENV:local}/kafka,jeopardy/${JEOPARDY_ENV:local}/clickhouse,jeopardy/${JEOPARDY_ENV:local}/event-processor
+        profile-separator: "-"
+
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+
+jeopardy:
+  processor:
+    instance-id: ${CF_INSTANCE_GUID:${HOSTNAME:local}}
+    lane-refresh: ${LANE_REFRESH:30s}
+    bundle-refresh: ${BUNDLE_REFRESH:30s}
+    max-canonical-bytes: 900000
+    mongo:
+      uri: ${MONGODB_URI:${mongodb-uri:mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}}
+      database: ${MONGODB_DATABASE:jeopardy}
+    kafka:
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:${bootstrap-servers:localhost:29092}}
+      journey-topic: jeopardy.journey-events.v1
+      group-prefix: ${KAFKA_GROUP_PREFIX:jeopardy-ep-}
+      ack-timeout: 60s
+    correlation:
+      interval: 1s
+      lease: 60s
+      batch-size: 200
+      max-depth: 6
+      cache-size: 500000
+      cache-ttl: 6h
+    archive:
+      enabled: ${ARCHIVE_ENABLED:true}
+      url: ${CLICKHOUSE_URL:${url:http://localhost:8123}}
+      username: ${CLICKHOUSE_USER:${username:jeopardy}}
+      password: ${CLICKHOUSE_PASSWORD:${password:}}
+      database: jeopardy
+      timeout: 10s
+      queue-batches: 256
+      cool-down: 10s
+      catch-up-interval: 30s
+      quiet-period: 10m
+      gap-lease: 5m
+      chunk-rows: 1000
+      max-gaps-per-run: 10
+    actuator:
+      username: ${ACTUATOR_USERNAME:ops}
+      password: ${ACTUATOR_PASSWORD:${actuator-password:}}
+
+# KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* are read by jeopardy-kafka-tls (spec 001). From Vault, the MSK CA PEM:
+KAFKA_SSL_TRUSTSTORE_CERTIFICATES: ${truststore-pem:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics,lanes
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: jeopardy-event-processor

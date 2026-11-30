@@ -18,7 +18,7 @@ import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * Command line for spec 001.
+ * Command line for specs 001 and 003.
  * <pre>
  *   platform-tools bench  [--threads=32 --duration=60 --warmup=10 --rate=250 --journeys=50000
  *                          --event-bytes=1024 --duplicate-ratio=0.01 --p99-budget-ms=50
@@ -48,8 +48,11 @@ public final class PlatformTools {
             err.println(usage());
             return USAGE;
         }
-        Map<String, String> flags = parseFlags(args);
         try {
+            if (List.of("lanes", "config", "archive").contains(args[0])) {
+                return ops(args, out, err, env);
+            }
+            Map<String, String> flags = parseFlags(args);
             return switch (args[0]) {
                 case "bench" -> bench(flags, out, err, env);
                 case "topics" -> topics(flags, out, err, env);
@@ -61,6 +64,9 @@ public final class PlatformTools {
         } catch (IllegalArgumentException | IllegalStateException e) {
             err.println("ERROR: " + e.getMessage());
             return USAGE;
+        } catch (Exception e) {
+            err.println("ERROR: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            return FAILED;
         }
     }
 
@@ -134,9 +140,69 @@ public final class PlatformTools {
         }
     }
 
+    /** Spec 003: {@code lanes|config|archive <subcommand> --flags}. MongoDB from MONGODB_URI (+ MONGODB_DATABASE). */
+    private static int ops(String[] args, PrintStream out, PrintStream err, java.util.function.Function<String, String> env)
+            throws Exception {
+        if (args.length < 2) {
+            err.println(usage());
+            return USAGE;
+        }
+        String sub = args[1];
+        Map<String, String> flags = parseFlags(args, 2);
+        String uri = env.apply("MONGODB_URI");
+        if (uri == null || uri.isBlank()) {
+            throw new IllegalArgumentException("Set MONGODB_URI (the event processor's MongoDB user)");
+        }
+        String database = java.util.Objects.requireNonNullElse(env.apply("MONGODB_DATABASE"), "jeopardy");
+        String actor = flags.getOrDefault("actor", java.util.Objects.requireNonNullElse(env.apply("USER"), "platform-tools"));
+        java.util.function.Supplier<Admin> kafka = () -> {
+            String bootstrap = flags.getOrDefault("bootstrap", env.apply("KAFKA_BOOTSTRAP_SERVERS"));
+            if (bootstrap == null || bootstrap.isBlank()) {
+                throw new IllegalArgumentException("Set KAFKA_BOOTSTRAP_SERVERS or --bootstrap=host:port");
+            }
+            Properties props = KafkaTlsSettings.resolve(KafkaTlsSettings.FALLBACK_PREFIX, env).applyTo(new Properties());
+            props.setProperty(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
+            props.setProperty(AdminClientConfig.CLIENT_ID_CONFIG, "jeopardy-platform-tools");
+            return Admin.create(props);
+        };
+        try (com.mongodb.client.MongoClient client = com.mongodb.client.MongoClients.create(uri)) {
+            com.jeopardy.platform.ops.OpsCommands ops = new com.jeopardy.platform.ops.OpsCommands(
+                    client.getDatabase(database), kafka, out, actor);
+            String cmd = args[0] + " " + sub;
+            return switch (cmd) {
+                case "lanes apply" -> ops.lanesApply(Path.of(required(flags, "file")), flags.containsKey("dry-run"),
+                        flags.containsKey("prune"));
+                case "lanes list" -> ops.lanesList();
+                case "lanes report" -> ops.lanesReport(required(flags, "lane"));
+                case "lanes acl-request" -> ops.lanesAclRequest(Path.of(required(flags, "file")),
+                        flags.getOrDefault("principal", "<event-processor principal>"),
+                        flags.getOrDefault("group-prefix", "jeopardy-ep-"));
+                case "config publish" -> ops.configPublish(Path.of(flags.getOrDefault("dir", "config")), flags.containsKey("dry-run"));
+                case "archive status" -> ops.archiveStatus();
+                case "archive backfill" -> ops.archiveBackfill(flags);
+                default -> {
+                    err.println("Unknown command \"" + cmd + "\".\n" + usage());
+                    yield USAGE;
+                }
+            };
+        }
+    }
+
+    private static String required(Map<String, String> flags, String name) {
+        String v = flags.get(name);
+        if (v == null || v.isBlank()) {
+            throw new IllegalArgumentException("--" + name + " is required");
+        }
+        return v;
+    }
+
     static Map<String, String> parseFlags(String[] args) {
+        return parseFlags(args, 1);
+    }
+
+    static Map<String, String> parseFlags(String[] args, int start) {
         Map<String, String> flags = new HashMap<>();
-        for (int i = 1; i < args.length; i++) {
+        for (int i = start; i < args.length; i++) {
             String a = args[i];
             if (!a.startsWith("--")) {
                 throw new IllegalArgumentException("Unexpected argument \"" + a + "\". Flags look like --name=value.");
@@ -160,6 +226,13 @@ public final class PlatformTools {
                                         reads MONGODB_URI from the environment
                   platform-tools topics [--file=infra/msk/topics.json] [--dry-run] [--apply-config] [--allow-partition-increase]
                                         reads KAFKA_BOOTSTRAP_SERVERS and KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* from the environment
+                  platform-tools lanes apply --file=config/lanes.json [--dry-run] [--prune]
+                  platform-tools lanes list | lanes report --lane=ID | lanes acl-request --file=... [--principal=P]
+                  platform-tools config publish [--dir=config] [--dry-run]
+                  platform-tools archive status
+                  platform-tools archive backfill --topic=T (--partition=P --from-offset=A --to-offset=B | --from=ISO --to=ISO)
+                                        lanes/config/archive read MONGODB_URI (and MONGODB_DATABASE, default jeopardy);
+                                        archive backfill by time and archive status also use Kafka as above
                 """;
     }
 }

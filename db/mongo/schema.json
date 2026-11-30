@@ -1,6 +1,6 @@
 {
   "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
-  "version": 2,
+  "version": 3,
   "database": "jeopardy",
   "collections": [
     {
@@ -636,6 +636,207 @@
           }
         }
       ]
+    },
+    {
+      "name": "topic_lanes",
+      "indexes": [
+        {
+          "key": {
+            "topic": 1
+          },
+          "options": {
+            "unique": true
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "topic",
+            "enabled",
+            "mode",
+            "consumers",
+            "maxPollRecords",
+            "maxFetchBytes",
+            "startFrom",
+            "revision",
+            "updatedAt"
+          ],
+          "properties": {
+            "topic": {
+              "bsonType": "string"
+            },
+            "enabled": {
+              "bsonType": "bool"
+            },
+            "mode": {
+              "enum": [
+                "LIVE",
+                "SHADOW"
+              ]
+            },
+            "consumers": {
+              "bsonType": "int",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "maxPollRecords": {
+              "bsonType": "int",
+              "minimum": 1,
+              "maximum": 5000
+            },
+            "maxFetchBytes": {
+              "bsonType": "int",
+              "minimum": 1048576,
+              "maximum": 67108864
+            },
+            "startFrom": {
+              "enum": [
+                "latest",
+                "earliest"
+              ]
+            },
+            "revision": {
+              "bsonType": [
+                "int",
+                "long"
+              ]
+            },
+            "updatedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "topic_lanes_history",
+      "indexes": [
+        {
+          "key": {
+            "laneId": 1,
+            "revision": -1
+          }
+        }
+      ]
+    },
+    {
+      "name": "lane_stats",
+      "indexes": []
+    },
+    {
+      "name": "archive_progress",
+      "indexes": [
+        {
+          "key": {
+            "updatedAt": 1
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "topic",
+            "partition",
+            "archivedThrough",
+            "updatedAt"
+          ],
+          "properties": {
+            "topic": {
+              "bsonType": "string"
+            },
+            "partition": {
+              "bsonType": "int"
+            },
+            "archivedThrough": {
+              "bsonType": "long"
+            },
+            "updatedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "archive_gaps",
+      "indexes": [
+        {
+          "key": {
+            "status": 1,
+            "createdAt": 1
+          }
+        },
+        {
+          "key": {
+            "topic": 1,
+            "partition": 1,
+            "fromOffset": 1
+          }
+        },
+        {
+          "key": {
+            "doneAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 2592000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "topic",
+            "partition",
+            "fromOffset",
+            "toOffset",
+            "status",
+            "source",
+            "createdAt"
+          ],
+          "properties": {
+            "topic": {
+              "bsonType": "string"
+            },
+            "partition": {
+              "bsonType": "int"
+            },
+            "fromOffset": {
+              "bsonType": "long"
+            },
+            "toOffset": {
+              "bsonType": "long"
+            },
+            "status": {
+              "enum": [
+                "OPEN",
+                "CLAIMED",
+                "DONE",
+                "EXPIRED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "AUTO",
+                "TRAILING",
+                "MANUAL"
+              ]
+            },
+            "createdAt": {
+              "bsonType": "date"
+            },
+            "doneAt": {
+              "bsonType": "date"
+            },
+            "leaseUntil": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "schema_migrations",

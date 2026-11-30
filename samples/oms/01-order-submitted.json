@@ -1,0 +1,58 @@
+{
+  "description": "Customer order with three items: a handset with an embedded trade-in, a port-in line, and an accessory that triggers a free-insurance promo. One record fans out to six entities.",
+  "topic": "domain.order.events",
+  "payload": {
+    "eventId": "evt-ord-1001-submitted",
+    "eventTime": "2026-11-29T10:00:00Z",
+    "eventType": "ORDER_SUBMITTED",
+    "sourceSystem": "OMS",
+    "order": {
+      "orderId": "ORD-1001",
+      "orderType": "SALES_UPGRADE",
+      "status": "SUBMITTED",
+      "channel": "WEB",
+      "region": "WEST",
+      "storeId": "ONLINE",
+      "lineItemCount": 3,
+      "customer": {
+        "accountId": "ACC-77",
+        "accountType": "CONSUMER",
+        "priorityTier": "GOLD",
+        "ssn": "123-45-6789",
+        "email": "jane.doe@example.com",
+        "phoneNumber": "+1-555-0100",
+        "dateOfBirth": "1990-01-01"
+      },
+      "payment": { "cardNumber": "4111111111111111", "cvv": "123", "billingZip": "94105" },
+      "shippingAddress": { "streetLine1": "1 Market St", "city": "San Francisco" },
+      "lineItems": [
+        {
+          "lineItemId": "L1", "itemType": "HANDSET_SHIP_TO_HOME", "sku": "IPH-16-256", "deviceModel": "iPhone 16",
+          "status": "SUBMITTED", "fulfillmentMethod": "SHIP_TO_HOME",
+          "tradeIn": { "tradeInOrderId": "TI-1001", "parentLineItemId": "L1", "deviceModel": "iPhone 12",
+                       "quotedCreditUsd": 200, "returnWindowDays": 60, "returnKitCarrier": "UPS", "status": "PENDING" }
+        },
+        {
+          "lineItemId": "L2", "itemType": "PORT_IN_LINE", "status": "SUBMITTED",
+          "portIn": { "donorCarrier": "OTHERCO", "portType": "MOBILE", "mdnLast4": "0100" }
+        },
+        {
+          "lineItemId": "L3", "itemType": "ACCESSORY", "sku": "CASE-16", "status": "SUBMITTED",
+          "autoPromos": [
+            { "promoOrderId": "PRM-1001", "parentLineItemId": "L3", "promoType": "FREE_DEVICE_INSURANCE",
+              "partnerName": "SafeCo", "promoCode": "INS12", "benefitTermMonths": 12, "status": "TRIGGERED" }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": [
+    { "eventId": "evt-ord-1001-submitted|ORD-1001",    "journeyKey": "ORD-1001", "entityKey": "ORD-1001",    "entityLevel": "ORDER",      "eventType": "ORDER_SUBMITTED", "resolution": "BUSINESS_KEY" },
+    { "eventId": "evt-ord-1001-submitted|ORD-1001:L1", "journeyKey": "ORD-1001", "entityKey": "ORD-1001:L1", "entityLevel": "ORDER_ITEM", "eventType": "ORDER_SUBMITTED", "resolution": "BUSINESS_KEY" },
+    { "eventId": "evt-ord-1001-submitted|ORD-1001:L2", "journeyKey": "ORD-1001", "entityKey": "ORD-1001:L2", "entityLevel": "ORDER_ITEM", "eventType": "ORDER_SUBMITTED", "resolution": "BUSINESS_KEY" },
+    { "eventId": "evt-ord-1001-submitted|ORD-1001:L3", "journeyKey": "ORD-1001", "entityKey": "ORD-1001:L3", "entityLevel": "ORDER_ITEM", "eventType": "ORDER_SUBMITTED", "resolution": "BUSINESS_KEY" },
+    { "eventId": "evt-ord-1001-submitted|TI-1001",     "journeyKey": "TI-1001",  "entityKey": "TI-1001",     "entityLevel": "ORDER", "semanticLevel": "TRADE_IN","eventType": "ORDER_SUBMITTED", "resolution": "BUSINESS_KEY" },
+    { "eventId": "evt-ord-1001-submitted|PRM-1001",    "journeyKey": "PRM-1001", "entityKey": "PRM-1001",    "entityLevel": "ORDER", "semanticLevel": "INTERNAL_PROMO", "eventType": "ORDER_SUBMITTED", "resolution": "BUSINESS_KEY" }
+  ],
+  "redacted": ["123-45-6789", "jane.doe@example.com", "+1-555-0100", "4111111111111111", "1 Market St"]
+}

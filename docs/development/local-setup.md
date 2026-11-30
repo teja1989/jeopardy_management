@@ -52,11 +52,28 @@ MongoDB runs as a replica set because the engine uses multi-document transaction
 ## Run the apps
 
 ```bash
-./scripts/dev.sh api      # current API on http://localhost:8080, local sign-in admin / admin123
-./scripts/dev.sh ui       # React UI on http://localhost:5173, proxies /api to :8080
+./scripts/dev.sh lanes       # publish config/ (adapters, workflows) and apply config/lanes.local.json
+./scripts/dev.sh processor   # jeopardy-event-processor on http://localhost:8081 (actuator user ops / password local)
+./scripts/dev.sh produce     # send the synthetic OMS samples in samples/oms to the source topics
+./scripts/dev.sh api         # current API on http://localhost:8080, local sign-in admin / admin123
+./scripts/dev.sh ui          # React UI on http://localhost:5173, proxies /api to :8080
 ```
 
-**Transition note:** Flink was removed in spec 002, and `jeopardy-engine` arrives in spec 004. Until then, the API and UI start and work, but nothing turns new Kafka events into journeys. The event simulator in `tools/event-simulator` can still publish to the source topics, for testing the event processor once it lands in spec 003.
+**See the event processor work:**
+
+```bash
+docker exec jeopardy-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic jeopardy.journey-events.v1 --from-beginning --property print.key=true      # key = journey key
+curl -s -u ops:local localhost:8081/actuator/lanes                                    # lane states, archive queue
+java -jar tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar lanes report --lane=flowable   # needs MONGODB_URI
+```
+
+Onboarding a topic locally is the same as in an environment: add an adapter YAML under `config/adapters/`, add a
+lane to `config/lanes.local.json` (start with `"mode": "SHADOW"`), run `./scripts/dev.sh lanes`. The running processor
+picks both up within 30 seconds; check `lanes report`, then switch the lane to `LIVE` and apply again.
+
+**Transition note:** `jeopardy-engine` arrives in spec 004. Until then canonical events stop at
+`jeopardy.journey-events.v1`: nothing turns them into journeys, so the API and UI don't show new orders yet.
 
 ## Tests
 
@@ -95,6 +112,8 @@ mvn -B -f pom.xml -pl services/jeopardy-engine/engine-store -am verify
 | Integration tests say "Could not find a valid Docker environment" | Start Docker. On Docker 29+ you need Testcontainers 1.21+, which this repo already uses. |
 | MongoDB stays "unhealthy" | `./scripts/dev.sh logs mongo`. The health check also initiates the replica set on first start, which takes a few seconds. |
 | A clean slate | `./scripts/dev.sh reset --yes && ./scripts/dev.sh up` |
+| ClickHouse inserts fail with `MEMORY_LIMIT_EXCEEDED` | Fixed in spec 003 (local limit raised to 1 GB). Journeys are unaffected either way; the processor re-archives what it missed once ClickHouse accepts writes. |
+| `raw_events` has no `lane_id` / `source_offset` columns | Your ClickHouse volume predates spec 003 (the init script only runs on a new volume). Apply the idempotent changes: `grep '^ALTER TABLE jeopardy.raw_events' db/clickhouse/init.sql \| docker exec -i jeopardy-clickhouse clickhouse-client -u jeopardy --password jeopardy --multiquery` |
 
 ## Where things are
 
@@ -102,7 +121,9 @@ mvn -B -f pom.xml -pl services/jeopardy-engine/engine-store -am verify
 |---|---|
 | `services/jeopardy-engine/engine-core` | Pure journey logic: adapters, workflows, journey engine, ETA scorer |
 | `services/jeopardy-engine/engine-store` | MongoDB data access and the per-event transaction |
+| `services/jeopardy-engine/event-processor` | `jeopardy-event-processor`: lanes, journey keys, re-key publish, dead letters, raw archive |
+| `config/lanes.local.json`, `samples/oms` | Local topic lanes; synthetic OMS samples with their expected canonical events |
 | `services/jeopardy-api`, `apps/jeopardy-ui` | The current API and UI. They become `jeopardy-console` in spec 005. |
-| `tools/platform-tools` | Latency benchmark and topic provisioning |
+| `tools/platform-tools` | Latency benchmark, topic provisioning, `lanes`, `config publish`, `archive status/backfill` |
 | `db/mongo` | Schema definition and the mongosh apply/verify script |
 | `specs/` | Specs per phase; start with `specs/README.md` |

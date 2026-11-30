@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS jeopardy.raw_events
     is_noise                    UInt8 DEFAULT 0,
     error_code                  LowCardinality(String) DEFAULT '',
     payload_json                String CODEC(ZSTD(3)),
+    -- Source position (spec 003, FR-021): which lane read it, and where. Readers dedupe on
+    -- (source_topic, source_partition, source_offset): a crash or rebalance can store a row twice.
+    lane_id                     LowCardinality(String) DEFAULT '',
+    source_partition            Int32 DEFAULT -1,
+    source_offset               Int64 DEFAULT -1,
 
     INDEX idx_raw_order_id order_id TYPE bloom_filter(0.01) GRANULARITY 4,
     INDEX idx_raw_customer_id customer_id TYPE bloom_filter(0.01) GRANULARITY 4,
@@ -45,7 +50,14 @@ ENGINE = MergeTree
 PARTITION BY toYYYYMM(event_time)
 ORDER BY (entity_key, event_time, event_id)
 TTL toDateTime(event_time) + INTERVAL 180 DAY DELETE
-SETTINGS index_granularity = 8192;
+SETTINGS index_granularity = 8192, non_replicated_deduplication_window = 10000;
+
+-- Existing installs (created before spec 003): add the source position and turn on insert deduplication, so the
+-- event processor's insert_deduplication_token makes a retried insert a no-op. Idempotent.
+ALTER TABLE jeopardy.raw_events ADD COLUMN IF NOT EXISTS lane_id LowCardinality(String) DEFAULT '';
+ALTER TABLE jeopardy.raw_events ADD COLUMN IF NOT EXISTS source_partition Int32 DEFAULT -1;
+ALTER TABLE jeopardy.raw_events ADD COLUMN IF NOT EXISTS source_offset Int64 DEFAULT -1;
+ALTER TABLE jeopardy.raw_events MODIFY SETTING non_replicated_deduplication_window = 10000;
 
 
 -- -----------------------------------------------------------------------------

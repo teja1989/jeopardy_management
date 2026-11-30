@@ -121,6 +121,7 @@ class MongoSchemaScriptIntegrationTest {
         expected.put("jeopardy_cases.closedAt", 180 * day);
         expected.put("outbox.sentAt", 3 * day);
         expected.put("dead_letters.resolvedAt", 30 * day);
+        expected.put("archive_gaps.doneAt", 30 * day); // spec 003: set only when a gap is DONE or EXPIRED
         expected.put("process_registry.lastSeenAt", 120 * day);
         expected.put("replay_jobs.finishedAt", 365 * day);
         expected.put("replay_diffs.createdAt", 30 * day);

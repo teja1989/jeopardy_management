@@ -1,0 +1,20 @@
+{
+  "description": "Grandchild process (warehouse label) with no business key: only its own and its parent's process ids. Resolves through the registry to the item its parent belongs to.",
+  "topic": "flowable.activity.events",
+  "payload": {
+    "eventId": "flw-0003",
+    "eventTime": "2026-11-29T11:45:00Z",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "warehouseLabelSubBpmn",
+    "processInstanceId": "pi-label-77",
+    "parentProcessInstanceId": "pi-ship-1001-L1",
+    "activityId": "printLabel",
+    "activityName": "Print shipping label",
+    "activityType": "serviceTask",
+    "metadata": { "engineHost": "flowable-2" },
+    "variables": { "labelId": "LBL-5521", "carrier": "UPS" }
+  },
+  "expected": [
+    { "eventId": "flw-0003", "journeyKey": "ORD-1001", "entityKey": "ORD-1001:L1", "entityLevel": "ORDER_ITEM", "eventType": "ACTIVITY_COMPLETED", "resolution": "PROCESS_LOOKUP" }
+  ]
+}

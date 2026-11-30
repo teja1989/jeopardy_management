@@ -1,0 +1,7 @@
+{
+  "description": "A truncated record. Parked as a PARSE dead letter with its position, size and hash only; nothing of its content is stored.",
+  "topic": "domain.order.events",
+  "payloadRaw": "{\"eventId\": \"evt-broken\", \"order\": {\"customer\": {\"email\": \"leak@example.com\"",
+  "expected": [],
+  "deadLetter": "PARSE"
+}
