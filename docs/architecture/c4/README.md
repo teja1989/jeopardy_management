@@ -85,7 +85,7 @@ the right.
 | BatchProcessor | `processor/pipeline/BatchProcessor` | The commit rule: adapt, resolve, write registry and dead letters, publish and wait for acks, then commit offsets |
 | Adapters | `engine-core/adapter` | Noise filter, field mapping, PII redaction, from the published configuration |
 | JourneyKeyResolver | `processor/pipeline/JourneyKeyResolver` | Business key first, else walks up Flowable parent processes |
-| Relevance filter | `engine-core/engine/Relevance`, in `BatchProcessor` | Only milestone triggers, fallouts, failures, cancellations and process start/end go on; tasks no workflow tracks stop here on `ENFORCE` lanes, keeping only their order's last activity |
+| Relevance filter | `engine-core/engine/Relevance`, in `BatchProcessor` | Only milestone triggers, fallouts, failures, cancellations and process start/end go on; tasks no workflow tracks stop here on `ENFORCE` lanes, keeping only their order's last activity. Counts each step trigger's matches per hour for the tracking-break alarms |
 | CanonicalPublisher | `processor/pipeline/KafkaCanonicalPublisher` | Publishes canonical events keyed by order |
 | RawArchiveWriter, ArchiveCatchUpWorker | `processor/archive` | Raw payloads to ClickHouse after the commit; re-reads gaps from Kafka |
 | CorrelationRetryWorker | `processor/retry` | Retries events whose parent process is not known yet |
@@ -120,7 +120,7 @@ the right.
 | Sign-in and roles | `console/auth` | Azure AD, session cookie, READ / WRITE / ADMIN on every endpoint |
 | NotificationFanout, SseHub | `console/stream` | Live updates to open browsers |
 | AlertConsumer, Teams connector | `console/alerts` | One card per alert, retried through short Teams outages |
-| AnomalyService | `console/anomalies` | Rules every 60 s; pages once at HIGH |
+| AnomalyService | `console/anomalies` | Rules every 60 s, including the tracking-break alarms (a step no longer seen, untracked share jumps, orders stalled between steps); pages once at HIGH |
 | Assistant | `console/assistant` | Questions about orders, through Azure OpenAI |
 
 ---

@@ -45,9 +45,14 @@ public class AnomalyDetectors {
     private final MongoCollection<Document> laneStats;
     private final com.jeopardy.console.breaches.BreachCounts breaches;
     private final com.jeopardy.engine.store.engine.ActivityStore activity;
+    private final com.jeopardy.engine.store.lanes.FlowStatsStore flow;
+    private final com.jeopardy.engine.store.ConfigStore configs;
+    private volatile Steps steps = new Steps(null, Map.of());
 
     public AnomalyDetectors(MongoDatabase db) {
         this.activity = new com.jeopardy.engine.store.engine.ActivityStore(db);
+        this.flow = new com.jeopardy.engine.store.lanes.FlowStatsStore(db);
+        this.configs = new com.jeopardy.engine.store.ConfigStore(db);
         this.views = db.getCollection("entity_views");
         this.watermarks = db.getCollection("watermarks");
         this.deadLetters = db.getCollection("dead_letters");
@@ -68,6 +73,9 @@ public class AnomalyDetectors {
             case AnomalyRule.SOURCE_SILENT -> sourceSilent(rule, now);
             case AnomalyRule.CUSTOM_COUNT -> custom(rule, now);
             case AnomalyRule.BREACHED_OPEN -> breachedOpen(rule);
+            case AnomalyRule.STEP_TRIGGER_SILENT -> stepTriggerSilent(rule, now);
+            case AnomalyRule.UNTRACKED_SHIFT -> untrackedShift(rule, now);
+            case AnomalyRule.STALLED_BETWEEN_STEPS -> stalledBetweenSteps(rule);
             default -> new Finding(rule, null, 0, 0, List.of(), "unknown rule kind");
         };
     }
@@ -304,6 +312,274 @@ public class AnomalyDetectors {
             }
         }
         return of(r, Math.round(worst), subjects.size(), subjects, subjects.size() + " live source lanes silent");
+    }
+
+    // ------------------------------------------------------------------ tracking breaks (005/FR-085..FR-087)
+
+    /** Milestone states in which an entity is still doing or waiting on that step (not between steps). */
+    static final List<String> IN_A_STEP = List.of("IN_PROGRESS", "WARNING", "JEOPARDY", "BREACHED", "IN_FALLOUT", "PAUSED");
+
+    /**
+     * 005/FR-087: open orders and items with a step completed and one still to do, none running, no open fallout, and
+     * no event at all (tracked or not, 003/FR-018) for {@code afterMinutes} of event time. Nothing else sees them: the
+     * stuck rule needs a running step, the not-started rule no step done. The measure is the largest number waiting
+     * after one step, so one broken hand-off stands out.
+     */
+    private Finding stalledBetweenSteps(AnomalyRule r) {
+        Instant wm = watermark();
+        if (wm == null) {
+            return of(r, 0, 0, List.of(), "engine not running yet");
+        }
+        long after = (long) r.param("afterMinutes", 240);
+        Date cutoff = Date.from(wm.minus(Duration.ofMinutes(after)));
+        Bson q = Filters.and(Filters.eq("status", "IN_PROGRESS"), Filters.lt("lastEventTime", cutoff),
+                Filters.eq("closedAt", null), Filters.ne("hasActiveFallout", true),
+                Filters.not(Filters.elemMatch("milestones", Filters.in("status", IN_A_STEP))),
+                Filters.elemMatch("milestones", Filters.eq("status", "COMPLETED")),
+                Filters.elemMatch("milestones", Filters.eq("status", "PENDING")));
+        List<Document> candidates = views.find(q)
+                .projection(Projections.include("_id", "orderType", "lastEventTime", "milestones"))
+                .sort(Sorts.ascending("lastEventTime")).limit(MAX_SCAN).into(new ArrayList<>());
+        Map<String, Date> untracked = activity.lastActivity(candidates.stream().map(d -> d.getString("_id")).toList());
+        Map<String, List<Document>> byStep = new java.util.LinkedHashMap<>();
+        Map<String, String> labels = new java.util.HashMap<>();
+        for (Document v : candidates) {
+            Date last = latest(v.getDate("lastEventTime"), untracked.get(v.getString("_id")));
+            if (last != null && !last.before(cutoff)) {
+                continue; // busy on tasks no workflow tracks
+            }
+            Document done = lastCompleted(v);
+            String key = done == null ? "?" : String.valueOf(done.getString("templateId"));
+            labels.putIfAbsent(key, done == null ? "a step" : label(done));
+            v.put("quietSince", last);
+            byStep.computeIfAbsent(key, k -> new ArrayList<>()).add(v);
+        }
+        List<Map.Entry<String, List<Document>>> groups = new ArrayList<>(byStep.entrySet());
+        groups.sort((a, b) -> Integer.compare(b.getValue().size(), a.getValue().size()));
+        long total = groups.stream().mapToLong(g -> g.getValue().size()).sum();
+        List<Subject> subjects = new ArrayList<>();
+        for (Map.Entry<String, List<Document>> g : groups) {
+            if (subjects.size() < MAX_SUBJECTS) {
+                Date oldest = g.getValue().get(0).getDate("quietSince");
+                subjects.add(new Subject("MILESTONE", g.getKey(), "After " + labels.get(g.getKey()) + ": "
+                        + g.getValue().size() + " waiting for the next step" + (oldest == null ? "" : ", quiet since " + oldest.toInstant())));
+            }
+        }
+        for (Map.Entry<String, List<Document>> g : groups) {
+            for (Document v : g.getValue()) {
+                if (subjects.size() < MAX_SUBJECTS) {
+                    subjects.add(new Subject("ENTITY", v.getString("_id"), "after " + labels.get(g.getKey()) + ", no event since "
+                            + (v.getDate("quietSince") == null ? "it started" : v.getDate("quietSince").toInstant())));
+                }
+            }
+        }
+        long worst = groups.isEmpty() ? 0 : groups.get(0).getValue().size();
+        String detail = total + " waiting between steps with no event for " + after + " min"
+                + (groups.isEmpty() ? "" : "; most after " + labels.get(groups.get(0).getKey()) + " (" + worst + ")");
+        return of(r, worst, total, subjects, detail);
+    }
+
+    private static Document lastCompleted(Document v) {
+        @SuppressWarnings("unchecked")
+        List<Document> ms = (List<Document>) v.get("milestones", List.class);
+        Document best = null;
+        for (Document m : ms == null ? List.<Document>of() : ms) {
+            if ("COMPLETED".equals(m.getString("status")) && (best == null
+                    || (m.getDate("completedAt") != null && (best.getDate("completedAt") == null
+                    || m.getDate("completedAt").after(best.getDate("completedAt")))))) {
+                best = m;
+            }
+        }
+        return best;
+    }
+
+    private static String label(Document m) {
+        return m.getString("displayName") != null ? m.getString("displayName") : m.getString("templateId");
+    }
+
+    /** The hours compared: the last {@code windowHours} complete clock hours, and the same hours on earlier days. */
+    record Windows(List<Instant> window, List<List<Instant>> days) {
+        List<Instant> all() {
+            List<Instant> out = new ArrayList<>(window);
+            days.forEach(out::addAll);
+            return out;
+        }
+
+        static Windows of(AnomalyRule r, Instant now) {
+            int hours = (int) Math.max(1, Math.min(24, r.param("windowHours", 3)));
+            int baselineDays = (int) Math.max(1, Math.min(14, r.param("baselineDays", 7)));
+            Instant end = com.jeopardy.engine.store.lanes.FlowStatsStore.hourOf(now);
+            List<Instant> window = new ArrayList<>();
+            for (int h = 1; h <= hours; h++) {
+                window.add(end.minus(Duration.ofHours(h)));
+            }
+            List<List<Instant>> days = new ArrayList<>();
+            for (int d = 1; d <= baselineDays; d++) {
+                Duration back = Duration.ofDays(d);
+                days.add(window.stream().map(t -> t.minus(back)).toList());
+            }
+            return new Windows(window, days);
+        }
+    }
+
+    /** Per key: the window's total, and the average over the earlier days that have any data of this kind. */
+    record Compared(Map<String, long[]> window, Map<String, double[]> usual, int daysWithData) {
+    }
+
+    private static Compared compare(List<com.jeopardy.engine.store.lanes.FlowStatsStore.Row> rows, Windows w,
+                                    java.util.function.Function<com.jeopardy.engine.store.lanes.FlowStatsStore.Row, long[]> values) {
+        java.util.Set<Instant> inWindow = new java.util.HashSet<>(w.window());
+        Map<Instant, Integer> dayOf = new java.util.HashMap<>();
+        for (int d = 0; d < w.days().size(); d++) {
+            for (Instant h : w.days().get(d)) {
+                dayOf.put(h, d);
+            }
+        }
+        Map<String, long[]> window = new java.util.HashMap<>();
+        Map<String, long[]> earlier = new java.util.HashMap<>();
+        java.util.Set<Integer> days = new java.util.HashSet<>();
+        for (com.jeopardy.engine.store.lanes.FlowStatsStore.Row row : rows) {
+            long[] v = values.apply(row);
+            Map<String, long[]> target;
+            if (inWindow.contains(row.hour())) {
+                target = window;
+            } else if (dayOf.containsKey(row.hour())) {
+                target = earlier;
+                days.add(dayOf.get(row.hour()));
+            } else {
+                continue;
+            }
+            long[] acc = target.computeIfAbsent(row.key(), k -> new long[v.length]);
+            for (int i = 0; i < v.length; i++) {
+                acc[i] += v[i];
+            }
+        }
+        Map<String, double[]> usual = new java.util.HashMap<>();
+        earlier.forEach((k, v) -> {
+            double[] avg = new double[v.length];
+            for (int i = 0; i < v.length; i++) {
+                avg[i] = (double) v[i] / days.size();
+            }
+            usual.put(k, avg);
+        });
+        return new Compared(window, usual, days.size());
+    }
+
+    private Finding learning(AnomalyRule r, int have) {
+        int need = (int) r.param("minBaselineDays", 3);
+        return of(r, 0, 0, List.of(), "still learning what is usual: " + have + " of " + need + " days of history");
+    }
+
+    /**
+     * 005/FR-085: for every start and complete trigger of the steps in the current published workflows, events
+     * matching it in the last hours against the same hours on earlier days (003/FR-051). The measure is the largest
+     * drop in percent among steps usually seen at least {@code minExpected} times in the window: 100 means not seen
+     * at all. It catches a task renamed or a payload changed at the source, which no other rule sees: the step simply
+     * never starts, and on an ENFORCE lane its events are now untracked and stop at the processor.
+     */
+    private Finding stepTriggerSilent(AnomalyRule r, Instant now) {
+        Map<String, String> current = currentSteps();
+        if (current.isEmpty()) {
+            return of(r, 0, 0, List.of(), "no published workflow");
+        }
+        Windows w = Windows.of(r, now);
+        Compared c = compare(flow.rows(com.jeopardy.engine.store.lanes.FlowStatsStore.STEP, w.all()), w,
+                row -> new long[]{row.n()});
+        if (c.daysWithData() < (int) r.param("minBaselineDays", 3)) {
+            return learning(r, c.daysWithData());
+        }
+        double minExpected = r.param("minExpected", 20);
+        double worst = 0;
+        int watched = 0;
+        List<Subject> subjects = new ArrayList<>();
+        List<String> keys = new ArrayList<>(current.keySet());
+        java.util.Collections.sort(keys);
+        for (String key : keys) {
+            double usual = c.usual().containsKey(key) ? c.usual().get(key)[0] : 0;
+            if (usual < minExpected) {
+                continue; // too rare to judge in this window, or new
+            }
+            watched++;
+            long seen = c.window().containsKey(key) ? c.window().get(key)[0] : 0;
+            double drop = Math.round(Math.max(0, 1 - seen / usual) * 1000) / 10.0;
+            worst = Math.max(worst, drop);
+            if (severity(r, drop) != null && subjects.size() < MAX_SUBJECTS) {
+                subjects.add(new Subject("STEP", key, current.get(key) + ": " + seen + " in the last " + w.window().size()
+                        + " h, usually " + Math.round(usual) + ". Check the OMS task name and this step's trigger"));
+            }
+        }
+        String detail = subjects.isEmpty() ? watched + " steps seen as usual"
+                : subjects.size() + " of " + watched + " steps seen much less than usual";
+        return of(r, worst, subjects.size(), subjects, detail);
+    }
+
+    /**
+     * 005/FR-086: per live lane, the share of signal events no workflow tracks in the last hours against the same
+     * hours on earlier days. The measure is the largest change in percentage points, either way, among lanes with at
+     * least {@code minEvents} signal events in both. Up: the OMS added or renamed tasks; down: a new step is tracked.
+     */
+    private Finding untrackedShift(AnomalyRule r, Instant now) {
+        Windows w = Windows.of(r, now);
+        Compared c = compare(flow.rows(com.jeopardy.engine.store.lanes.FlowStatsStore.LANE, w.all()), w,
+                row -> new long[]{row.needed(), row.untracked()});
+        if (c.daysWithData() < (int) r.param("minBaselineDays", 3)) {
+            return learning(r, c.daysWithData());
+        }
+        double minEvents = r.param("minEvents", 200);
+        double worst = 0;
+        List<Subject> subjects = new ArrayList<>();
+        List<String> lanesSeen = new ArrayList<>(c.window().keySet());
+        java.util.Collections.sort(lanesSeen);
+        for (String lane : lanesSeen) {
+            long[] now3 = c.window().get(lane);
+            double[] usual = c.usual().get(lane);
+            double nowTotal = now3[0] + now3[1];
+            double usualTotal = usual == null ? 0 : usual[0] + usual[1];
+            if (nowTotal < minEvents || usualTotal < minEvents) {
+                continue;
+            }
+            double nowShare = now3[1] / nowTotal * 100;
+            double usualShare = usual[1] / usualTotal * 100;
+            double shift = Math.round(Math.abs(nowShare - usualShare) * 10) / 10.0;
+            worst = Math.max(worst, shift);
+            if (severity(r, shift) != null && subjects.size() < MAX_SUBJECTS) {
+                subjects.add(new Subject("LANE", lane, "untracked " + Math.round(nowShare) + "% of signal events in the last "
+                        + w.window().size() + " h, usually " + Math.round(usualShare) + "%"
+                        + (nowShare > usualShare ? ". New or renamed OMS tasks? See lanes report" : "")));
+            }
+        }
+        return of(r, worst, subjects.size(), subjects, subjects.isEmpty() ? "untracked share as usual on every lane"
+                : subjects.size() + " lanes with a changed untracked share");
+    }
+
+    /** The steps of the newest publication (what is configured now), as key to "name (start|complete)". */
+    Map<String, String> currentSteps() {
+        com.jeopardy.engine.store.ConfigStore.Publication p = configs.latest().orElse(null);
+        if (p == null || p.bundleJson() == null) {
+            return Map.of();
+        }
+        String id = p.bundleVersion() + "@" + (p.publishedAt() == null ? 0 : p.publishedAt().getTime());
+        Steps cached = steps;
+        if (id.equals(cached.id())) {
+            return cached.names();
+        }
+        Map<String, String> names = new java.util.LinkedHashMap<>();
+        com.jeopardy.engine.core.engine.CompiledBlueprintRegistry reg =
+                com.jeopardy.engine.core.engine.CompiledBlueprintRegistry.parse(p.bundleJson());
+        for (com.jeopardy.engine.core.engine.CompiledBlueprintRegistry.TemplateSpec t : reg.getTemplates()) {
+            String name = t.getDefaultDisplayName() != null ? t.getDefaultDisplayName() : t.getTemplateId();
+            if (t.getStartTriggers() != null && !t.getStartTriggers().isEmpty()) {
+                names.put(com.jeopardy.engine.core.engine.Relevance.key(t.getTemplateId(), "START"), name + " (start)");
+            }
+            if (t.getCompleteTriggers() != null && !t.getCompleteTriggers().isEmpty()) {
+                names.put(com.jeopardy.engine.core.engine.Relevance.key(t.getTemplateId(), "COMPLETE"), name + " (complete)");
+            }
+        }
+        steps = new Steps(id, Map.copyOf(names));
+        return names;
+    }
+
+    private record Steps(String id, Map<String, String> names) {
     }
 
     private static String trim(String s) {

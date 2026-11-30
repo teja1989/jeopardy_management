@@ -1,6 +1,6 @@
 {
   "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
-  "version": 10,
+  "version": 11,
   "database": "jeopardy",
   "collections": [
     {
@@ -244,6 +244,70 @@
             },
             "lastActivityAt": {
               "bsonType": "date"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "flow_stats",
+      "indexes": [
+        {
+          "key": {
+            "kind": 1,
+            "hour": 1
+          }
+        },
+        {
+          "key": {
+            "hour": 1
+          },
+          "options": {
+            "expireAfterSeconds": 1296000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "kind",
+            "key",
+            "hour"
+          ],
+          "properties": {
+            "_id": {
+              "bsonType": "string"
+            },
+            "kind": {
+              "enum": [
+                "STEP",
+                "LANE"
+              ]
+            },
+            "key": {
+              "bsonType": "string"
+            },
+            "hour": {
+              "bsonType": "date"
+            },
+            "n": {
+              "bsonType": [
+                "int",
+                "long"
+              ]
+            },
+            "needed": {
+              "bsonType": [
+                "int",
+                "long"
+              ]
+            },
+            "untracked": {
+              "bsonType": [
+                "int",
+                "long"
+              ]
             }
           }
         }

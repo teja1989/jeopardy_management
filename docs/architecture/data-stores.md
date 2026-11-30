@@ -32,7 +32,7 @@ outbox --> analytics writer --> ClickHouse milestone_telemetry / fallout_events 
 | Order "Progress" step detail: why a step is where it is, warning and breach times | MongoDB `entity_views` | n/a | |
 | Work queues: fallouts, move to team, routing rules, teams | MongoDB `fallouts`, `routing_rules`, `teams` | MongoDB | |
 | Incidents | MongoDB `fallouts`, `incidents` | MongoDB | |
-| Overview (orders needing action, live breach counts), Admin System health, anomaly rules | MongoDB `entity_views`, `watermarks`, `outbox`, `dead_letters`, `topic_lanes` | MongoDB `anomalies`, `anomaly_rules` | Real time |
+| Overview (orders needing action, live breach counts), Admin System health, anomaly rules | MongoDB `entity_views`, `entity_activity`, `watermarks`, `outbox`, `dead_letters`, `topic_lanes`, `flow_stats` (hourly counts per step trigger and lane, 15 days, written by the processor) | MongoDB `anomalies`, `anomaly_rules` | Real time |
 | Teams alerts | Kafka `jeopardy.notifications.v1` | MongoDB `alert_deliveries` | |
 | Insights: executive summary, trends, bottlenecks, slice explorer, exports | **ClickHouse** `milestone_telemetry`, `fallout_events`, hourly aggregates | n/a | History. Live tiles on the same pages (open fallouts, queue sizes) read MongoDB |
 | Assistant | MongoDB, plus ClickHouse aggregates for SLA trends | n/a | |

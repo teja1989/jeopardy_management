@@ -1074,7 +1074,8 @@ export interface AnomalyDto {
   severity: AnomalySeverity | null;
   peakSeverity: AnomalySeverity | null;
   measure: number;
-  unit: 'count' | 'minutes';
+  /** count, minutes, percent (a drop, 005/FR-085) or points (a change in share, 005/FR-086) */
+  unit: 'count' | 'minutes' | 'percent' | 'points';
   total: number;
   detail: string;
   status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';

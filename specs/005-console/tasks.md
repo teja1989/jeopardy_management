@@ -82,6 +82,9 @@
 | FR-080 | `EtaEstimatorTest` (it caught an unboxing crash on steps not started) |
 | FR-081 | `slaOutcome.test.ts` (overdue wording); manual: Chromium 2026-11-30 on a 9-milestone item through breach, fallout, resolution and late completion |
 | FR-084 | `WebhookSecurityTest#transientFailuresAreRetried` (local HTTP server: 503 then 429 then 200; 404 not retried; gives up after 4; mutation-checked) |
+| FR-085 | `TrackingBreakAlarmsIntegrationTest#silentStepTrigger` (HIGH when gone, WARN at 84%, quiet at 70%; rare, unpublished and normal steps never fire; learning with 2 days; mutation-checked: judging unpublished steps fails it) |
+| FR-086 | `TrackingBreakAlarmsIntegrationTest#untrackedShareShift` (50% to 83% warns; a quiet lane is not judged) |
+| FR-087 | `TrackingBreakAlarmsIntegrationTest#stalledBetweenSteps` (grouped by step; running, recent, fallout, not-started and closed excluded; mutation-checked: ignoring untracked activity fails it) |
 | FR-083 | `SearchUsesIndexesIntegrationTest` (MongoDB query plans: no COLLSCAN for any search; mutation-checked by dropping an index) |
 | FR-082 | `ConsoleIntegrationTest#overviewTilesCountOrders` (mutation-checked: worst-of order, stored health, a missed SLA keeps the order breached, the Breached filter returns whole orders); `health.test.ts`; manual: Chromium 2026-11-30, Overview, Orders, order and item pages agree (an order at risk with two items in fallout) |
 | SC-005 | `ConsoleIntegrationTest#attentionAndAnomalies`, `#pipelineHealth` |

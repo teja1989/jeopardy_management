@@ -113,6 +113,9 @@ sequenceDiagram
    (`entity_activity`, one bulk write per batch), which the stuck-order rule reads. Lanes start in `MEASURE`, which
    sends everything and counts what would be stopped (`platform-tools lanes report`). Proved by a test that runs the
    sample orders with and without the untracked events and gets identical results.
+   On live lanes the processor also counts, per hour, the events matching each step's start and complete trigger and
+   each lane's needed and untracked events (`flow_stats`, 003/FR-051), whatever the lane's setting. The console's
+   tracking-break alarms compare the last hours with the same hours on earlier days (section 6).
 4. **Publish.** The canonical event (about 1 KB) goes to `jeopardy.journey-events.v1`, keyed by journey, so all events
    of one order land on one partition, in order, on one engine thread. Source offsets are committed only after every
    publish is acknowledged: a crash re-reads, and the engine drops the duplicate.
@@ -194,6 +197,8 @@ environment; nothing secret is in the repository or the manifests.
 | ClickHouse unavailable | Journeys, alerts and live screens carry on; analytics rows wait in the outbox; raw archive gaps are re-read from Kafka | No |
 | An engine instance dies | Its partitions move to another instance; its leases (timers, outbox, retries) expire and are taken over | No |
 | A feed stalls | The watermark stops, so no timer fires falsely; System health shows the stall | No |
+| The OMS renames a task or changes a payload | The step it triggered never starts (on an `ENFORCE` lane its events now stop as untracked). **Workflow step no longer seen** (005/FR-085) pages within about 3 hours; **Untracked events changed sharply** (FR-086) warns on the lane. Fix the trigger in Studio, publish, replay | No: every event is in the raw archive; orders already past the step on an `ENFORCE` lane need the re-ingest (006b) |
+| An order finishes a step and the next never starts | Nothing is running, so no SLA can breach. **Orders stalled between steps** (FR-087) lists them, grouped by the step they finished, after 4 hours without any event | No |
 | An adapter or workflow bug | Fix it, publish, then **replay** the affected orders from `journey_events`: an admin reviews the diff and approves; false breaches close with an audit trail and nobody is re-paged | No |
 
 ## 7. Scale

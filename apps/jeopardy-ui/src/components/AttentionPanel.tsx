@@ -85,7 +85,10 @@ export function elapsed(iso: string | null | undefined): string {
 
 function measureLabel(a: AnomalyDto): string {
   const n = Number.isInteger(a.measure) ? a.measure : Math.round(a.measure * 10) / 10;
-  return a.unit === 'minutes' ? `${n} min` : `${n}`;
+  if (a.unit === 'minutes') return `${n} min`;
+  if (a.unit === 'percent') return `${n}% drop`;
+  if (a.unit === 'points') return `${n} pts`;
+  return `${n}`;
 }
 
 /**

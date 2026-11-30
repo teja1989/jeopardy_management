@@ -53,6 +53,7 @@ drills in spec 007. They are marked `manual:` below.
 | FR-017 | `SamplesIntegrationTest#samplesMatchGoldenFiles`, `EventProcessorStoresIntegrationTest#parkedWithoutOptionalFields` |
 | FR-018 | `RelevanceIntegrationTest#enforceSendsOnlyWhatWorkflowsNeed` (activity recorded; mutation-checked), `ConsoleIntegrationTest#attentionAndAnomalies` (ANOM-BUSY not stuck; mutation-checked) |
 | FR-019 | `RelevanceTest` (each rule; mutation-checked), `RelevanceEquivalenceTest` (the 5-item scenario plus an untracked task beside every task: 65 of 195 events dropped, every entity ends identical), `RelevanceIntegrationTest` (ENFORCE and MEASURE on real Kafka and MongoDB), `LanesReportIntegrationTest` (the measurement shown to operators) |
+| FR-051 | `RelevanceTest#stepsMatched` (each step's start and complete trigger; a fail trigger counts no step), `RelevanceIntegrationTest#enforceSendsOnlyWhatWorkflowsNeed` (`flow_stats` per step and per lane on real Kafka and MongoDB), `MongoSchemaScriptIntegrationTest` (15-day TTL) |
 | FR-020 | manual: local stack 2026-11-30, ClickHouse rejecting writes, journeys published normally |
 | FR-021 | manual: local stack 2026-11-30, rows redacted, source position set, parse error without payload |
 | FR-022 | `EventProcessorStoresIntegrationTest#gapsAreDerivedFromProgress`, `#failuresBeforeFirstWrite`, `#trailingGap` |

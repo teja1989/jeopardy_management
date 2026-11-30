@@ -49,6 +49,20 @@ class RelevanceTest {
     }
 
     @Test
+    @DisplayName("003/FR-051 the verdict names every step whose start or complete trigger matched; a fail trigger or an untracked task names none")
+    void stepsMatched() {
+        assertThat(R.judge(ev("domain.payment.events", "PAYMENT_AUTH_CAPTURED")).steps()).containsExactly("TMPL_PAYMENT_AUTH|COMPLETE");
+        assertThat(R.judge(ev("domain.fraud.events", "FRAUD_CHECK_STARTED")).steps()).containsExactly("TMPL_FRAUD_CHECK|START");
+        // one event starting and completing the same step counts for both
+        assertThat(R.judge(ev("domain.order.events", "ORDER_SUBMITTED")).steps())
+                .containsExactlyInAnyOrder("TMPL_ORDER_RECEIVED|START", "TMPL_ORDER_RECEIVED|COMPLETE");
+        Relevance.Verdict fail = R.judge(ev("domain.fraud.events", "FRAUD_CHECK_REJECTED"));
+        assertThat(fail.reason()).isEqualTo(Relevance.Reason.TRIGGER);
+        assertThat(fail.steps()).isEmpty();
+        assertThat(R.judge(ev("domain.fraud.events", "FRAUD_CHECK_NOTE_ADDED")).steps()).isEmpty();
+    }
+
+    @Test
     @DisplayName("003/FR-019 with no workflow loaded nothing is dropped")
     void failsOpen() {
         Relevance none = Relevance.of(CompiledBlueprintRegistry.empty());
