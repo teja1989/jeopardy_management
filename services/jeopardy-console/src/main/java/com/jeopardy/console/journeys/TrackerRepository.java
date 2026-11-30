@@ -66,8 +66,16 @@ public class TrackerRepository {
         switch (st) {
             case "ATTENTION":
                 return Filters.eq("attention", true);
+            // 004/FR-049 health; a view stored before health existed falls back to its status
+            case "ON_TRACK":
+                return Filters.or(Filters.eq("health", "ON_TRACK"), Filters.and(Filters.exists("health", false),
+                        Filters.in("status", List.of("IN_PROGRESS", "IN_FALLOUT", "PAUSED")), Filters.ne("breachedOpen", true)));
             case "AT_RISK":
-                return Filters.and(Filters.in("status", List.of("WARNING", "JEOPARDY")), Filters.ne("breachedOpen", true));
+                return Filters.or(Filters.eq("health", "AT_RISK"), Filters.and(Filters.exists("health", false),
+                        Filters.in("status", List.of("WARNING", "JEOPARDY")), Filters.ne("breachedOpen", true)));
+            case "BREACHED":
+                return Filters.or(Filters.eq("health", "BREACHED"), Filters.and(Filters.exists("health", false),
+                        Filters.or(Filters.eq("status", "BREACHED"), Filters.eq("breachedOpen", true))));
             case "STUCK": {
                 com.jeopardy.console.anomalies.AnomalyDetectors detectors = new com.jeopardy.console.anomalies.AnomalyDetectors(db);
                 java.time.Instant wm = detectors.watermark();
@@ -268,7 +276,7 @@ public class TrackerRepository {
                 .map(m -> new MatchedMilestoneDto(m.getString("milestoneId"), m.getString("templateId"),
                         m.getString("displayName"), m.getString("status"), instant(m.getDate("slaBreachAt")),
                         m.getString("lastErrorCode"), m.getString("slaOutcome"),
-                        m.get("lateByMs") instanceof Number n ? n.longValue() : null))
+                        m.get("lateByMs") instanceof Number n ? n.longValue() : null, HealthView.milestone(m)))
                 .orElse(null);
     }
 
@@ -490,7 +498,7 @@ public class TrackerRepository {
                 d.getString("severity"), Boolean.TRUE.equals(d.getBoolean("hasActiveFallout")),
                 eta(d, 0), eta(d, 1),
                 prob == null ? null : prob.doubleValue(), attributes, instant(d.getDate("lastEventTime")),
-                instant(d.getDate("updatedAt")), instant(d.getDate("closedAt")));
+                instant(d.getDate("updatedAt")), instant(d.getDate("closedAt")), null, HealthView.entity(d));
     }
 
     private static List<MilestoneDto> milestones(Document view) {
@@ -508,7 +516,7 @@ public class TrackerRepository {
                     instant(view.getDate("updatedAt")),
                     // a view written before 004/FR-046 has no outcome: its BREACHED status still means breached and open
                     m.getString("slaOutcome") != null ? m.getString("slaOutcome") : "BREACHED".equals(m.getString("status")) ? "BREACHED_OPEN" : null,
-                    m.get("lateByMs") instanceof Number late ? late.longValue() : null));
+                    m.get("lateByMs") instanceof Number late ? late.longValue() : null, HealthView.milestone(m)));
         }
         return out;
     }
@@ -516,7 +524,7 @@ public class TrackerRepository {
     static FalloutDto fallout(Document f) {
         Number mttr = f.get("mttrMs", Number.class);
         Map<String, Object> details = new LinkedHashMap<>();
-        for (String k : List.of("routedBy", "source", "occurrenceCount", "reopenCount", "engineStatus")) {
+        for (String k : List.of("routedBy", "source", "occurrenceCount", "reopenCount", "engineStatus", "placedBy")) { // placedBy: 004/FR-048
             if (f.get(k) != null) {
                 details.put(k, f.get(k));
             }

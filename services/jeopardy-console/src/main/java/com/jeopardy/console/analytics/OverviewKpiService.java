@@ -24,10 +24,12 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The Overview tiles (spec 005, FR-079), live from MongoDB. The big number counts customer orders (journeys); items
- * are the detail. An order is at risk, breached, stuck or in fallout when any of its records is. "At risk" means
- * warning or jeopardy and not yet breached, so the two tiles never overlap. Stuck and not-started use the same code
- * as the anomaly rules, so a tile and its rule always agree. Cached 15 s per filter: every signed-in user polls it.
+ * The Overview tiles (spec 005, FR-079, FR-082), live from MongoDB. The big number counts customer orders (journeys);
+ * items are the detail. Every open order is in exactly one health (004/FR-049): On track, At risk or Breached, the
+ * worst of its records, so the three tiles add up to In flight. Orders with nothing started yet are counted apart.
+ * A fallout is not a health: "Fallouts open" counts orders with an open fallout whatever their health. Completed and
+ * SLA attainment are over the orders placed in the period that have finished. Stuck uses the same code as the anomaly
+ * rule, so a tile and its rule always agree. Cached 15 s per filter: every signed-in user polls it.
  */
 @Service
 public class OverviewKpiService {
@@ -38,15 +40,19 @@ public class OverviewKpiService {
     public record RuleCount(String ruleId, String name, String severity, long total) {
     }
 
-    public record Kpis(Instant generatedAt, Count inFlight, Count atRisk, Count breachedOpen, long breachedMilestones,
-                       Count stuck, Count notStarted, Count inFallout, long openFallouts, List<RuleCount> rules) {
+    /**
+     * @param slaAttainmentPct of the completed orders, the share with no milestone past its deadline; null when none
+     *                         completed
+     */
+    public record Kpis(Instant generatedAt, Count inFlight, Count onTrack, Count atRisk, Count breached,
+                       long breachedMilestones, Count stuck, Count notStarted, Count completed, long completedOnTime,
+                       Double slaAttainmentPct, Count inFallout, List<RuleCount> rules) {
     }
 
     static final long CACHE_MS = 15_000;
     static final List<String> OPEN = List.of("IN_PROGRESS", "WARNING", "JEOPARDY", "IN_FALLOUT", "BREACHED", "PAUSED");
 
     private final MongoCollection<Document> views;
-    private final MongoCollection<Document> fallouts;
     private final MongoCollection<Document> anomalies;
     private final AnomalyDetectors detectors;
     private final AnomalyRuleStore rules;
@@ -60,7 +66,6 @@ public class OverviewKpiService {
 
     OverviewKpiService(MongoDatabase db, AnomalyRuleStore rules, Clock clock) {
         this.views = db.getCollection("entity_views");
-        this.fallouts = db.getCollection("fallouts");
         this.anomalies = db.getCollection("anomalies");
         this.detectors = new AnomalyDetectors(db);
         this.rules = rules;
@@ -88,28 +93,55 @@ public class OverviewKpiService {
 
     Kpis compute(Bson base, Instant now) {
         Bson open = Filters.and(base, Filters.eq("closedAt", null), Filters.in("status", OPEN));
+        Document isOpen = new Document("$and", List.of(new Document("$eq", java.util.Arrays.asList(new Document("$ifNull", java.util.Arrays.asList("$closedAt", null)), null)),
+                new Document("$in", List.of("$status", OPEN))));
         Document item = cond(new Document("$eq", List.of("$entityLevel", "ORDER_ITEM")));
-        Document breached = new Document("$or", List.of(new Document("$eq", List.of("$breachedOpen", true)),
-                new Document("$eq", List.of("$status", "BREACHED"))));
-        Document risk = new Document("$and", List.of(new Document("$in", List.of("$status", List.of("WARNING", "JEOPARDY"))),
-                new Document("$ne", List.of("$breachedOpen", true))));
-        Document fallout = new Document("$or", List.of(new Document("$eq", List.of("$hasActiveFallout", true)),
-                new Document("$eq", List.of("$status", "IN_FALLOUT"))));
-        long[] t = new long[8];
-        for (Document g : views.aggregate(List.of(Aggregates.match(open),
+        Document rank = rank(health());
+        Document openRank = new Document("$cond", List.of(isOpen, rank, -1));
+        Document fallout = new Document("$and", List.of(isOpen, new Document("$or", List.of(
+                new Document("$eq", List.of("$hasActiveFallout", true)), new Document("$eq", List.of("$status", "IN_FALLOUT"))))));
+        Document late = new Document("$or", List.of(new Document("$eq", List.of("$breachedLate", true)),
+                new Document("$eq", List.of("$breachedOpen", true))));
+        // t: 0 in flight, 1 on track, 2 at risk, 3 breached, 4 not started, 5 completed, 6 completed on time, 7 fallout
+        long[] orders = new long[8];
+        long[] items = new long[8];
+        for (Document g : views.aggregate(List.of(Aggregates.match(base),
                 Aggregates.group("$journeyKey",
-                        Accumulators.sum("items", item),
-                        Accumulators.max("risk", cond(risk)), Accumulators.sum("riskItems", both(risk, item)),
-                        Accumulators.max("breached", cond(breached)), Accumulators.sum("breachedItems", both(breached, item)),
-                        Accumulators.max("fallout", cond(fallout)), Accumulators.sum("falloutItems", both(fallout, item))))).allowDiskUse(true)) {
-            t[0]++;
-            t[1] += n(g, "items");
-            t[2] += n(g, "risk");
-            t[3] += n(g, "riskItems");
-            t[4] += n(g, "breached");
-            t[5] += n(g, "breachedItems");
-            t[6] += n(g, "fallout");
-            t[7] += n(g, "falloutItems");
+                        Accumulators.max("rank", openRank),
+                        Accumulators.sum("open", cond(isOpen)),
+                        Accumulators.sum("done", cond(new Document("$eq", List.of("$status", "COMPLETED")))),
+                        Accumulators.max("late", cond(late)),
+                        Accumulators.max("fallout", cond(fallout)),
+                        Accumulators.sum("falloutItems", both(fallout, item)),
+                        Accumulators.sum("openItems", both(isOpen, item)),
+                        Accumulators.sum("items0", both(new Document("$eq", List.of(openRank, 0)), item)),
+                        Accumulators.sum("items1", both(new Document("$eq", List.of(openRank, 1)), item)),
+                        Accumulators.sum("items2", both(new Document("$eq", List.of(openRank, 2)), item)),
+                        Accumulators.sum("items3", both(new Document("$eq", List.of(openRank, 3)), item)),
+                        Accumulators.sum("doneItems", both(new Document("$eq", List.of("$status", "COMPLETED")), item))))).allowDiskUse(true)) {
+            if (n(g, "open") > 0) {
+                int r = (int) n(g, "rank");
+                int slot = r == 3 ? 3 : r == 2 ? 2 : r == 1 ? 1 : 4;
+                orders[slot]++;
+                if (slot != 4) {
+                    orders[0]++;
+                }
+                items[0] += n(g, "items1") + n(g, "items2") + n(g, "items3");
+                items[1] += n(g, "items1");
+                items[2] += n(g, "items2");
+                items[3] += n(g, "items3");
+                items[4] += n(g, "items0");
+                if (n(g, "fallout") > 0) {
+                    orders[7]++;
+                    items[7] += n(g, "falloutItems");
+                }
+            } else if (n(g, "done") > 0) {
+                orders[5]++;
+                items[5] += n(g, "doneItems");
+                if (n(g, "late") == 0) {
+                    orders[6]++;
+                }
+            }
         }
         long breachedMilestones = 0;
         for (Document g : views.aggregate(List.of(Aggregates.match(Filters.and(open, Filters.or(Filters.eq("breachedOpen", true),
@@ -130,21 +162,45 @@ public class OverviewKpiService {
         if (stuckRule != null && stuckRule.enabled() && wm != null) {
             stuck = count(detectors.stuckEntities(stuckRule, wm, base));
         }
-        Count notStarted = new Count(0, 0);
-        AnomalyRule ns = byKind.get(AnomalyRule.NOT_STARTED);
-        if (ns != null && ns.enabled()) {
-            List<Document> docs = new ArrayList<>();
-            views.find(Filters.and(base, AnomalyDetectors.notStartedFilter(ns, now)))
-                    .projection(new Document("journeyKey", 1).append("entityLevel", 1)).limit(10_000).into(docs);
-            notStarted = count(docs);
-        }
         for (Document a : anomalies.find(Filters.and(Filters.in("status", List.of("OPEN", "ACKNOWLEDGED")),
                 Filters.eq("kind", AnomalyRule.CUSTOM_COUNT)))) {
             custom.add(new RuleCount(a.getString("ruleId"), a.getString("name"), a.getString("severity"), n(a, "total")));
         }
-        long openFallouts = fallouts.countDocuments(Filters.eq("status", "OPEN"));
-        return new Kpis(now, new Count(t[0], t[1]), new Count(t[2], t[3]), new Count(t[4], t[5]), breachedMilestones,
-                stuck, notStarted, new Count(t[6], t[7]), openFallouts, custom);
+        Double attainment = orders[5] == 0 ? null : Math.round(1000.0 * orders[6] / orders[5]) / 10.0;
+        return new Kpis(now, c(orders, items, 0), c(orders, items, 1), c(orders, items, 2), c(orders, items, 3),
+                breachedMilestones, stuck, c(orders, items, 4), c(orders, items, 5), orders[6], attainment,
+                c(orders, items, 7), custom);
+    }
+
+    private static Count c(long[] orders, long[] items, int i) {
+        return new Count(orders[i], items[i]);
+    }
+
+    /**
+     * 004/FR-049: the record's stored health; for a view stored before it existed, the same rule from its status
+     * (fallout ignored).
+     */
+    static Document health() {
+        Document fallback = new Document("$switch", new Document("branches", List.of(
+                branch(new Document("$or", List.of(new Document("$eq", List.of("$breachedOpen", true)),
+                        new Document("$eq", List.of("$status", "BREACHED")))), "BREACHED"),
+                branch(new Document("$in", List.of("$status", List.of("WARNING", "JEOPARDY"))), "AT_RISK"),
+                branch(new Document("$eq", List.of("$status", "COMPLETED")), "COMPLETED"),
+                branch(new Document("$eq", List.of("$status", "CANCELLED")), "SKIPPED")))
+                .append("default", "ON_TRACK"));
+        return new Document("$ifNull", List.of("$health", fallback));
+    }
+
+    /** BREACHED 3, AT_RISK 2, ON_TRACK 1, anything else (not started) 0: an order is its worst record. */
+    static Document rank(Document health) {
+        return new Document("$switch", new Document("branches", List.of(
+                branch(new Document("$eq", List.of(health, "BREACHED")), 3),
+                branch(new Document("$eq", List.of(health, "AT_RISK")), 2),
+                branch(new Document("$eq", List.of(health, "ON_TRACK")), 1))).append("default", 0));
+    }
+
+    private static Document branch(Document test, Object then) {
+        return new Document("case", test).append("then", then);
     }
 
     private static Count count(List<Document> docs) {
