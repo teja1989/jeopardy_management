@@ -1,5 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
+  LayoutDashboard,
   GitBranch,
   HelpCircle,
   History,
@@ -17,7 +19,6 @@ import {
   Sun,
   Users,
   Waypoints,
-  BellRing,
   LineChart,
   Siren,
 } from 'lucide-react';
@@ -96,8 +97,8 @@ const WorkspaceSkeleton: React.FC = () => (
   </div>
 );
 
-type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'insights' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'anomalies' | 'replay' | 'users';
-const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'anomalies', 'users'];
+type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'insights' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'anomalies' | 'replay' | 'health' | 'users';
+const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'anomalies', 'health', 'users'];
 
 export const App: React.FC = () => {
   const [workspace, setWorkspace] = useState<WorkspaceTab>('overview');
@@ -265,9 +266,9 @@ export const App: React.FC = () => {
   }> = [
     {
       id: 'overview',
-      label: 'Attention',
-      mobileLabel: 'Attention',
-      icon: <BellRing className="w-[18px] h-[18px] shrink-0" />,
+      label: 'Overview',
+      mobileLabel: 'Overview',
+      icon: <LayoutDashboard className="w-[18px] h-[18px] shrink-0" />,
     },
     {
       id: 'orders',
@@ -329,6 +330,12 @@ export const App: React.FC = () => {
           },
         ]
       : []),
+    {
+      id: 'health',
+      label: 'System health',
+      mobileLabel: 'Health',
+      icon: <Activity className="w-[18px] h-[18px] shrink-0" />,
+    },
     {
       id: 'users',
       label: 'Users',
@@ -755,6 +762,16 @@ export const App: React.FC = () => {
                   />
                 ))}
               {workspace === 'replay' && <ReplayView isAdmin={isAdminAuthenticated} />}
+              {workspace === 'health' &&
+                (isAdminAuthenticated ? (
+                  <AttentionPanel scope="system" onOpenEntity={openEntity} canAcknowledge />
+                ) : (
+                  <AdminAuthGate
+                    authStatus={authStatus}
+                    onAuthenticated={handleAuthenticated}
+                    onCancelToTracker={() => setWorkspace('overview')}
+                  />
+                ))}
               {workspace === 'integrations' &&
                 (authLoading ? (
                   <div className="py-20 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">

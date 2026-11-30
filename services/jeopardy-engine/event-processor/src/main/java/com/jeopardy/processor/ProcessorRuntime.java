@@ -22,7 +22,6 @@ import com.jeopardy.processor.pipeline.JourneyKeyResolver;
 import com.jeopardy.processor.pipeline.KafkaCanonicalPublisher;
 import com.jeopardy.processor.retry.CorrelationRetryWorker;
 import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -71,7 +70,9 @@ public final class ProcessorRuntime implements AutoCloseable {
         this.props = props;
         this.clock = clock;
         this.metrics = metrics;
-        this.mongoClient = MongoClients.create(props.mongo().uri());
+        this.mongoClient = com.jeopardy.engine.store.MongoClientFactory.create(props.mongo().uri(),
+                new io.micrometer.core.instrument.binder.mongodb.MongoMetricsCommandListener(metrics.registry()),
+                new io.micrometer.core.instrument.binder.mongodb.MongoMetricsConnectionPoolListener(metrics.registry()));
         this.db = mongoClient.getDatabase(props.mongo().database());
         new SchemaManager().apply(db); // FR-033: collections, indexes and validators before anything runs
 

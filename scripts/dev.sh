@@ -346,6 +346,8 @@ PY
     case " $shadow " in *" $(basename "$f") "*) warn "$(basename "$f") is a SHADOW lane: its events are read but not applied" ;; esac
   done
   for f in "$tmp"/*; do
+    # The topic name is the file's name; the file is only read, never written (SC2094 is a false positive here)
+    # shellcheck disable=SC2094
     docker exec -i jeopardy-kafka /opt/kafka/bin/kafka-console-producer.sh \
       --bootstrap-server localhost:9092 --topic "$(basename "$f")" < "$f" >/dev/null
     ok "$(basename "$f"): $(wc -l < "$f") events"

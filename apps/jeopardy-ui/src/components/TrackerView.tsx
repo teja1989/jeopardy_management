@@ -1724,7 +1724,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       rollupParts.push(`${itemRollup.inProgressItems} In Progress`);
     }
     if (itemRollup.attentionItems > 0) {
-      rollupParts.push(`${itemRollup.attentionItems} Needs Attention`);
+      rollupParts.push(`${itemRollup.attentionItems} Need action`);
     }
     const lines: string[] = [
       `Order #${rootId} Update — ${itemRollup.totalItems} ${
@@ -2412,7 +2412,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                       className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/25"
                     >
-                      <option value="attention">Needs Attention</option>
+                      <option value="attention">Needs action first</option>
                       <option value="newest">Newest</option>
                       <option value="oldest">Oldest</option>
                     </select>
@@ -3130,7 +3130,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     {itemRollup.attentionItems > 0 && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FCE8E6] dark:bg-[#3C1919] px-3 py-1 text-xs font-semibold text-[#C5221F] dark:text-[#F28B82] tabular-nums">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#D93025]" />
-                        {itemRollup.attentionItems} Needs Attention
+                        {itemRollup.attentionItems} Need action
                       </span>
                     )}
 
@@ -4576,7 +4576,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                 : f === 'ACTIVE'
                                   ? 'Active'
                                   : f === 'ATTENTION'
-                                    ? 'Needs Attention'
+                                    ? 'Needs action'
                                     : 'Completed'}
                             </button>
                           );

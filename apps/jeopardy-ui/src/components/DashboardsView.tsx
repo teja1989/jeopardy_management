@@ -648,7 +648,7 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({
                   className={selectCls}
                 >
                   <option value="ALL">All Statuses</option>
-                  <option value="ATTENTION">Needs Attention</option>
+                  <option value="ATTENTION">Needs action</option>
                   {(facets?.statuses ?? []).map((s) => (
                     <option key={s} value={s}>
                       {prettifyLabel(s)}

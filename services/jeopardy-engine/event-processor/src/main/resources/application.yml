@@ -11,8 +11,9 @@ spring:
       uri: ${VAULT_ADDR:https://vault.invalid}
       authentication: APPROLE
       app-role:
-        role-id: ${VAULT_ROLE_ID:}
-        secret-id: ${VAULT_SECRET_ID:}
+        # On CF from the bound user-provided service jeopardy-event-processor-vault (spec 007, FR-003); env vars win
+        role-id: ${VAULT_ROLE_ID:${vcap.services.jeopardy-event-processor-vault.credentials.role-id:}}
+        secret-id: ${VAULT_SECRET_ID:${vcap.services.jeopardy-event-processor-vault.credentials.secret-id:}}
       kv:
         enabled: true
         backend: secret

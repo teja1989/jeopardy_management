@@ -210,7 +210,7 @@ export const AnomalyRulesView: React.FC = () => {
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Anomaly rules</h1>
           <p className="mt-1 text-sm text-[#5F6368] dark:text-[#9AA0A6]">
-            What the Attention panel watches. Times are judged against the engine's event time, so a backlog being processed raises nothing. Every change is recorded.
+            What the Overview (order checks) and System health (pipeline checks) watch. Times are judged against the engine's event time, so a backlog being processed raises nothing. Every change is recorded.
           </p>
         </div>
         <button type="button" onClick={() => void runNow()}

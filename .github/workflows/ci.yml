@@ -39,8 +39,10 @@ jobs:
           python-version: '3.12'
       - name: Check requirement-to-test traceability
         run: python3 scripts/check-spec-trace.py
-      - name: Developer script tests (scripts/dev.sh)
-        run: python3 -m unittest discover -s scripts/tests -p '*_test.py' -v
+      - name: Developer and deploy script tests (scripts/dev.sh, deploy/cloudfoundry/push.sh)
+        run: |
+          python3 -m pip install --quiet pyyaml==6.0.2
+          python3 -m unittest discover -s scripts/tests -p '*_test.py' -v
 
   jeopardy-engine:
     name: Specs 002-005 engine-core, engine-store, event-processor, engine-app, console (real MongoDB 6.0 and Kafka via Testcontainers)
@@ -79,7 +81,7 @@ jobs:
           java-version: '21'
           cache: maven
       - name: shellcheck
-        run: shellcheck scripts/dev.sh
+        run: shellcheck scripts/dev.sh deploy/cloudfoundry/push.sh
       - name: doctor, up, status, schema verify and a benchmark (scripts/tests/dev_stack_smoke_test.py)
         env:
           DEV_STACK_SMOKE: "1"

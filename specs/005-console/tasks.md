@@ -77,6 +77,7 @@
 | FR-075 | manual: local stack 2026-11-30, five areas in Chromium, Attention panel refreshes, no API call before sign-in (0 errors, was 4), no horizontal scroll at 390 px; `attention.test.ts` (client) |
 | FR-076 | `ConsoleIntegrationTest#breachOutcomeViews` (filters, live counts by milestone, team, order type); `slaOutcome.test.ts` (client) |
 | FR-077 | `ConsoleIntegrationTest#breachOutcomeViews` (built-in rule pages at HIGH; bad custom filter refused at save) |
+| FR-078 | `ConsoleIntegrationTest#attentionAndAnomalies` (no-workflow only on System health; WRITE 403), `#pipelineHealth` (pipeline checks absent for users; WRITE cannot acknowledge a system item; anomaly list ADMIN only) |
 | SC-005 | `ConsoleIntegrationTest#attentionAndAnomalies`, `#pipelineHealth` |
 | SC-006 | `ConsoleIntegrationTest#breachOutcomeViews` |
 | SC-004 | manual: local stack 2026-11-30, every UI screen opened in Chromium against the console (none 'coming soon'), every screen's API 200, engine filled ClickHouse from the outbox, dashboards read it; Postgres removed |
