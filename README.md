@@ -8,6 +8,8 @@
 ./scripts/dev.sh doctor   # checks Docker, Java 21, Maven, Node and free ports
 ./scripts/dev.sh up       # Kafka, MongoDB 6.0 (+ schema), ClickHouse, Postgres; creates topics
 ./scripts/dev.sh status   # everything should say ok
+./scripts/dev.sh lanes    # publish config/ adapters and apply the local topic lanes
+./scripts/dev.sh processor  # jeopardy-event-processor on :8081; then ./scripts/dev.sh produce sends samples
 ./scripts/dev.sh api      # current API on :8080 (admin / admin123)
 ./scripts/dev.sh ui       # UI on :5173
 ./scripts/dev.sh test     # quick tests; "test all" runs every suite

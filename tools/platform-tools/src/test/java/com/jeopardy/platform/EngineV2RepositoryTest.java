@@ -62,6 +62,16 @@ class EngineV2RepositoryTest {
         });
     }
 
+    @Test
+    @DisplayName("003/FR-050 the local stack has lanes, samples and dev.sh commands for the event processor")
+    void eventProcessorRunsLocally() throws Exception {
+        assertThat(REPO.resolve("config/lanes.local.json")).exists();
+        assertThat(REPO.resolve("samples/oms/01-order-submitted.json")).exists();
+        String dev = Files.readString(REPO.resolve("scripts/dev.sh"));
+        assertThat(dev).contains("cmd_lanes()").contains("cmd_processor()").contains("cmd_produce()");
+        assertThat(Files.readString(REPO.resolve("docs/development/local-setup.md"))).contains("./scripts/dev.sh processor");
+    }
+
     private static Map<String, TopicDefinitions.Topic> byName(List<TopicDefinitions.Topic> topics) {
         return topics.stream().collect(Collectors.toMap(TopicDefinitions.Topic::name, t -> t));
     }

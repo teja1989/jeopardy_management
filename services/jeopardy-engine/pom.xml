@@ -4,8 +4,8 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <!-- jeopardy-engine codebase (ADR-016): engine-core (pure logic), engine-store (MongoDB); the event processor and
-         engine apps join in specs 003 and 004. -->
+    <!-- jeopardy-engine codebase (ADR-016): engine-core (pure logic), engine-store (MongoDB), event-processor (app,
+         spec 003); the engine app joins in spec 004. -->
     <groupId>com.jeopardy</groupId>
     <artifactId>jeopardy-engine-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
@@ -15,6 +15,7 @@
     <modules>
         <module>engine-core</module>
         <module>engine-store</module>
+        <module>event-processor</module>
     </modules>
 
     <properties>
@@ -40,6 +41,11 @@
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
                 <artifactId>jackson-databind</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.dataformat</groupId>
+                <artifactId>jackson-dataformat-yaml</artifactId>
                 <version>${jackson.version}</version>
             </dependency>
             <dependency>
@@ -85,6 +91,16 @@
             <dependency>
                 <groupId>org.testcontainers</groupId>
                 <artifactId>mongodb</artifactId>
+                <version>${testcontainers.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jeopardy</groupId>
+                <artifactId>engine-store</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>kafka</artifactId>
                 <version>${testcontainers.version}</version>
             </dependency>
             <dependency>

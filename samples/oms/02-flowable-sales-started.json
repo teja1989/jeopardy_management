@@ -1,0 +1,26 @@
+{
+  "description": "Flowable root process for the order: carries the business key (orderId) in its variables, plus engine metadata. Registers pi-sales-1001 -> ORD-1001.",
+  "topic": "flowable.activity.events",
+  "payload": {
+    "eventId": "flw-0001",
+    "eventTime": "2026-11-29T10:00:05Z",
+    "eventType": "ACTIVITY_STARTED",
+    "processDefinitionKey": "salesOrderBpmn",
+    "processDefinitionId": "salesOrderBpmn:7:9901",
+    "processInstanceId": "pi-sales-1001",
+    "businessKey": "ORD-1001",
+    "activityId": "validateOrder",
+    "activityName": "Validate order",
+    "activityType": "userTask",
+    "tenantId": "retail",
+    "metadata": { "engineHost": "flowable-3", "flowableVersion": "7.0.1", "correlationId": "c-9f1" },
+    "variables": {
+      "orderId": "ORD-1001", "orderType": "SALES_UPGRADE", "accountId": "ACC-77", "accountType": "CONSUMER",
+      "customerEmail": "jane.doe@example.com", "customerSsn": "123-45-6789", "channel": "WEB"
+    }
+  },
+  "expected": [
+    { "eventId": "flw-0001", "journeyKey": "ORD-1001", "entityKey": "ORD-1001", "entityLevel": "ORDER", "eventType": "ACTIVITY_STARTED", "resolution": "BUSINESS_KEY" }
+  ],
+  "redacted": ["jane.doe@example.com", "123-45-6789"]
+}

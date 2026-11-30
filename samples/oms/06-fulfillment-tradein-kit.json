@@ -1,0 +1,18 @@
+{
+  "description": "Fulfilment event for the trade-in, with no link to the customer order. Same journey key as the trade-in got from the order topic (TI-1001).",
+  "topic": "domain.fulfillment.events",
+  "payload": {
+    "eventId": "ful-0001",
+    "eventTime": "2026-11-29T12:00:00Z",
+    "eventType": "TRADEIN_KIT_SHIPPED",
+    "fulfillment": {
+      "tradeInOrderId": "TI-1001", "orderType": "DEVICE_TRADE_IN", "carrier": "UPS", "warehouseId": "WH-DAL-2",
+      "accountId": "ACC-77", "recipientPhone": "+1-555-0100", "recipientEmail": "jane.doe@example.com",
+      "deliveryAddress": { "streetLine1": "1 Market St", "city": "San Francisco" }
+    }
+  },
+  "expected": [
+    { "eventId": "ful-0001", "journeyKey": "TI-1001", "entityKey": "TI-1001", "entityLevel": "ORDER", "semanticLevel": "TRADE_IN", "eventType": "TRADEIN_KIT_SHIPPED", "resolution": "BUSINESS_KEY" }
+  ],
+  "redacted": ["+1-555-0100", "jane.doe@example.com", "1 Market St"]
+}

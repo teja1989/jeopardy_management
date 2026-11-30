@@ -29,6 +29,12 @@
             <version>0.1.0-SNAPSHOT</version>
         </dependency>
         <dependency>
+            <!-- lanes, config publish and archive commands (spec 003) use the engine's stores -->
+            <groupId>com.jeopardy</groupId>
+            <artifactId>engine-store</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
             <groupId>org.mongodb</groupId>
             <artifactId>mongodb-driver-sync</artifactId>
             <version>${mongodb.version}</version>

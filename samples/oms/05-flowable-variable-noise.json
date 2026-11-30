@@ -1,0 +1,13 @@
+{
+  "description": "Flowable variable update: noise. Dropped before mapping; publishes nothing.",
+  "topic": "flowable.activity.events",
+  "payload": {
+    "eventId": "flw-0004",
+    "eventTime": "2026-11-29T11:45:01Z",
+    "eventType": "VARIABLE_UPDATED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-1001-L1",
+    "variables": { "orderId": "ORD-1001", "orderItemId": "L1", "retryCount": 1 }
+  },
+  "expected": []
+}

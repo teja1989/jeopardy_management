@@ -1,0 +1,23 @@
+{
+  "description": "Item sub-process (child of the sales process) completing an activity. Carries orderId and orderItemId, so it resolves by business key and registers pi-ship-1001-L1 -> ORD-1001:L1.",
+  "topic": "flowable.activity.events",
+  "payload": {
+    "eventId": "flw-0002",
+    "eventTime": "2026-11-29T11:30:00Z",
+    "eventType": "ACTIVITY_COMPLETED",
+    "processDefinitionKey": "itemShipSubBpmn",
+    "processInstanceId": "pi-ship-1001-L1",
+    "parentProcessInstanceId": "pi-sales-1001",
+    "activityId": "pickAndPack",
+    "activityName": "Pick and pack",
+    "activityType": "serviceTask",
+    "metadata": { "engineHost": "flowable-1", "durationMs": 5400000 },
+    "variables": {
+      "orderId": "ORD-1001", "orderItemId": "L1", "orderType": "SALES_UPGRADE", "itemType": "HANDSET_SHIP_TO_HOME",
+      "warehouseId": "WH-DAL-2", "accountId": "ACC-77"
+    }
+  },
+  "expected": [
+    { "eventId": "flw-0002", "journeyKey": "ORD-1001", "entityKey": "ORD-1001:L1", "entityLevel": "ORDER_ITEM", "eventType": "ACTIVITY_COMPLETED", "resolution": "BUSINESS_KEY" }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "$comment": "Topic lanes for the local stack (spec 003). Applied by ./scripts/dev.sh lanes (platform-tools lanes apply). For an environment, keep a file like this per environment in git and apply it the same way; see docs/development/local-setup.md.",
+  "lanes": [
+    { "laneId": "orders",       "topic": "domain.order.events",        "mode": "LIVE", "consumers": 2, "startFrom": "earliest" },
+    { "laneId": "flowable",     "topic": "flowable.activity.events",   "mode": "LIVE", "consumers": 2, "startFrom": "earliest" },
+    { "laneId": "fallouts",     "topic": "flowable.fallout.events",    "mode": "LIVE", "consumers": 1, "startFrom": "earliest" },
+    { "laneId": "fraud",        "topic": "domain.fraud.events",        "mode": "LIVE", "consumers": 1, "startFrom": "earliest" },
+    { "laneId": "payment",      "topic": "domain.payment.events",      "mode": "LIVE", "consumers": 1, "startFrom": "earliest" },
+    { "laneId": "fulfilment",   "topic": "domain.fulfillment.events",  "mode": "LIVE", "consumers": 2, "startFrom": "earliest" },
+    { "laneId": "provisioning", "topic": "domain.provisioning.events", "mode": "LIVE", "consumers": 2, "startFrom": "earliest" },
+    { "laneId": "billing",      "topic": "domain.billing.events",      "mode": "SHADOW", "consumers": 1, "startFrom": "earliest" }
+  ]
+}

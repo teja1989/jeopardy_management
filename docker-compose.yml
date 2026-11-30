@@ -162,7 +162,8 @@ services:
     image: clickhouse/clickhouse-server:24.8-alpine
     container_name: jeopardy-clickhouse
     restart: unless-stopped
-    mem_limit: 512m
+    # ClickHouse 24.8 idles around 450 MB on many-core hosts; 512 MB made inserts and the init backfills fail.
+    mem_limit: 1g
     # ClickHouse wants many open files. Lower CLICKHOUSE_NOFILE in .env on hosts that forbid raising the limit.
     ulimits:
       nofile:
