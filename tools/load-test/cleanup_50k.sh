@@ -2,39 +2,25 @@
 # =============================================================================
 # 1-Command Zero-Trace Cleanup for the 50,000-Order Production Load Test
 # Removes ONLY rows tagged with LOAD50K-% (and L50K-% fallout/case/process IDs)
-# from PostgreSQL 16 and ClickHouse OSS, preserving all baseline demo data.
+# from MongoDB and ClickHouse, preserving all baseline demo data.
 # =============================================================================
 set -euo pipefail
 
-PG_CONTAINER="${PG_CONTAINER:-jeopardy-postgres}"
-PG_USER="${POSTGRES_USER:-jeopardy}"
-PG_DB="${POSTGRES_DB:-jeopardy}"
+MONGO_CONTAINER="${MONGO_CONTAINER:-jeopardy-mongo}"
+MONGO_DB="${MONGO_DB:-jeopardy}"
 CH_URL="${CLICKHOUSE_HTTP_URL:-http://localhost:8123}"
 CH_USER="${CLICKHOUSE_USER:-jeopardy}"
 CH_PASS="${CLICKHOUSE_PASSWORD:-jeopardy}"
 
-echo "=== [1/2] Cleaning LOAD50K-% rows from PostgreSQL (${PG_CONTAINER}/${PG_DB}) ==="
-docker exec -i "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" <<'SQL'
-BEGIN;
-DELETE FROM entity_fallouts       WHERE entity_key LIKE 'LOAD50K-%' OR fallout_id LIKE 'L50K-%';
-DELETE FROM jeopardy_cases        WHERE entity_key LIKE 'LOAD50K-%' OR case_id LIKE 'L50K-%';
-DELETE FROM entity_milestones     WHERE entity_key LIKE 'LOAD50K-%';
-DELETE FROM entity_relationships  WHERE source_entity_key LIKE 'LOAD50K-%' OR target_entity_key LIKE 'LOAD50K-%' OR journey_id LIKE '%LOAD50K-%';
-DELETE FROM bpmn_process_registry WHERE entity_key LIKE 'LOAD50K-%' OR process_instance_id LIKE 'L50K-%';
-DELETE FROM tracked_entities      WHERE entity_key LIKE 'LOAD50K-%' OR customer_id LIKE 'L50K-%';
-DELETE FROM ops_incidents         WHERE sample_entity_keys_jsonb::text LIKE '%LOAD50K-%';
-COMMIT;
-
-ANALYZE tracked_entities;
-ANALYZE entity_milestones;
-ANALYZE entity_fallouts;
-ANALYZE entity_relationships;
-
-SELECT 'tracked_entities' AS tbl, count(*) AS remaining_rows FROM tracked_entities
-UNION ALL SELECT 'entity_milestones', count(*) FROM entity_milestones
-UNION ALL SELECT 'entity_fallouts', count(*) FROM entity_fallouts
-UNION ALL SELECT 'entity_relationships', count(*) FROM entity_relationships;
-SQL
+echo "=== [1/2] Cleaning LOAD50K-% documents from MongoDB (${MONGO_CONTAINER}/${MONGO_DB}) ==="
+docker exec -i "${MONGO_CONTAINER}" mongosh --quiet "${MONGO_DB}" <<'JS'
+const load = /^LOAD50K-/;
+const filter = { $or: [ { _id: load }, { journeyKey: load }, { entityKey: load } ] };
+db.getCollectionNames().filter(c => !c.startsWith('system.')).forEach(c => {
+  const n = db.getCollection(c).deleteMany(filter).deletedCount;
+  if (n > 0) print(`  ${c}: ${n} removed`);
+});
+JS
 
 echo "=== [2/2] Cleaning LOAD50K-% rows from ClickHouse (${CH_URL}) ==="
 CH_AUTH=""

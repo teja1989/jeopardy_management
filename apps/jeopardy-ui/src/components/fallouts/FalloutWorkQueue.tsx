@@ -164,7 +164,7 @@ export const FalloutWorkQueue: React.FC<FalloutWorkQueueProps> = ({ onOpenFallou
 
   return (
     <div className="space-y-4">
-      {/* Per-queue load (from PostgreSQL): click to filter */}
+      {/* Per-queue load (from MongoDB): click to filter */}
       {queueStats.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {queueStats.map((qs) => {

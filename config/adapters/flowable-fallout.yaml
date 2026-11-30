@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 1: Event Adapter — Flowable Fallout Management BPMN Overlay
 # Source Topic: flowable.fallout.events

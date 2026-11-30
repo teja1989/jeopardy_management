@@ -662,13 +662,9 @@ export function dryRunConfig(request: DryRunRequest): Promise<DryRunResponse> {
   });
 }
 
-export async function seedConfigs(force = false): Promise<Record<string, unknown>> {
-  const res = await fetchJson<Record<string, unknown>>(
-    `${API_BASE}/admin/configs/seed${buildQueryString({ force })}`,
-    { method: 'POST' },
-  );
-  invalidateClientReadCaches();
-  return res;
+/** URL of the active studio configuration as YAML (ADMIN), to commit back to config/ in git. */
+export function configExportUrl(): string {
+  return `${API_BASE}/admin/configs/export`;
 }
 
 export async function publishConfigs(publishedBy = 'admin-ui'): Promise<PublishResponse> {
@@ -698,21 +694,21 @@ export function listIncidents(activeOnly = true, limit = 20): Promise<IncidentDt
 }
 
 export function evaluateIncidentsNow(): Promise<ClusterScanSummary> {
-  return fetchJson<ClusterScanSummary>(`${API_BASE}/admin/incidents/evaluate`, {
+  return fetchJson<ClusterScanSummary>(`${API_BASE}/incidents/evaluate`, {
     method: 'POST',
   });
 }
 
 export function acknowledgeIncident(incidentId: string): Promise<IncidentDto> {
   return fetchJson<IncidentDto>(
-    `${API_BASE}/admin/incidents/${encodeURIComponent(incidentId)}/acknowledge`,
+    `${API_BASE}/incidents/${encodeURIComponent(incidentId)}/acknowledge`,
     { method: 'POST' },
   );
 }
 
 export function resolveIncident(incidentId: string): Promise<IncidentDto> {
   return fetchJson<IncidentDto>(
-    `${API_BASE}/admin/incidents/${encodeURIComponent(incidentId)}/resolve`,
+    `${API_BASE}/incidents/${encodeURIComponent(incidentId)}/resolve`,
     { method: 'POST' },
   );
 }
@@ -724,7 +720,7 @@ export function simulateIncidentCluster(body?: {
   impactedCount?: number;
   sampleEntityKeys?: string[];
 }): Promise<IncidentDto> {
-  return fetchJson<IncidentDto>(`${API_BASE}/admin/incidents/simulate`, {
+  return fetchJson<IncidentDto>(`${API_BASE}/incidents/simulate`, {
     method: 'POST',
     body: JSON.stringify(body ?? {}),
   });

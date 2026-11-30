@@ -62,6 +62,12 @@ public final class SchemaManager {
             byte[] bytes = in.readAllBytes();
             this.schema = new ObjectMapper().readTree(bytes);
             this.checksum = sha256(bytes);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (JsonNode c : schema.path("collections")) {
+                if (!seen.add(c.path("name").asText())) {
+                    throw new IllegalStateException("schema.json declares collection " + c.path("name").asText() + " twice");
+                }
+            }
         } catch (IOException e) {
             throw new IllegalStateException("Cannot read schema.json", e);
         }

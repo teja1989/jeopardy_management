@@ -118,7 +118,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
   onConsumedAutoOpen,
   adminUsername = 'admin',
 }) => {
-  // Live configs from PostgreSQL
+  // Studio configs from MongoDB
   const [adapters, setAdapters] = useState<EventAdapterRecord[]>([]);
   const [templates, setTemplates] = useState<MilestoneTemplateRecord[]>([]);
   const [blueprints, setBlueprints] = useState<JourneyBlueprintRecord[]>([]);
@@ -641,7 +641,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
       );
       const bundleNote =
         res.published && res.bundleVersion != null
-          ? ` & hot-reloaded Bundle v${res.bundleVersion} to Flink`
+          ? ` & published bundle v${res.bundleVersion} (live within 30 s)`
           : '';
       setToast({
         tone: 'ok',
@@ -674,7 +674,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
       }
       const bundleNote =
         res.published && res.bundleVersion != null
-          ? ` & hot-reloaded Bundle v${res.bundleVersion} to Flink`
+          ? ` & published bundle v${res.bundleVersion} (live within 30 s)`
           : '';
       setToast({
         tone: 'ok',
@@ -942,7 +942,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
       const targetName = String(defCopy.displayName ?? targetBp.blueprintId);
       setToast({
         tone: 'ok',
-        text: `Linked "${targetName}" as a companion to ${parentOt}. Publish Live to hot-reload Flink.`,
+        text: `Linked "${targetName}" as a companion to ${parentOt}. Publish to make it live.`,
       });
     } catch (err) {
       setToast({
@@ -1201,17 +1201,17 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
 
       const wiredSuffix = wiredNotes.length > 0 ? ` + auto-wired ${wiredNotes.join(', ')}` : '';
 
-      // 4. Hot-reload live Apache Flink via Kafka jeopardy.config.updates
+      // 4. Publish: validated and audited by the console; engine and processor reload within 30 s
       if (andPublish) {
         const pub = await publishConfigs(adminUsername);
         setToast({
           tone: 'ok',
-          text: `Live! Saved ${savedBp.blueprintId} v${savedBp.version}${wiredSuffix} & hot-reloaded Bundle v${pub.bundleVersion} to Apache Flink.`,
+          text: `Live! Saved ${savedBp.blueprintId} v${savedBp.version}${wiredSuffix} & published bundle v${pub.bundleVersion} (live within 30 s).`,
         });
       } else {
         setToast({
           tone: 'ok',
-          text: `Saved ${savedBp.blueprintId} v${savedBp.version}${wiredSuffix} to PostgreSQL (ready to Publish Live).`,
+          text: `Saved ${savedBp.blueprintId} v${savedBp.version}${wiredSuffix} as a new version in MongoDB (publish to make it live).`,
         });
       }
 
@@ -2092,7 +2092,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
                       Test &amp; Publish Readiness
                     </h2>
                     <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
-                      Review pre-flight configuration summary, run a live JSON dry-run against your milestone predicates, and hot-reload Apache Flink.
+                      Review pre-flight configuration summary, run a live JSON dry-run against your milestone predicates, and hot-reload Apache the engine.
                     </p>
                   </div>
 
@@ -2269,7 +2269,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
                       )}
                       {saveAction === 'publishing'
                         ? 'Publishing...'
-                        : 'Publish Live to Apache Flink'}
+                        : 'Publish to engine'}
                     </button>
                   </div>
                 </div>
@@ -2401,7 +2401,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
         open={dryRunOpen}
         onClose={() => setDryRunOpen(false)}
         title={`Test Workflow Against Sample JSON — ${draft?.displayName ?? ''}`}
-        subtitle="Verify which milestones match your JSON event and check PII redaction before publishing to Flink."
+        subtitle="Verify which milestones match your JSON event and check PII redaction before publishing."
         mode="workflow-dry-run"
         workflowPredicates={workflowPredicates}
       />

@@ -110,6 +110,7 @@ class ConsoleIntegrationTest {
         r.add("jeopardy.console.auth.cookie-secure", () -> "false");
         r.add("jeopardy.console.alerts.channel-key", () -> "integration-test-channel-key-0123456789");
         r.add("jeopardy.console.alerts.allowed-hosts", () -> "localhost");
+        r.add("jeopardy.incidents.enabled", () -> "false"); // the test runs the scan itself
     }
 
     @LocalServerPort
@@ -325,7 +326,7 @@ class ConsoleIntegrationTest {
         assertThat(users.path("users").get(0).path("email").asText()).isEqualTo("seen@example.com");
         JsonNode me = JSON.readTree(get("/api/v1/auth/me", Role.WRITE).body());
         assertThat(me.path("user").path("roles").toString()).contains("WRITE").doesNotContain("ADMIN");
-        assertThat(me.path("features").toString()).contains("fallouts").doesNotContain("studio");
+        assertThat(me.path("features").toString()).contains("fallouts", "studio", "analytics", "incidents", "assistant");
     }
 
     @Test
@@ -363,5 +364,86 @@ class ConsoleIntegrationTest {
         }
         assertThat(JSON.readTree(get("/api/v1/alerts/deliveries", Role.ADMIN).body()).get(0).path("entityKey").asText())
                 .isEqualTo("ORD-C9:ITM-1");
+    }
+
+    @Test
+    @Order(4)
+    @DisplayName("005/FR-060 Workflow Studio: seeded from the latest publication, ADMIN saves a new version and publishes it audited, other roles refused, YAML export (005/FR-061)")
+    void workflowStudio() throws Exception {
+        await(() -> mongo.getDatabase(DB).getCollection("milestone_templates").countDocuments() > 0, "studio seeded");
+        assertThat(get("/api/v1/admin/templates", Role.WRITE).statusCode()).isEqualTo(403);
+        JsonNode templates = JSON.readTree(get("/api/v1/admin/templates", Role.ADMIN).body());
+        JsonNode t = templates.get(0);
+        String body = JSON.createObjectNode().put("templateId", t.path("templateId").asText())
+                .put("defaultDisplayName", "Edited in studio").put("domain", t.path("domain").asText("ORDER"))
+                .put("createdBy", "someone-else").set("definition", t.path("definition")).toString();
+        HttpResponse<String> saved = write("POST", "/api/v1/admin/templates", Role.ADMIN, body);
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(201);
+        JsonNode v = JSON.readTree(saved.body());
+        assertThat(v.path("version").asInt()).isEqualTo(t.path("version").asInt() + 1);
+        assertThat(v.path("createdBy").asText()).as("attributed to the signed-in user, not the body").isEqualTo("admin@example.com");
+
+        assertThat(write("POST", "/api/v1/admin/configs/publish", Role.WRITE, null).statusCode()).isEqualTo(403);
+        HttpResponse<String> pub = write("POST", "/api/v1/admin/configs/publish", Role.ADMIN, null);
+        assertThat(pub.statusCode()).as(pub.body()).isEqualTo(200);
+        assertThat(JSON.readTree(pub.body()).path("bundleVersion").asInt()).isEqualTo(2);
+        Document latest = mongo.getDatabase(DB).getCollection("config_publications").find(new Document("bundleVersion", 2)).first();
+        assertThat(latest.getString("publishedBy")).isEqualTo("admin@example.com");
+        assertThat(latest.get("audit", Document.class).getString("source")).isEqualTo("console");
+        assertThat(latest.getString("bundleJson")).contains("Edited in studio");
+
+        HttpResponse<String> yaml = get("/api/v1/admin/configs/export", Role.ADMIN);
+        assertThat(yaml.statusCode()).isEqualTo(200);
+        assertThat(yaml.body()).contains("MongoDB is the working copy").contains("Edited in studio");
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("005/FR-064 incidents on MongoDB: a cluster opens one incident and one Teams card, suppresses its order alerts, WRITE acknowledges and resolves; 005/FR-065 the assistant reads it")
+    void incidentsAndAssistant() throws Exception {
+        MongoDatabase db = mongo.getDatabase(DB);
+        Date now = new Date();
+        for (int i = 1; i <= 4; i++) {
+            db.getCollection("fallouts").insertOne(new Document("_id", "inc-f" + i).append("journeyKey", "ORD-I" + i)
+                    .append("entityKey", "ORD-I" + i + ":ITM-1").append("status", "OPEN").append("openedAt", now)
+                    .append("templateId", "TMPL_PORT_IN").append("errorCode", "ERR_DONOR_TIMEOUT").append("orderType", "SALES"));
+        }
+        int hitsBefore = WEBHOOK_HITS.get();
+        assertThat(write("POST", "/api/v1/incidents/evaluate", Role.WRITE, null).statusCode()).isEqualTo(403);
+        JsonNode scan = JSON.readTree(write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null).body());
+        assertThat(scan.path("newlyOpened").asInt()).isEqualTo(1);
+        JsonNode again = JSON.readTree(write("POST", "/api/v1/incidents/evaluate", Role.ADMIN, null).body());
+        assertThat(again.path("newlyOpened").asInt()).as("one active incident per pattern").isZero();
+        assertThat(again.path("updatedExisting").asInt()).isEqualTo(1);
+        await(() -> WEBHOOK_HITS.get() == hitsBefore + 1, "one incident card");
+
+        JsonNode incidents = JSON.readTree(get("/api/v1/incidents", Role.READ).body());
+        assertThat(incidents).hasSize(1);
+        String id = incidents.get(0).path("incidentId").asText();
+        assertThat(incidents.get(0).path("impactedEntityCount").asInt()).isEqualTo(4);
+
+        produce(NOTIFICATIONS, "ORD-I9:ITM-1", "{\"eventType\":\"JEOPARDY_ALERT\",\"opsAlert\":true,\"caseId\":\"CASE-I9\","
+                + "\"entityKey\":\"ORD-I9:ITM-1\",\"severity\":\"BREACHED\",\"milestoneId\":\"S1\",\"templateId\":\"TMPL_PORT_IN\","
+                + "\"errorCode\":\"ERR_DONOR_TIMEOUT\",\"orderType\":\"SALES\"}");
+        await(() -> db.getCollection("alert_deliveries").countDocuments(new Document("status", "SUPPRESSED_INCIDENT")) == 1,
+                "the order alert suppressed by the incident");
+        assertThat(WEBHOOK_HITS.get()).isEqualTo(hitsBefore + 1);
+
+        JsonNode assistant = JSON.readTree(write("POST", "/api/v1/assistant/action", Role.READ,
+                "{\"userAction\":{\"name\":\"get_active_incidents\",\"context\":{}}}").body());
+        assertThat(assistant.toString()).contains(id);
+        assertThat(JSON.readTree(get("/api/v1/assistant/status", Role.READ).body()).path("configured").asBoolean())
+                .as("no Azure OpenAI key here").isFalse();
+        assertThat(write("POST", "/api/v1/incidents/simulate", Role.ADMIN, "{}").statusCode())
+                .as("synthetic incidents are off outside local").isEqualTo(403);
+
+        assertThat(write("POST", "/api/v1/incidents/" + id + "/acknowledge", Role.READ, null).statusCode()).isEqualTo(403);
+        JsonNode ack = JSON.readTree(write("POST", "/api/v1/incidents/" + id + "/acknowledge", Role.WRITE, null).body());
+        assertThat(ack.path("status").asText()).isEqualTo("ACKNOWLEDGED");
+        assertThat(ack.path("acknowledgedBy").asText()).isEqualTo("write@example.com");
+        assertThat(JSON.readTree(write("POST", "/api/v1/incidents/" + id + "/resolve", Role.WRITE, null).body())
+                .path("status").asText()).isEqualTo("RESOLVED");
+        assertThat(JSON.readTree(get("/api/v1/incidents", Role.READ).body())).isEmpty();
+        assertThat(db.getCollection("incidents").find(new Document("_id", id)).first().containsKey("activeFingerprint")).isFalse();
     }
 }

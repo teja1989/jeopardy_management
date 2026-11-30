@@ -127,6 +127,52 @@ public class AlertRoutingService {
         return outcomes;
     }
 
+    /** One Teams card per incident (spec 005, FR-064) instead of one per order; deduplicated per incident and severity. */
+    public List<AlertDtos.AlertDeliveryDto> dispatchIncidentAlert(com.jeopardy.console.incidents.IncidentDto incident) {
+        if (incident == null) {
+            return List.of();
+        }
+        List<AlertDtos.AlertRoutingRuleDto> rules = alertRepository.listRules(true);
+        Map<String, Object> cardPayload = cardBuilder.buildIncidentClusterCard(incident);
+        List<AlertDtos.AlertDeliveryDto> outcomes = new ArrayList<>();
+
+        for (AlertDtos.AlertRoutingRuleDto rule : rules) {
+            if (!matchesRule(rule.match(), "INCIDENT_CLUSTER", incident.orderType(), incident.severity(),
+                    null, incident.errorCode())) {
+                continue;
+            }
+            for (String channelId : rule.channelIds()) {
+                Optional<AlertDtos.NotificationChannelDto> chOpt = alertRepository.findChannelById(channelId);
+                if (chOpt.isEmpty() || !chOpt.get().enabled()) {
+                    continue;
+                }
+                AlertDtos.NotificationChannelDto channel = chOpt.get();
+                String dedupeKey = hashKey(rule.ruleId(), channel.channelId(),
+                        incident.incidentId(), incident.severity());
+
+                if (alertRepository.existsRecentDelivery(dedupeKey, rule.dedupeWindowMinutes())) {
+                    outcomes.add(alertRepository.insertDelivery(new AlertDtos.AlertDeliveryDto(
+                            newDeliveryId(), dedupeKey, rule.ruleId(), channel.channelId(),
+                            null, incident.incidentId(),
+                            "INCIDENT_CLUSTER", incident.severity(),
+                            "SUPPRESSED_DEDUPE", null,
+                            "Incident notification deduplicated within " + rule.dedupeWindowMinutes() + "m",
+                            cardPayload, Instant.now())));
+                    continue;
+                }
+
+                TeamsWebhookConnector.DeliveryOutcome sent = webhookConnector.send(channel.webhookUrl(), cardPayload);
+                outcomes.add(alertRepository.insertDelivery(new AlertDtos.AlertDeliveryDto(
+                        newDeliveryId(), dedupeKey, rule.ruleId(), channel.channelId(),
+                        null, incident.incidentId(),
+                        "INCIDENT_CLUSTER", incident.severity(),
+                        sent.status(), sent.httpStatus(), sent.errorMessage(),
+                        cardPayload, Instant.now())));
+            }
+        }
+        return outcomes;
+    }
+
     public AlertDtos.AlertDeliveryDto sendTestNotification(String channelId, String triggeredBy) {
         AlertDtos.NotificationChannelDto channel = alertRepository.findChannelById(channelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Notification channel not found: " + channelId));

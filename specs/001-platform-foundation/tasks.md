@@ -82,5 +82,5 @@ Every requirement maps to the tests that prove it. The traceability gate checks 
 | SC-002 | `MongoLatencyBenchIntegrationTest#sustainsTheTargetRateAndPasses` |
 | SC-003 | manual: platform owner runs the benchmark on CF (T025); the tool is covered by SC-002 |
 | SC-004 | `TopicProvisionerIntegrationTest#createThenIdempotentThenDriftReported` |
-| SC-005 | `KafkaTlsEndToEndTest#producerAndConsumerWorkOverTlsWithPemTextOnly` (real TLS-only broker) |
+| SC-005 | `libs/jeopardy-kafka-tls` `KafkaTlsEndToEndTest#pemTextOnly` (real TLS-only broker; moved from the removed API in 005) |
 | SC-006 | `RepositoryHygieneTest#legacyInfrastructureIsGone` |

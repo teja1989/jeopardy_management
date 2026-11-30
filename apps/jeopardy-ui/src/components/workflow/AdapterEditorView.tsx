@@ -411,10 +411,10 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
       if (andPublish) {
         const pub = await publishConfigs('workflow-studio-ui');
         setStatusMsg(
-          `Saved ${saved.adapterId} v${saved.version} and hot-reloaded bundle v${pub.bundleVersion} to Flink!`,
+          `Saved ${saved.adapterId} v${saved.version} and published bundle v${pub.bundleVersion} (live within 30 s).`,
         );
       } else {
-        setStatusMsg(`Saved ${saved.adapterId} v${saved.version} to PostgreSQL.`);
+        setStatusMsg(`Saved ${saved.adapterId} v${saved.version} as a new version in MongoDB.`);
       }
       await onReload();
     } catch (err) {
@@ -636,7 +636,7 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
                     1-to-N Fan-Out Array Path (Optional)
                     <InfoTooltip
                       title="1-to-N Fan-Out Array Path"
-                      definition="When one Kafka Order event contains an array of line items (e.g. $.order.lineItems[*]), Flink splits it into separate tracked entities — one per line item."
+                      definition="When one Kafka Order event contains an array of line items (e.g. $.order.lineItems[*]), the engine splits it into separate tracked entities — one per line item."
                       impact="Allows each item (e.g., iPhone Ship vs. Trade-In vs. CHANGE_ESIM) to run its own independent progress bar and SLA timers in the Order Tracker."
                       align="left"
                     />
@@ -701,7 +701,7 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
             Allowed Signal Event Types (Noise Filter)
             <InfoTooltip
               title="Stage-1 O(1) Noise Filter"
-              definition="Only events whose $.eventType is listed here advance milestones or write to PostgreSQL. All other ~95% Flowable micro-events are dropped from OLTP and stored only in ClickHouse raw audit."
+              definition="Only events whose $.eventType is listed here advance milestones or write as a new version in MongoDB. All other ~95% Flowable micro-events are dropped from OLTP and stored only in ClickHouse raw audit."
               impact="Protects database latency and keeps the Order Tracker clean unless an engineer explicitly enables 'Include BPMN Noise' in Technical Audit."
               align="left"
             />
@@ -904,7 +904,7 @@ export const AdapterEditorView: React.FC<AdapterEditorViewProps> = ({ adapters, 
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 text-xs font-medium shadow-sm disabled:opacity-50"
           >
             <Rocket className="w-3.5 h-3.5" />
-            Save &amp; Publish to Flink
+            Save &amp; Publish
           </button>
         </div>
       </div>

@@ -172,7 +172,7 @@ const EDGE_CASES: Record<
     arrives:
       'Kafka delivers lineInsuranceEnrollmentBpmn referencing salesOrderId=ORD-90210 three seconds before the main Sales Order event lands.',
     engineAction:
-      'Flink immediately records the relationship edge (ORD-90210:INS → ORD-90210) without blocking or dropping the event. When the parent arrives, both entities automatically stitch into the same order graph.',
+      'the engine immediately records the relationship edge (ORD-90210:INS → ORD-90210) without blocking or dropping the event. When the parent arrives, both entities automatically stitch into the same order graph.',
     operatorSees:
       'Zero missing links and zero DLQ noise — opening ORD-90210 shows both the parent order and the companion workflow cleanly linked.',
   },
@@ -212,7 +212,7 @@ const FAQ_ITEMS = [
     id: 'error-codes',
     question: 'Where do Error Codes come from (Domain Events vs. Fallout BPMN)?',
     answer:
-      'Both sources feed the platform seamlessly. When a domain microservice or Flowable task fails, Flink stamps the error code directly onto the failing milestone (lastErrorCode). When a Fallout BPMN opens, it captures the structured errorCode, assigned Ops queue, and resolution action (such as RETRY or SKIP). Both roll up into Fallouts & Incidents → Error Codes & Bottlenecks so you can drill into impacted orders in one click.',
+      'Both sources feed the platform seamlessly. When a domain microservice or Flowable task fails, the engine stamps the error code directly onto the failing milestone (lastErrorCode). When a Fallout BPMN opens, it captures the structured errorCode, assigned Ops queue, and resolution action (such as RETRY or SKIP). Both roll up into Fallouts & Incidents → Error Codes & Bottlenecks so you can drill into impacted orders in one click.',
   },
   {
     id: 'account-orders',
@@ -336,7 +336,7 @@ export const GuidePlaybookView: React.FC<GuidePlaybookViewProps> = ({
       {
         title: 'Manage Event Adapters & Blueprints',
         description:
-          'Edit 1-to-N adapters, reusable milestone templates, and SLA overrides — hot-reloaded to Flink in seconds.',
+          'Edit 1-to-N adapters, reusable milestone templates, and SLA overrides — published to the engine in seconds.',
         cta: 'Open Workflows',
         onClick: () => onNavigate('workflows'),
       },
@@ -944,7 +944,7 @@ export const GuidePlaybookView: React.FC<GuidePlaybookViewProps> = ({
                   <code className="font-mono text-[#C5221F] dark:text-[#F28B82]">
                     ERR_BILLING_LOCK
                   </code>
-                  . Flink captures the error code directly on the active milestone and increments
+                  . the engine captures the error code directly on the active milestone and increments
                   the 5-minute storm detector so widespread outages cluster automatically.
                 </p>
               </div>
@@ -992,7 +992,7 @@ export const GuidePlaybookView: React.FC<GuidePlaybookViewProps> = ({
                 </div>
                 <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
                   Ops fixes the data issue and clicks <strong>RETRY</strong>. Episode MTTR stops,
-                  the card enters <strong>Resolved · Awaiting Progress</strong>, and Flink arms a{' '}
+                  the card enters <strong>Resolved · Awaiting Progress</strong>, and the engine arms a{' '}
                   <strong>15-minute Post-Resolve Watchdog</strong> to prove the order actually moves
                   forward instead of stalling silently.
                 </p>
@@ -1077,7 +1077,7 @@ export const GuidePlaybookView: React.FC<GuidePlaybookViewProps> = ({
                     Order Moves Forward — Watchdog Cancels in O(1)
                   </div>
                   <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
-                    As soon as the next milestone event arrives for the order, Flink cancels the
+                    As soon as the next milestone event arrives for the order, the engine cancels the
                     15-minute watchdog timer immediately, marks the recovery card{' '}
                     <strong>Recovered &amp; Moving</strong>, and records clean Episode MTTR in
                     ClickHouse analytics.

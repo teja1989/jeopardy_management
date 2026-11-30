@@ -1,6 +1,6 @@
 {
   "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
-  "version": 4,
+  "version": 5,
   "database": "jeopardy",
   "collections": [
     {
@@ -223,6 +223,11 @@
           },
           "options": {
             "expireAfterSeconds": 15552000
+          }
+        },
+        {
+          "key": {
+            "openedAt": -1
           }
         }
       ],
@@ -698,11 +703,67 @@
       "indexes": [
         {
           "key": {
+            "activeFingerprint": 1
+          },
+          "options": {
+            "unique": true,
+            "partialFilterExpression": {
+              "activeFingerprint": {
+                "$exists": true
+              }
+            }
+          }
+        },
+        {
+          "key": {
             "status": 1,
             "openedAt": -1
           }
+        },
+        {
+          "key": {
+            "resolvedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 15552000
+          }
         }
-      ]
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "fingerprint",
+            "status",
+            "severity",
+            "openedAt"
+          ],
+          "properties": {
+            "fingerprint": {
+              "bsonType": "string"
+            },
+            "status": {
+              "enum": [
+                "OPEN",
+                "ACKNOWLEDGED",
+                "RESOLVED"
+              ]
+            },
+            "severity": {
+              "enum": [
+                "HIGH",
+                "CRITICAL"
+              ]
+            },
+            "openedAt": {
+              "bsonType": "date"
+            },
+            "resolvedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     },
     {
       "name": "notification_channels",
@@ -969,6 +1030,10 @@
           }
         }
       }
+    },
+    {
+      "name": "console_leases",
+      "indexes": []
     }
   ]
 }

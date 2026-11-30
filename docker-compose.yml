@@ -1,5 +1,5 @@
 # =============================================================================
-# Jeopardy local stack (ADR-016 v2 + the current API until spec 005)
+# Jeopardy local stack (ADR-016 v2)
 #
 # Use scripts/dev.sh instead of calling this directly: ./scripts/dev.sh up
 # (see docs/development/local-setup.md).
@@ -8,7 +8,6 @@
 #   mongo        MongoDB 6.0 single-node replica set (transactions need a replica set)
 #   mongo-init   one-shot: applies db/mongo/schema.json with db/mongo/jeopardy-schema.js
 #   clickhouse   raw event archive + analytics (runs on VMs in production)
-#   postgres     + db-migrate: only for the current API until spec 005 moves it to MongoDB
 #   kafka-ui     optional (--profile tools) on :8085; grafana optional (--profile bi) on :3000
 # =============================================================================
 
@@ -102,58 +101,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 25s
-
-  # ---------------------------------------------------------------------------
-  # PostgreSQL 16 OSS — Partitioned Hot Operational Store & Admin Config Library
-  # ---------------------------------------------------------------------------
-  postgres:
-    image: postgres:16-alpine
-    container_name: jeopardy-postgres
-    restart: unless-stopped
-    mem_limit: 512m
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-jeopardy}
-      POSTGRES_USER: ${POSTGRES_USER:-jeopardy}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jeopardy}
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-      # Schema is applied by the db-migrate service (Flyway), not by docker-entrypoint-initdb.d.
-    networks:
-      - jeopardy-net
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jeopardy} -d ${POSTGRES_DB:-jeopardy}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
-  # ---------------------------------------------------------------------------
-  # One-shot PostgreSQL schema migration (Flyway). Same migrations the API runs on
-  # startup (services/jeopardy-api/src/main/resources/db/migration). Removed with Postgres in spec 005. Idempotent: re-running with no new V<n>__*.sql files is a no-op.
-  # ---------------------------------------------------------------------------
-  db-migrate:
-    image: flyway/flyway:10.10.0-alpine
-    container_name: jeopardy-db-migrate
-    restart: "no"
-    mem_limit: 256m
-    depends_on:
-      postgres:
-        condition: service_healthy
-    command: >-
-      -url=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-jeopardy}
-      -user=${POSTGRES_USER:-jeopardy}
-      -password=${POSTGRES_PASSWORD:-jeopardy}
-      -locations=filesystem:/flyway/sql
-      -baselineOnMigrate=true
-      -baselineVersion=1
-      -connectRetries=10
-      migrate
-    volumes:
-      - ./services/jeopardy-api/src/main/resources/db/migration:/flyway/sql:ro
-    networks:
-      - jeopardy-net
 
   # ---------------------------------------------------------------------------
   # ClickHouse 24.8 OSS — Raw Event Audit, Milestone Telemetry & Real-Time MVs
@@ -270,7 +217,6 @@ networks:
 
 volumes:
   kafka-data:
-  postgres-data:
   clickhouse-data:
   clickhouse-logs:
   mongo-data:

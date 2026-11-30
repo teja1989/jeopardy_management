@@ -3,7 +3,7 @@
 # Jeopardy local developer script (specs 002 to 005). One entry point for the local stack.
 #
 #   ./scripts/dev.sh doctor            check prerequisites and free ports
-#   ./scripts/dev.sh up [--tools|--bi] start Kafka, MongoDB (+schema), ClickHouse, Postgres; create topics
+#   ./scripts/dev.sh up [--tools|--bi] start Kafka, MongoDB (+schema), ClickHouse; create topics
 #   ./scripts/dev.sh status            health of every service, schema drift, topics
 #   ./scripts/dev.sh schema [verify]   re-apply (default) or verify the MongoDB schema
 #   ./scripts/dev.sh topics            create / check the Jeopardy topics locally
@@ -15,7 +15,6 @@
 #   ./scripts/dev.sh engine            run jeopardy-engine on :8082 (spec 004)
 #   ./scripts/dev.sh console           run jeopardy-console with the UI on :8083 (spec 005; local sign-in admin/admin123)
 #   ./scripts/dev.sh produce           send the synthetic OMS samples (samples/oms) to the source topics
-#   ./scripts/dev.sh api               run the old Postgres API on :8080 (removed in spec 005 batch B)
 #   ./scripts/dev.sh ui                run the React UI dev server on :5173 (proxies /api to the console on :8083)
 #   ./scripts/dev.sh logs [service]    follow container logs
 #   ./scripts/dev.sh down              stop containers, keep data
@@ -32,11 +31,10 @@ cd "$ROOT"
 KAFKA_LOCAL="${KAFKA_LOCAL:-localhost:29092}"
 MONGO_LOCAL_URI="${MONGO_LOCAL_URI:-mongodb://localhost:27017/?replicaSet=rs0&directConnection=true}"
 TOOLS_JAR="tools/platform-tools/target/platform-tools-0.1.0-SNAPSHOT.jar"
-API_JAR="services/jeopardy-api/target/jeopardy-api-0.1.0-SNAPSHOT.jar"
 PROCESSOR_JAR="services/jeopardy-engine/event-processor/target/event-processor-0.1.0-SNAPSHOT-exec.jar"
 ENGINE_JAR="services/jeopardy-engine/engine-app/target/engine-app-0.1.0-SNAPSHOT-exec.jar"
 CONSOLE_JAR="services/jeopardy-console/target/jeopardy-console-0.1.0-SNAPSHOT-exec.jar"
-CORE_SERVICES=(kafka kafka-init mongo mongo-init clickhouse postgres db-migrate)
+CORE_SERVICES=(kafka kafka-init mongo mongo-init clickhouse)
 
 if [ -t 1 ]; then
   BOLD=$'\033[1m'; GREEN=$'\033[32m'; RED=$'\033[31m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'
@@ -163,8 +161,6 @@ cmd_up() {
   wait_healthy jeopardy-mongo 180 && ok "MongoDB replica set on localhost:27017"
   wait_completed jeopardy-mongo-init 120 && ok "MongoDB schema applied (db/mongo/schema.json)"
   wait_healthy jeopardy-clickhouse 180 && ok "ClickHouse on localhost:8123"
-  wait_healthy jeopardy-postgres 120 && ok "Postgres on localhost:5432 (current API only)"
-  wait_completed jeopardy-db-migrate 120 && ok "Postgres migrations applied"
   wait_completed jeopardy-kafka-init 120 && ok "Source topics created"
   cmd_topics
   step "Local stack is up"
@@ -172,9 +168,8 @@ cmd_up() {
   Kafka (MSK stand-in)  $KAFKA_LOCAL
   MongoDB               $MONGO_LOCAL_URI
   ClickHouse            http://localhost:8123  (user jeopardy / jeopardy)
-  Postgres              localhost:5432/jeopardy (until spec 005)
 
-  Next:  ./scripts/dev.sh status    ./scripts/dev.sh api    ./scripts/dev.sh ui
+  Next:  ./scripts/dev.sh status    ./scripts/dev.sh console    ./scripts/dev.sh ui
 EOF
 }
 
@@ -212,14 +207,12 @@ cmd_status() {
     bad "MongoDB not primary"; failed=1
   fi
   if curl -fsS http://localhost:8123/ping >/dev/null 2>&1; then ok "ClickHouse"; else bad "ClickHouse not reachable"; failed=1; fi
-  if docker exec jeopardy-postgres pg_isready -q >/dev/null 2>&1; then ok "Postgres"; else bad "Postgres not ready"; failed=1; fi
-  if curl -fsS http://localhost:8080/actuator/health >/dev/null 2>&1; then ok "API on :8080"; else warn "API not running (./scripts/dev.sh api)"; fi
   return "$failed"
 }
 
 cmd_build() {
   step "Building Java modules (tests skipped)"
-  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-engine/engine-app,services/jeopardy-console,services/jeopardy-api -am package -DskipTests
+  mvn -B -q -f pom.xml -pl libs/jeopardy-kafka-tls,tools/platform-tools,services/jeopardy-engine/engine-core,services/jeopardy-engine/engine-store,services/jeopardy-engine/event-processor,services/jeopardy-engine/engine-app,services/jeopardy-console -am package -DskipTests
   ok "built"
 }
 
@@ -317,21 +310,11 @@ PY
   done
 }
 
-cmd_api() {
-  [ -f "$API_JAR" ] || { step "Building the API"; mvn -B -q -f pom.xml -pl services/jeopardy-api -am package -DskipTests; }
-  step "API on http://localhost:8080 (admin / admin123 locally)"
-  POSTGRES_JDBC_URL="${POSTGRES_JDBC_URL:-jdbc:postgresql://localhost:5432/jeopardy}" \
-  KAFKA_BOOTSTRAP_SERVERS="$KAFKA_LOCAL" \
-  JEOPARDY_CONFIG_PUBLISH_MODE="${JEOPARDY_CONFIG_PUBLISH_MODE:-POSTGRES}" \
-  JEOPARDY_AUTH_REQUIRE_SECURE_SECRETS=false \
-    exec java -jar "$API_JAR"
-}
-
 cmd_ui() {
   command -v npm >/dev/null 2>&1 || die "Node/npm not found"
   cd apps/jeopardy-ui
   [ -d node_modules ] || { step "Installing UI dependencies"; npm ci; }
-  step "UI on http://localhost:5173 (proxies /api to :8080)"
+  step "UI on http://localhost:5173 (proxies /api to the console on :8083)"
   exec npm run dev
 }
 
@@ -341,7 +324,7 @@ cmd_down() { step "Stopping containers (data kept)"; compose --profile tools --p
 
 cmd_reset() {
   if [ "${1:-}" != "--yes" ]; then
-    printf 'This deletes all local Kafka, MongoDB, ClickHouse and Postgres data. Type "reset" to continue: '
+    printf 'This deletes all local Kafka, MongoDB and ClickHouse data. Type "reset" to continue: '
     read -r answer
     [ "$answer" = "reset" ] || die "cancelled"
   fi
@@ -368,7 +351,6 @@ main() {
     engine)    cmd_engine "$@" ;;
     console)   cmd_console "$@" ;;
     produce) cmd_produce "$@" ;;
-    api) cmd_api "$@" ;;
     ui) cmd_ui "$@" ;;
     logs) cmd_logs "$@" ;;
     down) cmd_down "$@" ;;

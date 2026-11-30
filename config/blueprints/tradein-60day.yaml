@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 3: Journey Blueprint — 60-Day Mail-In Device Trade-In
 # Reuses canonical templates (TMPL_ORDER_RECEIVED, TMPL_FULFILLMENT_SHIP,

@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 3: Journey Blueprint — Sales iPhone Ship-to-Home Upgrade
 # Composes reusable Milestone Templates with Sales Upgrade custom displayNames

@@ -1,3 +1,4 @@
+# Starting point only: MongoDB (Workflow Studio) takes precedence over this file. See config/README.md.
 # =============================================================================
 # Block 3: 50 Telecom Order Item Types for `SALES` (25) & `CHANGE` (25)
 # Includes CHANGE_ESIM, CHANGE_PLAN, SALES_HANDSET_SHIP, SALES_PORT_IN_WIRELESS,

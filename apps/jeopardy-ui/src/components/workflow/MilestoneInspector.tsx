@@ -478,7 +478,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                 SLA Prediction Mode
                 <InfoTooltip
                   title="Static vs. Predictive ML (ONNX)"
-                  definition="Static uses fixed Warning, Jeopardy, and Hard Max timers for every order. Predictive ML runs an embedded ONNX survival/quantile model in <1ms inside Flink using live order attributes (carrier, tier, time of day, retries)."
+                  definition="Static uses fixed Warning, Jeopardy, and Hard Max timers for every order. Predictive ML runs an embedded ONNX survival/quantile model in <1ms inside the engine using live order attributes (carrier, tier, time of day, retries)."
                   impact="In Predictive ML mode, the Order Tracker displays a dynamic Estimated Completion (ETA) tailored to each order (e.g., ~5m for Verizon vs. ~28h for Google Voice) while always staying safely inside Tier-1 Hard Min/Max."
                   align="left"
                 />
@@ -528,10 +528,10 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
             {node.sla.mode === 'ML_PREDICTED' && (
               <div>
                 <label className="inline-flex items-center text-[11px] font-medium text-slate-500 mb-1">
-                  Embedded ONNX Model (Runs In-Process Inside Flink)
+                  Embedded ONNX Model (Runs In-Process Inside the Engine)
                   <InfoTooltip
                     title="Embedded ONNX Runtime Model"
-                    definition="A pre-trained LightGBM/GradientBoosting survival model exported from ClickHouse history and loaded directly into Flink JVM memory (zero external API hop). Automatically falls back to Tier-2 Segment/Baseline rules if unavailable."
+                    definition="A pre-trained LightGBM/GradientBoosting survival model exported from ClickHouse history and loaded directly into the engine JVM memory (zero external API hop). Automatically falls back to Tier-2 Segment/Baseline rules if unavailable."
                     impact="Computes real-time P50/P90 completion ETAs and breach probability shown in the Order Tracker and Overview risk queue."
                     align="left"
                   />
@@ -562,7 +562,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                   SLA Guardrails &amp; Escalation Timers
                   <InfoTooltip
                     title="Three-Tier SLA Guardrails"
-                    definition="Hard Min & Hard Max are enterprise Tier-1 boundaries that ML can NEVER override. Warning & Jeopardy schedule live Flink timers while this step is in progress."
+                    definition="Hard Min & Hard Max are enterprise Tier-1 boundaries that ML can NEVER override. Warning & Jeopardy schedule live the engine timers while this step is in progress."
                     impact="Warning turns the step amber ('Delayed'); Jeopardy raises a live SSE alert & jeopardy case; exceeding Hard Max marks the order 'SLA Overdue' (Breached)."
                     align="left"
                   />
@@ -840,7 +840,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                   <InfoTooltip
                     title="Internal Step ID"
                     definition="Short unique identifier within this workflow (e.g., S1, S2) used by Depends On links. Hidden from the main Order Progress bar and shown only in Technical Details."
-                    impact="Controls dependency wiring inside Flink without cluttering the user-facing Order Tracker."
+                    impact="Controls dependency wiring inside the engine without cluttering the user-facing Order Tracker."
                     align="left"
                   />
                 </label>
@@ -908,7 +908,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                 <InfoTooltip
                   title="Step Dependencies (DAG)"
                   definition="Specifies which earlier steps must finish before this step is expected to run. Leave multiple steps sharing the same predecessor to model parallel branches."
-                  impact="Orders the horizontal progress steps and lets Flink understand expected step sequence even when Kafka events arrive out of order."
+                  impact="Orders the horizontal progress steps and lets the engine understand expected step sequence even when Kafka events arrive out of order."
                   align="left"
                 />
               </label>
@@ -987,7 +987,7 @@ export const MilestoneInspector: React.FC<MilestoneInspectorProps> = ({
                   <InfoTooltip
                     title="Terminal Milestone"
                     definition="Marks this step as the final closing milestone of the order or item journey."
-                    impact="When this step completes, Flink closes the entire order ('Completed' green banner in Order Tracker), cancels all remaining timers, and removes it from the live In-Flight count."
+                    impact="When this step completes, the engine closes the entire order ('Completed' green banner in Order Tracker), cancels all remaining timers, and removes it from the live In-Flight count."
                     align="left"
                   />
                 </span>
