@@ -1025,3 +1025,64 @@ export interface FalloutAssignment {
   eventQueue: string | null;
   history: FalloutAssignmentEvent[];
 }
+
+// ---------------------------------------------------------------------------
+// Attention & anomalies (spec 005, batch B2)
+// ---------------------------------------------------------------------------
+
+export type AnomalySeverity = 'WARN' | 'HIGH';
+
+export interface AnomalySubject {
+  /** ENTITY (an order or item), LANE, DEAD_LETTER, OUTBOX or PIPELINE */
+  type: string;
+  key: string;
+  detail?: string | null;
+}
+
+export interface AnomalyDto {
+  anomalyId: string;
+  ruleId: string;
+  kind: string;
+  name: string;
+  severity: AnomalySeverity | null;
+  peakSeverity: AnomalySeverity | null;
+  measure: number;
+  unit: 'count' | 'minutes';
+  total: number;
+  detail: string;
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+  acknowledgedBy?: string | null;
+  openedAt: string;
+  lastSeenAt: string;
+  resolvedAt?: string | null;
+  pagedAt?: string | null;
+  acknowledgedAt?: string | null;
+  subjects: AnomalySubject[];
+}
+
+export interface AttentionResponse {
+  generatedAt: string;
+  high: number;
+  warn: number;
+  anomalies: AnomalyDto[];
+}
+
+export interface AnomalyRuleDto {
+  ruleId: string;
+  kind: string;
+  name: string;
+  enabled: boolean;
+  warnAt: number | null;
+  highAt: number | null;
+  params: Record<string, number>;
+  filter: Record<string, string | number | boolean>;
+  builtIn: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface AnomalyRulesResponse {
+  rules: AnomalyRuleDto[];
+  kinds: string[];
+  filterFields: string[];
+}

@@ -115,6 +115,31 @@ public class TeamsAdaptiveCardBuilder {
         return wrapTeamsEnvelope(buildCardBody(body, actions));
     }
 
+    /** One card per anomaly rule reaching HIGH (spec 005, FR-074): what fired, how much, and the first subjects. */
+    public Map<String, Object> buildAnomalyCard(org.bson.Document a) {
+        String unit = "minutes".equals(a.getString("unit")) ? " min" : "";
+        Object measure = a.get("measure") instanceof Number n && n.doubleValue() == Math.rint(n.doubleValue())
+                ? (Object) n.longValue() : a.get("measure");
+        List<Map<String, Object>> facts = new ArrayList<>();
+        facts.add(fact("Rule", safe(a.getString("name"), a.getString("ruleId"))));
+        facts.add(fact("Now", measure + unit));
+        facts.add(fact("Since", a.getDate("openedAt") == null ? "now" : UTC_FMT.format(a.getDate("openedAt").toInstant())));
+        Object subjects = a.get("subjects");
+        if (subjects instanceof List<?> list && !list.isEmpty()) {
+            List<String> keys = new ArrayList<>();
+            for (Object o : list.subList(0, Math.min(5, list.size()))) {
+                if (o instanceof org.bson.Document sd) {
+                    keys.add(sd.getString("key"));
+                }
+            }
+            facts.add(fact("First affected", String.join(", ", keys) + (list.size() > 5 ? " and more" : "")));
+        }
+        List<Map<String, Object>> body = new ArrayList<>();
+        body.add(headerBanner("ATTENTION NEEDED · HIGH", "attention", safe(a.getString("detail"), a.getString("name"))));
+        body.add(Map.of("type", "FactSet", "facts", facts));
+        return wrapTeamsEnvelope(buildCardBody(body, List.of(openUrlAction("Open the Attention panel", uiBaseUrl))));
+    }
+
     /**
      * Builds a clean verification Adaptive Card for the 1-click "Send Test Card" button.
      */

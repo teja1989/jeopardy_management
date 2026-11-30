@@ -117,6 +117,7 @@ class MongoSchemaScriptIntegrationTest {
         expected.put("journeys.closedAt", 180 * day);
         expected.put("entity_views.closedAt", 180 * day); // spec 005: the console's read model expires with its journey
         expected.put("incidents.resolvedAt", 180 * day); // spec 005: resolved incidents
+        expected.put("anomalies.resolvedAt", 90 * day); // spec 005 B2: resolved anomalies
         expected.put("fallouts.resolvedAt", 180 * day);
         expected.put("journey_events.receivedAt", 90 * day);
         expected.put("sla_timers.firedAt", 7 * day);

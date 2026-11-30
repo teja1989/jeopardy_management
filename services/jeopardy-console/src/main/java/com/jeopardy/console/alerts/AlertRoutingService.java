@@ -173,6 +173,32 @@ public class AlertRoutingService {
         return outcomes;
     }
 
+    /** Pages Teams for an anomaly rule at HIGH (spec 005, FR-074), through the same rules, channels and dedupe as alerts. */
+    public List<AlertDtos.AlertDeliveryDto> dispatchAnomalyAlert(org.bson.Document anomaly) {
+        Map<String, Object> card = cardBuilder.buildAnomalyCard(anomaly);
+        List<AlertDtos.AlertDeliveryDto> outcomes = new ArrayList<>();
+        for (AlertDtos.AlertRoutingRuleDto rule : alertRepository.listRules(true)) {
+            if (!matchesRule(rule.match(), "ANOMALY", null, "HIGH", null, null)) {
+                continue;
+            }
+            for (String channelId : rule.channelIds()) {
+                Optional<AlertDtos.NotificationChannelDto> ch = alertRepository.findChannelById(channelId);
+                if (ch.isEmpty() || !ch.get().enabled()) {
+                    continue;
+                }
+                String dedupeKey = hashKey(rule.ruleId(), channelId, anomaly.getString("_id"), "HIGH");
+                if (alertRepository.existsRecentDelivery(dedupeKey, rule.dedupeWindowMinutes())) {
+                    continue;
+                }
+                TeamsWebhookConnector.DeliveryOutcome sent = webhookConnector.send(ch.get().webhookUrl(), card);
+                outcomes.add(alertRepository.insertDelivery(new AlertDtos.AlertDeliveryDto(newDeliveryId(), dedupeKey,
+                        rule.ruleId(), channelId, null, anomaly.getString("_id"), "ANOMALY", "HIGH", sent.status(),
+                        sent.httpStatus(), sent.errorMessage(), card, Instant.now())));
+            }
+        }
+        return outcomes;
+    }
+
     public AlertDtos.AlertDeliveryDto sendTestNotification(String channelId, String triggeredBy) {
         AlertDtos.NotificationChannelDto channel = alertRepository.findChannelById(channelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Notification channel not found: " + channelId));

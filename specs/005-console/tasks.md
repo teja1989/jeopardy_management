@@ -25,6 +25,14 @@
 - [ ] T022 Incidents and assistant on MongoDB
 - [ ] T023 Remove Postgres and `services/jeopardy-api`
 
+## Batch B2
+- [x] T040 `anomaly_rules` (defaults seeded, ADMIN edit, audit) and `anomalies` collections; schema v6
+- [x] T041 Detectors: stuck in milestone, not started, no workflow, engine lag, dead letters, outbox backlog, source silent, custom count rules
+- [x] T042 Scan under a lease; open/update/resolve; Teams card per HIGH rule
+- [x] T043 API: `/attention`, `/anomalies[/{id}/acknowledge]`, `/admin/anomaly-rules`
+- [x] T044 UI: five-area navigation, Attention panel, Anomaly rules screen, no calls before sign-in
+- [x] T045 Tests, local stack check, docs
+
 ## Test catalogue
 
 | ID | Test(s) |
@@ -61,4 +69,11 @@
 | SC-001 | `ConsoleIntegrationTest#journeysAndFalloutsAreServed` |
 | SC-002 | `ConsoleIntegrationTest#rolesAreEnforced` |
 | SC-003 | `ConsoleIntegrationTest#alertsDeliveredOnce` |
+| FR-070 | `ConsoleIntegrationTest#attentionAndAnomalies` (stuck vs recently breached, not started, no workflow; mutation-checked: no grace period flags the recent one) |
+| FR-071 | `ConsoleIntegrationTest#pipelineHealth` (engine lag, dead letters, outbox backlog, silent live lane) |
+| FR-072 | `ConsoleIntegrationTest#attentionAndAnomalies` (custom rule, unknown filter field refused, WRITE refused, audit row), `#pipelineHealth` (threshold edit changes severity) |
+| FR-073 | `ConsoleIntegrationTest#attentionAndAnomalies` (updated while firing, resolved when cleared, WRITE acknowledges) |
+| FR-074 | `ConsoleIntegrationTest#attentionAndAnomalies` (one Teams card for the HIGH rule, none on the next scan) |
+| FR-075 | manual: local stack 2026-11-30, five areas in Chromium, Attention panel refreshes, no API call before sign-in (0 errors, was 4), no horizontal scroll at 390 px; `attention.test.ts` (client) |
+| SC-005 | `ConsoleIntegrationTest#attentionAndAnomalies`, `#pipelineHealth` |
 | SC-004 | manual: local stack 2026-11-30, every UI screen opened in Chromium against the console (none 'coming soon'), every screen's API 200, engine filled ClickHouse from the outbox, dashboards read it; Postgres removed |

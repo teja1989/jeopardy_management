@@ -1,7 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
-  BookOpen,
   GitBranch,
   HelpCircle,
   Lock,
@@ -18,12 +16,16 @@ import {
   Sun,
   Users,
   Waypoints,
+  BellRing,
+  LineChart,
+  Siren,
 } from 'lucide-react';
 import { getAuthStatus, logoutAdmin } from './api/client';
 import { hasFeature, setFeatures } from './api/features';
 import { ComingSoon } from './components/ComingSoon';
 import type { AuthStatusResponse, AuthUser, EntitySummaryDto } from './api/types';
 import { DashboardsView } from './components/DashboardsView';
+import { AttentionPanel } from './components/AttentionPanel';
 import type { DashboardDrilldownTarget } from './components/DashboardsView';
 
 const TrackerView = lazy(() =>
@@ -34,6 +36,9 @@ const FalloutsIncidentsView = lazy(() =>
 );
 const GuidePlaybookView = lazy(() =>
   import('./components/GuidePlaybookView').then((m) => ({ default: m.GuidePlaybookView })),
+);
+const AnomalyRulesView = lazy(() =>
+  import('./components/AnomalyRulesView').then((m) => ({ default: m.AnomalyRulesView })),
 );
 const WorkflowStudioView = lazy(() =>
   import('./components/workflow/WorkflowStudioView').then((m) => ({
@@ -87,8 +92,8 @@ const WorkspaceSkeleton: React.FC = () => (
   </div>
 );
 
-type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'users';
-const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'users'];
+type WorkspaceTab = 'overview' | 'orders' | 'fallouts' | 'insights' | 'guide' | 'workflows' | 'integrations' | 'routing' | 'anomalies' | 'users';
+const ADMIN_WORKSPACES: WorkspaceTab[] = ['workflows', 'integrations', 'routing', 'anomalies', 'users'];
 
 export const App: React.FC = () => {
   const [workspace, setWorkspace] = useState<WorkspaceTab>('overview');
@@ -237,6 +242,12 @@ export const App: React.FC = () => {
     setWorkspace('orders');
   };
 
+  const openEntity = (entityKey: string) => {
+    setActiveEntityKey(entityKey);
+    setTrackerDrilldown({ entityKey });
+    setWorkspace('orders');
+  };
+
   const handleQuickOnboard = () => {
     setOpenNewTrackerModal(true);
     setWorkspace('workflows');
@@ -250,9 +261,9 @@ export const App: React.FC = () => {
   }> = [
     {
       id: 'overview',
-      label: 'Overview',
-      mobileLabel: 'Overview',
-      icon: <Activity className="w-[18px] h-[18px] shrink-0" />,
+      label: 'Attention',
+      mobileLabel: 'Attention',
+      icon: <BellRing className="w-[18px] h-[18px] shrink-0" />,
     },
     {
       id: 'orders',
@@ -262,15 +273,15 @@ export const App: React.FC = () => {
     },
     {
       id: 'fallouts',
-      label: 'Fallouts & Incidents',
-      mobileLabel: 'Fallouts',
+      label: 'Work queues',
+      mobileLabel: 'Queues',
       icon: <ShieldAlert className="w-[18px] h-[18px] shrink-0" />,
     },
     {
-      id: 'guide',
-      label: 'Guide & Playbook',
-      mobileLabel: 'Guide',
-      icon: <BookOpen className="w-[18px] h-[18px] shrink-0" />,
+      id: 'insights',
+      label: 'Insights',
+      mobileLabel: 'Insights',
+      icon: <LineChart className="w-[18px] h-[18px] shrink-0" />,
     },
   ];
 
@@ -297,6 +308,12 @@ export const App: React.FC = () => {
       label: 'Fallout routing',
       mobileLabel: 'Routing',
       icon: <Route className="w-[18px] h-[18px] shrink-0" />,
+    },
+    {
+      id: 'anomalies',
+      label: 'Anomaly rules',
+      mobileLabel: 'Anomalies',
+      icon: <Siren className="w-[18px] h-[18px] shrink-0" />,
     },
     {
       id: 'users',
@@ -486,7 +503,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
-            className="flex-1 max-w-xl h-11 rounded-full bg-[#EDF2FA] hover:bg-[#E2EAF6] dark:bg-[#282A2C] dark:hover:bg-[#333639] px-4 flex items-center justify-between gap-3 text-xs text-[#5F6368] dark:text-[#9AA0A6] transition shadow-inner"
+            className="flex-1 min-w-0 max-w-xl h-11 rounded-full bg-[#EDF2FA] hover:bg-[#E2EAF6] dark:bg-[#282A2C] dark:hover:bg-[#333639] px-4 flex items-center justify-between gap-3 text-xs text-[#5F6368] dark:text-[#9AA0A6] transition shadow-inner"
             title="Quick jump to any Order ID, Customer, or Item Type (⌘K)"
           >
             <span className="inline-flex items-center gap-2.5 truncate">
@@ -522,7 +539,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setWorkspace('guide')}
-              className={`w-9 h-9 rounded-full border flex items-center justify-center transition ${
+              className={`w-9 h-9 rounded-full border hidden sm:flex items-center justify-center transition ${
                 workspace === 'guide'
                   ? 'border-[#1A73E8] dark:border-[#8AB4F8] bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF]'
                   : 'border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-[#444746] dark:text-[#C4C7C5]'
@@ -566,7 +583,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              className="w-9 h-9 rounded-full border border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] flex items-center justify-center text-[#444746] dark:text-[#C4C7C5] transition"
+              className="w-9 h-9 rounded-full border border-[#DDE3EA] dark:border-[#333639] bg-white dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] hidden sm:flex items-center justify-center text-[#444746] dark:text-[#C4C7C5] transition"
               title={theme === 'dark' ? 'Switch to Google Light' : 'Switch to Google Dark'}
               aria-label="Toggle theme"
             >
@@ -607,11 +624,18 @@ export const App: React.FC = () => {
           }`}
         >
           <main className="flex-1 min-w-0">
-            {!authLoading && !isSignedIn ? (
+            {authLoading ? (
+              <WorkspaceSkeleton />
+            ) : !isSignedIn ? (
               <Suspense fallback={<WorkspaceSkeleton />}>
                 <AdminAuthGate authStatus={authStatus} onAuthenticated={handleAuthenticated} />
               </Suspense>
             ) : (<>
+            {workspace === 'overview' && (
+              <div className="mb-5">
+                <AttentionPanel onOpenEntity={openEntity} canAcknowledge={canMoveFallouts} />
+              </div>
+            )}
             {workspace === 'overview' && !hasFeature('analytics') && <ComingSoon title="Overview dashboards" />}
             {workspace === 'overview' && hasFeature('analytics') && (
               <DashboardsView
@@ -635,8 +659,17 @@ export const App: React.FC = () => {
                   }
                 />
               )}
+              {workspace === 'insights' && (
+                <FalloutsIncidentsView
+                  mode="insights"
+                  onInspectOrders={handleInspectOrders}
+                  isAdminAuthenticated={isAdminAuthenticated}
+                  canMoveFallouts={canMoveFallouts}
+                />
+              )}
               {workspace === 'fallouts' && (
                 <FalloutsIncidentsView
+                  mode="work"
                   onInspectOrders={handleInspectOrders}
                   isAdminAuthenticated={isAdminAuthenticated}
                   canMoveFallouts={canMoveFallouts}
@@ -687,6 +720,16 @@ export const App: React.FC = () => {
                     authStatus={authStatus}
                     onAuthenticated={handleAuthenticated}
                     onCancelToTracker={() => setWorkspace('fallouts')}
+                  />
+                ))}
+              {workspace === 'anomalies' &&
+                (isAdminAuthenticated ? (
+                  <AnomalyRulesView />
+                ) : (
+                  <AdminAuthGate
+                    authStatus={authStatus}
+                    onAuthenticated={handleAuthenticated}
+                    onCancelToTracker={() => setWorkspace('overview')}
                   />
                 ))}
               {workspace === 'integrations' &&

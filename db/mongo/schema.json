@@ -1,6 +1,6 @@
 {
   "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
-  "version": 5,
+  "version": 6,
   "database": "jeopardy",
   "collections": [
     {
@@ -135,6 +135,18 @@
           },
           "options": {
             "expireAfterSeconds": 15552000
+          }
+        },
+        {
+          "key": {
+            "milestones.status": 1,
+            "milestones.slaBreachAt": 1
+          }
+        },
+        {
+          "key": {
+            "blueprintId": 1,
+            "createdAt": 1
           }
         }
       ],
@@ -489,6 +501,11 @@
           },
           "options": {
             "expireAfterSeconds": 2592000
+          }
+        },
+        {
+          "key": {
+            "createdAt": -1
           }
         }
       ],
@@ -1034,6 +1051,85 @@
     {
       "name": "console_leases",
       "indexes": []
+    },
+    {
+      "name": "anomaly_rules",
+      "indexes": []
+    },
+    {
+      "name": "anomaly_rule_history",
+      "indexes": [
+        {
+          "key": {
+            "ruleId": 1,
+            "changedAt": -1
+          }
+        }
+      ]
+    },
+    {
+      "name": "anomalies",
+      "indexes": [
+        {
+          "key": {
+            "activeRuleId": 1
+          },
+          "options": {
+            "unique": true,
+            "partialFilterExpression": {
+              "activeRuleId": {
+                "$exists": true
+              }
+            }
+          }
+        },
+        {
+          "key": {
+            "status": 1,
+            "lastSeenAt": -1
+          }
+        },
+        {
+          "key": {
+            "resolvedAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 7776000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "ruleId",
+            "status",
+            "openedAt"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "OPEN",
+                "ACKNOWLEDGED",
+                "RESOLVED"
+              ]
+            },
+            "severity": {
+              "enum": [
+                "WARN",
+                "HIGH",
+                null
+              ]
+            },
+            "openedAt": {
+              "bsonType": "date"
+            },
+            "resolvedAt": {
+              "bsonType": "date"
+            }
+          }
+        }
+      }
     }
   ]
 }

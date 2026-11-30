@@ -104,6 +104,14 @@ YAML in `config/` (see `config/README.md`); download the active config as YAML f
 **Dashboards** read ClickHouse, which the engine fills from its outbox (`analytics.writer-enabled`, on locally). Live
 counts (open fallouts, queues) read MongoDB.
 
+**Attention** is the landing page. Its panel lists what needs a person now, HIGH first, refreshed every 30 s:
+orders stuck in a milestone (overdue by half its SLA with no event since, judged on event time), orders with no
+milestone started 30 minutes after arrival, orders no workflow matched, the engine falling behind, new dead letters,
+undelivered alerts or analytics rows, and live source lanes gone silent. ADMIN tunes every threshold and adds count
+rules (e.g. "port-ins in fallout over 50") under Admin → Anomaly rules; HIGH pages Teams once per rule. Locally,
+lanes with no samples show as "source topic silent" after an hour; that is expected. Admin → Anomaly rules →
+"Check now" runs the checks immediately (they run every minute).
+
 **Incidents** group fallouts with the same step and error (3+ orders in 10 minutes, at twice the previous hour's rate)
 into one incident with one Teams card; order alerts for that pattern are suppressed while it is open. Locally,
 `POST /api/v1/incidents/simulate` (ADMIN) creates a synthetic one; it is disabled in every other environment.

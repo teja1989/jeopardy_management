@@ -35,9 +35,12 @@ public class IncidentService {
     private final IncidentStore store;
     private final AlertRoutingService alerts;
     private final SseHub sse;
+    private final com.jeopardy.console.common.ConsoleLeases leases;
     private final String instanceId = UUID.randomUUID().toString();
 
-    public IncidentService(IncidentProperties props, IncidentStore store, AlertRoutingService alerts, SseHub sse) {
+    public IncidentService(IncidentProperties props, IncidentStore store, AlertRoutingService alerts, SseHub sse,
+                           com.jeopardy.console.common.ConsoleLeases leases) {
+        this.leases = leases;
         this.props = props;
         this.store = store;
         this.alerts = alerts;
@@ -50,7 +53,7 @@ public class IncidentService {
             return;
         }
         try {
-            if (store.tryLease(LEASE, instanceId, Duration.ofMillis(props.pollIntervalMs() * 3), Instant.now())) {
+            if (leases.tryLease(LEASE, instanceId, Duration.ofMillis(props.pollIntervalMs() * 3), Instant.now())) {
                 evaluate(Instant.now());
             }
         } catch (RuntimeException e) {
