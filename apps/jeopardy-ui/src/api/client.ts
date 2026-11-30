@@ -46,6 +46,7 @@ import type {
   AnomalyDto,
   AnomalyRuleDto,
   OpenBreachesResponse,
+  OverviewKpis,
   AnomalyRulesResponse,
   AttentionResponse,
 } from './types';
@@ -995,6 +996,21 @@ export function clearFalloutMove(falloutId: string, reason: string): Promise<Fal
 // ---------------------------------------------------------------------------
 // Attention & anomalies (spec 005, batch B2)
 // ---------------------------------------------------------------------------
+
+/** The Overview tiles, live from MongoDB (005/FR-079). Same filters as the exec summary. */
+export function getOverviewKpis(params: {
+  journeyRole?: string;
+  from?: string;
+  to?: string;
+  orderFamily?: string;
+  orderType?: string;
+  itemType?: string;
+  accountType?: string;
+  channel?: string;
+  region?: string;
+}): Promise<OverviewKpis> {
+  return fetchJson<OverviewKpis>(`${API_BASE}/overview/kpis${buildQueryString(params)}`);
+}
 
 /** Live counts of milestones breached and still open, from MongoDB (005/FR-076). */
 export function getOpenBreaches(): Promise<OpenBreachesResponse> {

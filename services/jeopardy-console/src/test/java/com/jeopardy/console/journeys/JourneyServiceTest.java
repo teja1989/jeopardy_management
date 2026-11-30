@@ -254,6 +254,6 @@ class JourneyServiceTest {
 
     private static MilestoneDto ms(String key, String id, int seq, String status, Instant breachAt, long pausedMs) {
         return new MilestoneDto(key, id, T0, "TMPL", "Step " + id, seq, status, T0, null, null, pausedMs,
-                null, null, breachAt, null, null, null, null, 0, null, NOW, NOW);
+                null, null, breachAt, null, null, null, null, 0, null, NOW, NOW, null, null);
     }
 }

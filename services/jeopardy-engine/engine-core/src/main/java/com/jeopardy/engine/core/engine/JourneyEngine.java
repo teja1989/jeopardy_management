@@ -560,7 +560,9 @@ public final class JourneyEngine {
                         && !"COMPLETED".equals(ms.getStatus())
                         && !"CANCELLED".equals(ms.getStatus())
                         && !"SKIPPED".equals(ms.getStatus())) {
-                    ms.setStatus("JEOPARDY");
+                    if (!isBreached(ms)) { // already breached: keep BREACHED, still raise the stall
+                        ms.setStatus("JEOPARDY");
+                    }
                     ms.setLastErrorCode("POST_FALLOUT_STALL");
                     ms.setBreachProbability(Math.max(0.95, ms.getBreachProbability()));
                     state.getAttributes().put("fallout_recovery_state", "STALLED");
@@ -1169,7 +1171,9 @@ public final class JourneyEngine {
                         if ("IN_FALLOUT".equals(targetMs.getStatus())
                                 || "JEOPARDY".equals(targetMs.getStatus())
                                 || "BREACHED".equals(targetMs.getStatus())) {
-                            targetMs.setStatus("IN_PROGRESS");
+                            // a resolved fallout does not undo a missed deadline (004/FR-046): the breach timer has
+                            // already fired and never fires again
+                            targetMs.setStatus(isBreached(targetMs) ? "BREACHED" : "IN_PROGRESS");
                         }
                         targetMs.setFalloutResolvedAtMs(eventTimeMs);
                         if (!"COMPLETED".equals(targetMs.getStatus()) && !"CANCELLED".equals(targetMs.getStatus())) {

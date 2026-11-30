@@ -654,17 +654,6 @@ export const App: React.FC = () => {
                 <AdminAuthGate authStatus={authStatus} onAuthenticated={handleAuthenticated} />
               </Suspense>
             ) : (<>
-            {workspace === 'overview' && (
-              <div className="mb-5">
-                <AttentionPanel
-                  onOpenEntity={openEntity}
-                  canAcknowledge={canMoveFallouts}
-                  onInspectBreaches={(milestone) =>
-                    handleInspectOrders({ milestone, milestoneStatus: 'BREACHED_OPEN' })
-                  }
-                />
-              </div>
-            )}
             {workspace === 'overview' && !hasFeature('analytics') && <ComingSoon title="Overview dashboards" />}
             {workspace === 'overview' && hasFeature('analytics') && (
               <DashboardsView

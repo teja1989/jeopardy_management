@@ -723,4 +723,37 @@ class ConsoleIntegrationTest {
         assertThat(rule.path("subjects").toString()).contains("TMPL_SLA_A").contains("Port-in");
         await(() -> cards("Milestones breached and still open") == 1, "one Teams card for the rule");
     }
+
+    @Test
+    @Order(11)
+    @DisplayName("005/FR-079 Overview tiles count customer orders with items as detail; at risk never includes breached; breached, fallout and milestone counts are per order")
+    void overviewTilesCountOrders() throws Exception {
+        MongoDatabase db = mongo.getDatabase(DB);
+        Date now = new Date();
+        java.util.function.BiFunction<String, String, Document> view = (id, status) -> new Document("_id", id)
+                .append("journeyKey", id.split(":")[0]).append("orderType", "KPI_TEST").append("journeyRole", "CUSTOMER")
+                .append("entityLevel", id.contains(":") ? "ORDER_ITEM" : "ORDER").append("status", status)
+                .append("createdAt", now).append("updatedAt", now).append("milestones", List.of());
+        db.getCollection("entity_views").insertMany(List.of(
+                view.apply("KPI-A", "IN_PROGRESS"),
+                view.apply("KPI-A:1", "BREACHED").append("breachedOpen", true).append("milestones", List.of(
+                        new Document("milestoneId", "S4").append("status", "BREACHED").append("slaOutcome", "BREACHED_OPEN"))),
+                view.apply("KPI-A:2", "JEOPARDY"),
+                view.apply("KPI-A:3", "IN_PROGRESS").append("hasActiveFallout", true),
+                view.apply("KPI-B", "JEOPARDY"),
+                view.apply("KPI-C", "COMPLETED").append("closedAt", now)));
+
+        JsonNode k = JSON.readTree(get("/api/v1/overview/kpis?orderType=KPI_TEST", Role.READ).body());
+        assertThat(k.path("inFlight").path("orders").asLong()).as("KPI-A and KPI-B; the completed one is not in flight").isEqualTo(2);
+        assertThat(k.path("inFlight").path("items").asLong()).isEqualTo(3);
+        assertThat(k.path("atRisk").path("orders").asLong()).isEqualTo(2);
+        assertThat(k.path("atRisk").path("items").asLong()).as("the breached item is not also at risk").isEqualTo(1);
+        assertThat(k.path("breachedOpen").path("orders").asLong()).isEqualTo(1);
+        assertThat(k.path("breachedOpen").path("items").asLong()).isEqualTo(1);
+        assertThat(k.path("breachedMilestones").asLong()).isEqualTo(1);
+        assertThat(k.path("inFallout").path("orders").asLong()).isEqualTo(1);
+        assertThat(k.path("inFallout").path("items").asLong()).isEqualTo(1);
+        assertThat(get("/api/v1/overview/kpis?from=yesterday", Role.READ).statusCode()).isEqualTo(400);
+        assertThat(get("/api/v1/overview/kpis", null).statusCode()).isEqualTo(401);
+    }
 }

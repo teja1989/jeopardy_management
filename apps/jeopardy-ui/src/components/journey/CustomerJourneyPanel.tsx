@@ -393,7 +393,10 @@ export const CustomerJourneyPanel: React.FC<CustomerJourneyPanelProps> = ({
               Customer journey · <span className="font-mono">{data.anchorOrderId}</span>
             </h3>
             <StatusPill label={`Journey: ${statusLabel(j.status)}`} tone={statusTone(j.status)} />
-            <StatusPill label={`Journey SLA: ${statusLabel(j.slaState === 'ON_TRACK' ? 'on track' : j.slaState)}`} tone={slaTone(j.slaState)} />
+            {/* no pill when there is no journey SLA: the timeline below already says so once */}
+            {j.dueAt ? (
+              <StatusPill label={`Journey SLA: ${statusLabel(j.slaState === 'ON_TRACK' ? 'on track' : j.slaState)}`} tone={slaTone(j.slaState)} />
+            ) : null}
           </div>
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
             <span>

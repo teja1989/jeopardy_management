@@ -118,6 +118,12 @@ export function formatLateBy(ms?: number | null): string {
   return h < 48 ? `${h}h ${min % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
+/** "21h" for a deadline 21 hours in the past; '' when not passed. */
+export function overdueLabel(deadline: string, now = Date.now()): string {
+  const ms = now - new Date(deadline).getTime();
+  return ms > 0 ? formatLateBy(ms) : '';
+}
+
 type OrderDetailTab = 'progress' | 'linked' | 'account' | 'why' | 'audit';
 
 const MILESTONE_STATE_PILLS: Array<{ id: MilestoneStatusFilter; label: string }> = [
@@ -1535,6 +1541,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       });
   }, [syncedTimeline, blueprintsById]);
 
+  const firstOpenStageIndex = useMemo(() => stages.findIndex((s) => s.status !== 'COMPLETED'), [stages]);
+
   const currentStageIndex = useMemo(() => {
     if (stages.length === 0) return -1;
     const blocked = stages.findIndex(
@@ -2463,7 +2471,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                     value: SLA_OUTCOME_PILLS.find((p) => p.id === slaOutcomeFilter)?.label ?? slaOutcomeFilter,
                     onRemove: () => setSlaOutcomeFilter(''),
                   },
-                  extraStatusFilter && { key: 'xstatus', label: 'Status', value: extraStatusFilter, onRemove: () => setExtraStatusFilter(undefined) },
+                  extraStatusFilter && { key: 'xstatus', label: 'Status', value: ({ AT_RISK: 'At risk', STUCK: 'Stuck' } as Record<string, string>)[extraStatusFilter] ?? extraStatusFilter, onRemove: () => setExtraStatusFilter(undefined) },
                   dimKeyFilter && dimValFilter ? { key: 'dim', label: dimKeyFilter, value: dimValFilter, onRemove: () => { setDimKeyFilter(undefined); setDimValFilter(undefined); } } : false,
                 ].filter((f): f is ActiveFilter => Boolean(f))}
               />
@@ -3083,13 +3091,20 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       Syncing latest milestones and SLA clocks...
                     </span>
                   ) : entity.status === 'COMPLETED' ? (
-                    <>All {stages.length} milestones completed for this order.</>
+                    stages.every((s) => s.status === 'COMPLETED') ? (
+                      <>All {stages.length} milestones completed.</>
+                    ) : (
+                      <>
+                        Completed. {stages.filter((s) => s.status === 'COMPLETED').length} of {stages.length} milestones done;
+                        the rest never started.
+                      </>
+                    )
                   ) : currentStageIndex >= 0 && stages[currentStageIndex] ? (
                     <>
                       <strong className="text-[#1F1F1F] dark:text-white">
                         Step {currentStageIndex + 1} of {stages.length}:
                       </strong>{' '}
-                      Currently on{' '}
+                      {stages[currentStageIndex].milestone?.startedAt ? 'Currently on' : 'Next:'}{' '}
                       <span className="font-semibold text-[#1F1F1F] dark:text-white">
                         {stages[currentStageIndex].title}
                       </span>
@@ -3105,8 +3120,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   )}
                 </p>
 
-                {/* Smart Multi-Item Rollup Pill Bar */}
-                {childItemOverviews.length > 0 && (
+                {/* Smart Multi-Item Rollup Pill Bar: the order's own page only (an item page has the item switcher) */}
+                {childItemOverviews.length > 0 && entity.entityLevel !== 'ORDER_ITEM' && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] px-3 py-1 text-xs font-semibold text-[#1F1F1F] dark:text-white tabular-nums">
                       <Package className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8]" />
@@ -3562,8 +3577,13 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                       {visibleStages.map(({ st, idx, phase }) => {
                         const isSelected = inspectedStage?.stepNumber === st.stepNumber;
                         const isDone = st.status === 'COMPLETED';
-                        const isBlocked =
-                          st.status === 'IN_FALLOUT' || st.status === 'BREACHED';
+                        const isBreached =
+                          st.status === 'BREACHED' || st.milestone?.slaOutcome === 'BREACHED_OPEN';
+                        // blocked = an open fallout on this step; a breach alone is not a block (005/FR-081)
+                        const openFallout = activeFallouts.find((f) => f.templateId && f.templateId === st.templateId);
+                        const isBlocked = st.status === 'IN_FALLOUT' || Boolean(openFallout);
+                        // nothing is "next" once the order or item is closed
+                        const isNext = !isDone && idx === firstOpenStageIndex && entity.status !== 'COMPLETED' && entity.status !== 'CANCELLED';
                         const isWarn = st.status === 'JEOPARDY' || st.status === 'WARNING';
                         const isActive = st.status === 'IN_PROGRESS';
                         const isPaused = st.status === 'PAUSED';
@@ -3580,21 +3600,29 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                                   ? 'bg-[#1A73E8] text-white border-[#1A73E8] ring-2 ring-[#1A73E8]/25'
                                   : 'bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#9AA0A6] border-[#D0D7E2] dark:border-[#3C4043]';
 
+                        const overdue = st.milestone?.slaBreachAt ? overdueLabel(st.milestone.slaBreachAt) : '';
+                        const blockedBy = openFallout?.errorCode ?? st.milestone?.lastErrorCode ?? '';
                         const statusSubtext = isDone
-                          ? st.milestone?.startedAt && st.milestone?.completedAt
-                            ? `Done · ${formatElapsedBetween(st.milestone.startedAt, st.milestone.completedAt)}`
-                            : 'Done'
-                          : isBlocked
-                            ? st.milestone?.lastErrorCode
-                              ? `Blocked · ${st.milestone.lastErrorCode}`
-                              : 'Blocked'
-                            : isWarn
-                              ? 'Delayed'
-                              : isPaused
-                                ? 'On Hold'
-                                : isActive
-                                  ? 'In progress'
-                                  : 'Up next';
+                          ? st.milestone?.slaOutcome === 'COMPLETED_LATE'
+                            ? `Done late · ${formatLateBy(st.milestone.lateByMs)} over`
+                            : st.milestone?.startedAt && st.milestone?.completedAt
+                              ? `Done · ${formatElapsedBetween(st.milestone.startedAt, st.milestone.completedAt)}`
+                              : 'Done'
+                          : isBreached && isBlocked
+                            ? `Breached · Blocked ${blockedBy}`.trim()
+                            : isBreached
+                              ? `Breached${overdue ? ` · ${overdue} overdue` : ''}`
+                              : isBlocked
+                                ? `Blocked${blockedBy ? ` · ${blockedBy}` : ''}`
+                                : isWarn
+                                  ? 'Delayed'
+                                  : isPaused
+                                    ? 'On Hold'
+                                    : isActive
+                                      ? 'In progress'
+                                      : isNext
+                                        ? 'Up next'
+                                        : 'Not started';
 
                         return (
                           <button
@@ -3662,8 +3690,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   </div>
                 )}
 
-                {/* Compact Selected Step Details Strip */}
-                {inspectedStage && (() => {
+                {/* Selected step details: only when they add something (the step started, or the user picked it), so the
+                    current step is not repeated a third time below the headline and the stepper (005/FR-081) */}
+                {inspectedStage && (inspectedStage.milestone?.startedAt
+                  || (selectedStageIndex !== null && entity.status !== 'COMPLETED' && entity.status !== 'CANCELLED')) && (() => {
                   const inspectedPhase = classifyMilestonePhase(
                     inspectedStage.templateId,
                     inspectedStage.title,
@@ -3684,12 +3714,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                         <div className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white">
                           {inspectedStage.title}
                         </div>
-                        {inspectedStage.milestone?.lastErrorCode && (
-                          <div className="pt-0.5 inline-flex items-center gap-1.5 text-xs text-[#C5221F] dark:text-[#F28B82] font-medium">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            Error Code: <span className="font-mono">{inspectedStage.milestone.lastErrorCode}</span>
-                          </div>
-                        )}
+
                       </div>
 
                       <div className="flex flex-wrap items-center gap-5 text-xs">
@@ -3710,11 +3735,29 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                           <div className="mt-0.5 font-medium tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
                             {inspectedStage.milestone?.completedAt
                               ? formatShortTime(inspectedStage.milestone.completedAt)
-                              : inspectedStage.status === 'UPCOMING'
-                                ? 'Pending'
-                                : 'In progress'}
+                              : '—'}
                           </div>
                         </div>
+                        {inspectedStage.milestone?.slaBreachAt && (
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
+                              Breach deadline
+                            </div>
+                            <div className="mt-0.5 font-medium tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
+                              {formatShortTime(inspectedStage.milestone.slaBreachAt)}
+                              {inspectedStage.milestone.slaOutcome === 'BREACHED_OPEN' && (
+                                <span className="ml-1.5 font-semibold text-[#C5221F] dark:text-[#F28B82]">
+                                  {overdueLabel(inspectedStage.milestone.slaBreachAt)} overdue
+                                </span>
+                              )}
+                              {inspectedStage.milestone.slaOutcome === 'COMPLETED_LATE' && (
+                                <span className="ml-1.5 font-semibold text-[#C5221F] dark:text-[#F28B82]">
+                                  done {formatLateBy(inspectedStage.milestone.lateByMs)} late
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
                         {inspectedStage.milestone?.hardMaxMs && (
                           <div>
                             <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">

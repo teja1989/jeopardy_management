@@ -32,8 +32,17 @@ import java.util.TreeMap;
 public class LiveAnalytics {
 
     static final List<String> OPEN = List.of("IN_PROGRESS", "WARNING", "JEOPARDY", "IN_FALLOUT", "BREACHED");
-    static final List<String> RISK_STATUS = List.of("WARNING", "JEOPARDY", "BREACHED");
-    static final List<String> RISK_SEVERITY = List.of("WARNING", "JEOPARDY", "CRITICAL", "BREACHED");
+    /** At risk = warning or jeopardy and not breached (spec 005, FR-079): breached is counted on its own, never twice. */
+    static final List<String> RISK_STATUS = List.of("WARNING", "JEOPARDY");
+    static final List<String> RISK_SEVERITY = List.of("WARNING", "JEOPARDY", "CRITICAL");
+
+    static boolean breached(Document d) {
+        return "BREACHED".equals(d.getString("status")) || Boolean.TRUE.equals(d.getBoolean("breachedOpen"));
+    }
+
+    static boolean atRisk(Document d) {
+        return !breached(d) && (RISK_STATUS.contains(d.getString("status")) || RISK_SEVERITY.contains(d.getString("severity")));
+    }
 
     /** groupBy name (old SQL column) to the entity_views field. */
     static final Map<String, String> FIELDS = Map.of("order_family", "orderFamily", "order_type", "orderType",
@@ -98,14 +107,14 @@ public class LiveAnalytics {
         }
         Map<List<String>, long[]> agg = new LinkedHashMap<>();
         for (Document d : views.find(filter).projection(Projections.include("orderFamily", "orderType", "accountType",
-                "status", "severity", "hasActiveFallout"))) {
+                "status", "severity", "hasActiveFallout", "breachedOpen"))) {
             List<String> key = List.of(s(d, "orderFamily"), s(d, "orderType"), s(d, "accountType"));
             long[] c = agg.computeIfAbsent(key, k -> new long[4]);
             String status1 = d.getString("status");
             c[0] += terminal ? (OPEN.contains(status1) ? 1 : 0) : 1;
-            c[1] += RISK_STATUS.contains(status1) || RISK_SEVERITY.contains(d.getString("severity")) ? 1 : 0;
+            c[1] += atRisk(d) ? 1 : 0;
             c[2] += "IN_FALLOUT".equals(status1) || Boolean.TRUE.equals(d.getBoolean("hasActiveFallout")) ? 1 : 0;
-            c[3] += "BREACHED".equals(status1) ? 1 : 0;
+            c[3] += breached(d) ? 1 : 0;
         }
         List<AnalyticsQueryBuilder.LiveSliceRow> out = new ArrayList<>();
         agg.forEach((k, c) -> out.add(new AnalyticsQueryBuilder.LiveSliceRow(k.get(0), k.get(1), k.get(2), c[0], c[1], c[2], c[3])));
@@ -204,7 +213,7 @@ public class LiveAnalytics {
         String path = field != null ? field : "attributes." + groupBy.substring(4);
         Map<String, long[]> agg = new LinkedHashMap<>();
         for (Document d : views.find(filter).projection(Projections.include(field != null ? field : "attributes", "status",
-                "severity", "hasActiveFallout"))) {
+                "severity", "hasActiveFallout", "breachedOpen"))) {
             Object v = field != null ? d.get(field) : (d.get("attributes", Document.class) == null ? null
                     : d.get("attributes", Document.class).get(groupBy.substring(4)));
             String key = v == null || String.valueOf(v).isBlank() ? "UNSPECIFIED" : String.valueOf(v);
@@ -213,9 +222,9 @@ public class LiveAnalytics {
             c[0]++;
             c[1] += OPEN.contains(st) ? 1 : 0;
             c[2] += "COMPLETED".equals(st) ? 1 : 0;
-            c[3] += RISK_STATUS.contains(st) || RISK_SEVERITY.contains(d.getString("severity")) ? 1 : 0;
+            c[3] += atRisk(d) ? 1 : 0;
             c[4] += "IN_FALLOUT".equals(st) || Boolean.TRUE.equals(d.getBoolean("hasActiveFallout")) ? 1 : 0;
-            c[5] += "BREACHED".equals(st) ? 1 : 0;
+            c[5] += breached(d) ? 1 : 0;
         }
         return agg.entrySet().stream()
                 .map(e -> new SliceAgg(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3],

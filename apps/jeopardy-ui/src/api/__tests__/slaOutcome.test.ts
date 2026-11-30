@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getOpenBreaches, searchTrackerQueue } from '../client';
-import { formatLateBy } from '../../components/TrackerView';
+import { formatLateBy, overdueLabel } from '../../components/TrackerView';
 
 function captureFetch() {
   const calls: string[] = [];
@@ -36,5 +36,11 @@ describe('SLA outcome views (005/FR-076)', () => {
     expect(formatLateBy(5 * 60_000)).toBe('5m');
     expect(formatLateBy(125 * 60_000)).toBe('2h 5m');
     expect(formatLateBy(50 * 3_600_000)).toBe('2d 2h');
+  });
+
+  it('says how overdue a deadline is, and nothing before it passes (005/FR-081)', () => {
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    expect(overdueLabel('2026-11-29T15:00:00Z', now)).toBe('21h 0m');
+    expect(overdueLabel('2026-11-30T12:30:00Z', now)).toBe('');
   });
 });

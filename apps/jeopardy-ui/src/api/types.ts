@@ -360,6 +360,9 @@ export interface MilestoneDto {
   lastErrorCode: string | null;
   lastEventTime: string | null;
   updatedAt: string | null;
+  /** BREACHED_OPEN, COMPLETED_LATE or null (004/FR-046) */
+  slaOutcome?: 'BREACHED_OPEN' | 'COMPLETED_LATE' | null;
+  lateByMs?: number | null;
 }
 
 export interface JeopardyCaseDto {
@@ -1062,6 +1065,25 @@ export interface AnomalyDto {
   pagedAt?: string | null;
   acknowledgedAt?: string | null;
   subjects: AnomalySubject[];
+}
+
+/** Orders with their items, for the Overview tiles (005/FR-079). */
+export interface OrderItemCount {
+  orders: number;
+  items: number;
+}
+
+export interface OverviewKpis {
+  generatedAt: string;
+  inFlight: OrderItemCount;
+  atRisk: OrderItemCount;
+  breachedOpen: OrderItemCount;
+  breachedMilestones: number;
+  stuck: OrderItemCount;
+  notStarted: OrderItemCount;
+  inFallout: OrderItemCount;
+  openFallouts: number;
+  rules: Array<{ ruleId: string; name: string; severity: string; total: number }>;
 }
 
 /** One group of milestones breached and still open (005/FR-076). */

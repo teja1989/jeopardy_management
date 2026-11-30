@@ -24,5 +24,9 @@ public record MilestoneDto(
         int retryCount,
         String lastErrorCode,
         Instant lastEventTime,
-        Instant updatedAt
+        Instant updatedAt,
+        /** BREACHED_OPEN, COMPLETED_LATE or null (004/FR-046) */
+        String slaOutcome,
+        /** how long after its breach deadline it completed, when completed late */
+        Long lateByMs
 ) {}

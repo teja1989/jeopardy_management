@@ -48,10 +48,38 @@ public class TrackerRepository {
     private final MongoCollection<Document> events;
 
     public TrackerRepository(MongoDatabase db) {
+        this.db = db;
+        EtaEstimator.init(db);
         this.views = db.getCollection("entity_views");
         this.fallouts = db.getCollection("fallouts");
         this.cases = db.getCollection("jeopardy_cases");
         this.events = db.getCollection("journey_events");
+    }
+
+    private final MongoDatabase db;
+
+    /**
+     * The Overview tiles' own filters (spec 005, FR-079), so a tile opens exactly the orders it counts: AT_RISK is
+     * warning or jeopardy and not breached; STUCK is what the stuck-in-milestone rule finds right now.
+     */
+    private Bson statusFilter(String st) {
+        switch (st) {
+            case "ATTENTION":
+                return Filters.eq("attention", true);
+            case "AT_RISK":
+                return Filters.and(Filters.in("status", List.of("WARNING", "JEOPARDY")), Filters.ne("breachedOpen", true));
+            case "STUCK": {
+                com.jeopardy.console.anomalies.AnomalyDetectors detectors = new com.jeopardy.console.anomalies.AnomalyDetectors(db);
+                java.time.Instant wm = detectors.watermark();
+                com.jeopardy.console.anomalies.AnomalyRule rule = new com.jeopardy.console.anomalies.AnomalyRuleStore(db).all().stream()
+                        .filter(r -> com.jeopardy.console.anomalies.AnomalyRule.STUCK_IN_MILESTONE.equals(r.kind())).findFirst().orElse(null);
+                List<String> keys = wm == null || rule == null ? List.of()
+                        : detectors.stuckEntities(rule, wm, null).stream().map(d -> d.getString("_id")).toList();
+                return Filters.in("_id", keys);
+            }
+            default:
+                return Filters.eq("status", st);
+        }
     }
 
     /** All the filters of the tracker queue (US2.1). */
@@ -91,7 +119,7 @@ public class TrackerRepository {
         }
         if (status != null && !status.isBlank()) {
             String st = status.trim().toUpperCase(Locale.ROOT);
-            and.add("ATTENTION".equals(st) ? Filters.eq("attention", true) : Filters.eq("status", st));
+            and.add(statusFilter(st));
         }
         eq(and, "orderFamily", orderFamily);
         eq(and, "orderType", orderType);
@@ -440,6 +468,15 @@ public class TrackerRepository {
         return out;
     }
 
+    /**
+     * Estimated completion from the remaining steps (005/FR-080), or none when it cannot be worked out (no workflow).
+     * Never the engine's stored prediction: that is only the ETA of the step that started last.
+     */
+    private static Instant eta(Document d, int which) {
+        Instant[] e = EtaEstimator.forView(d);
+        return e == null ? null : e[which];
+    }
+
     static EntitySummaryDto entity(Document d) {
         Document attrs = d.get("attributes", Document.class);
         Map<String, Object> attributes = attrs == null ? Map.of() : new LinkedHashMap<>(attrs);
@@ -451,7 +488,7 @@ public class TrackerRepository {
                 d.getString("accountType"), d.getString("channel"), d.getString("region"), d.getString("journeyId"),
                 d.getString("blueprintId"), bp == null ? null : bp.intValue(), d.getString("status"),
                 d.getString("severity"), Boolean.TRUE.equals(d.getBoolean("hasActiveFallout")),
-                instant(d.getDate("predictedP50At")), instant(d.getDate("predictedP90At")),
+                eta(d, 0), eta(d, 1),
                 prob == null ? null : prob.doubleValue(), attributes, instant(d.getDate("lastEventTime")),
                 instant(d.getDate("updatedAt")), instant(d.getDate("closedAt")));
     }
@@ -468,7 +505,10 @@ public class TrackerRepository {
                     instant(m.getDate("slaWarningAt")), instant(m.getDate("slaJeopardyAt")), instant(m.getDate("slaBreachAt")),
                     null, null, hardMin == null ? null : hardMin.longValue(), hardMax == null ? null : hardMax.longValue(),
                     m.getInteger("retryCount", 0), m.getString("lastErrorCode"), instant(m.getDate("lastEventTime")),
-                    instant(view.getDate("updatedAt"))));
+                    instant(view.getDate("updatedAt")),
+                    // a view written before 004/FR-046 has no outcome: its BREACHED status still means breached and open
+                    m.getString("slaOutcome") != null ? m.getString("slaOutcome") : "BREACHED".equals(m.getString("status")) ? "BREACHED_OPEN" : null,
+                    m.get("lateByMs") instanceof Number late ? late.longValue() : null));
         }
         return out;
     }

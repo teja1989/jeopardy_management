@@ -1180,4 +1180,31 @@ class JourneyEngineScenarioTest {
         assertTrue(!ms.isEmpty(), "no mutations");
         return ms.get(ms.size() - 1);
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("004/FR-046 a breached milestone stays BREACHED when a fallout on it is resolved and when the post-fallout watchdog fires (the stall is still raised)")
+    void breachSurvivesFalloutResolutionAndWatchdog() throws Exception {
+        String bundle = buildTestBundle(1, "Identity & Device Fraud Check", "2m", "4m", "6m", "5m", "10m", "1h");
+        long t0 = 1_760_000_500_000L;
+        List<TimedEvent> events = Arrays.asList(
+                new TimedEvent(0, domainEvent("ORD-FB:ITM-1", "domain.order.events", "ORDER_SUBMITTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0)),
+                new TimedEvent(0, domainEvent("ORD-FB:ITM-1", "domain.fraud.events", "FRAUD_CHECK_STARTED", "SALES_UPGRADE", "HANDSET_SHIP_TO_HOME", "ORDER_ITEM", t0 + 10)),
+                TimedEvent.watermark(t0 + 10 * 60_000L), // breach at t0+10+6m
+                new TimedEvent(500, EngineFixtures.falloutEvent("ORD-FB:ITM-1", "FLT-FB", "FALLOUT_OPENED", "OPEN", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", null, t0 + 11 * 60_000L)),
+                new TimedEvent(0, EngineFixtures.falloutEvent("ORD-FB:ITM-1", "FLT-FB", "FALLOUT_RESOLVED", "RESOLVED", "TMPL_FRAUD_CHECK",
+                        "FRAUD_API_DOWN", "FRAUD_L2", "RETRY_SUCCEEDED", t0 + 12 * 60_000L)),
+                TimedEvent.watermark(t0 + 6 * 3_600_000L)); // past the post-fallout grace: the watchdog fires
+        RunResult res = runMiniCluster(bundle, Collections.emptyList(), events);
+        List<EntityMutation> s2 = res.mutations.stream()
+                .filter(m -> "ORD-FB:ITM-1".equals(m.getEntityKey()) && "S2".equals(m.getMilestoneId())).collect(Collectors.toList());
+        assertTrue(s2.stream().anyMatch(m -> "BREACHED".equals(m.getMilestoneStatus())), "it breached first");
+        assertTrue(s2.stream().anyMatch(m -> "POST_FALLOUT_STALL".equals(m.getAlertReasonCode())), "the stall is still raised");
+        EntityMutation fin = last(s2);
+        assertEquals("BREACHED", fin.getMilestoneStatus(), "resolving a fallout does not undo a missed deadline");
+        assertTrue(fin.isMilestoneBreached());
+        assertTrue(s2.stream().filter(m -> !"BREACHED".equals(m.getMilestoneStatus()) && m.getStartedAtMs() != null
+                && m.getAlertReasonCode() == null && m.isMilestoneBreached()).noneMatch(m -> "JEOPARDY".equals(m.getMilestoneStatus())),
+                "never downgraded to JEOPARDY once breached");
+    }
 }
