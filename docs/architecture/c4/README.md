@@ -53,7 +53,7 @@ the right.
 
 | Container | Technology | Responsibility | Data it owns | If it stops |
 |---|---|---|---|---|
-| **jeopardy-event-processor** | Java 21, Spring Boot, Cloud Foundry | Reads every OMS topic, drops noise (about 95%), maps each event with its topic's adapter, finds the order, publishes one compact event per signal | process registry, lanes, parked events (in MongoDB) | Events wait in Kafka; nothing is lost |
+| **jeopardy-event-processor** | Java 21, Spring Boot, Cloud Foundry | Reads every OMS topic, drops noise (about 95%), maps each event with its topic's adapter, finds the order, keeps only what a workflow needs, publishes one compact event per signal | process registry, lanes, parked events (in MongoDB) | Events wait in Kafka; nothing is lost |
 | **jeopardy.journey-events.v1** | Kafka topic on AWS MSK, 96 partitions | Carries canonical events keyed by order, so one order's events stay in order on one engine thread | 7 days of canonical events | Nothing moves |
 | **jeopardy-engine** | Java 21, Spring Boot, Cloud Foundry | Applies each event to its order in one MongoDB transaction: milestones, SLA timers, fallouts and their team, the read model, an outbox. Fires SLA timers. Sends alerts. Writes history to ClickHouse | order state (in MongoDB) | No new state or alerts; resumes where it stopped |
 | **jeopardy.notifications.v1** | Kafka topic on AWS MSK, 12 partitions | Carries live screen updates and paging alerts to the console | 3 days | Screens stop updating live; alerts wait |
@@ -85,6 +85,7 @@ the right.
 | BatchProcessor | `processor/pipeline/BatchProcessor` | The commit rule: adapt, resolve, write registry and dead letters, publish and wait for acks, then commit offsets |
 | Adapters | `engine-core/adapter` | Noise filter, field mapping, PII redaction, from the published configuration |
 | JourneyKeyResolver | `processor/pipeline/JourneyKeyResolver` | Business key first, else walks up Flowable parent processes |
+| Relevance filter | `engine-core/engine/Relevance`, in `BatchProcessor` | Only milestone triggers, fallouts, failures, cancellations and process start/end go on; tasks no workflow tracks stop here on `ENFORCE` lanes, keeping only their order's last activity |
 | CanonicalPublisher | `processor/pipeline/KafkaCanonicalPublisher` | Publishes canonical events keyed by order |
 | RawArchiveWriter, ArchiveCatchUpWorker | `processor/archive` | Raw payloads to ClickHouse after the commit; re-reads gaps from Kafka |
 | CorrelationRetryWorker | `processor/retry` | Retries events whose parent process is not known yet |

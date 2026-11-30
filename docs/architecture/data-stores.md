@@ -16,6 +16,7 @@ Jeopardy Engine v2 ([ADR-016](./adr-016-jeopardy-engine-v2.md)) uses three store
 OMS topics --Kafka--> event processor --+--> ClickHouse raw_events          (archive, off the path)
                                         +--> MongoDB lanes, process registry, dead letters
                                         +--Kafka journey-events--> engine
+processor: events no workflow needs stop here on ENFORCE lanes (archived; last activity -> MongoDB entity_activity)
 engine: ONE MongoDB transaction = journeys + journey_events + sla_timers + fallouts + jeopardy_cases + entity_views + outbox
 outbox --> Kafka notifications --> console --> Teams          (alerts, live updates)
 outbox --> analytics writer --> ClickHouse milestone_telemetry / fallout_events   (history, after the transaction)
@@ -39,6 +40,15 @@ outbox --> analytics writer --> ClickHouse milestone_telemetry / fallout_events 
 | Users, sign-in, alert channels and rules | MongoDB `users`, `notification_channels`, `alert_rules` | MongoDB | |
 | Replay (006) | MongoDB `journey_events` | MongoDB (journey state), then ClickHouse rows replaced through the outbox | Rebuilds from MongoDB, never from ClickHouse |
 | Re-ingest after an adapter fix (006b) | **ClickHouse** `raw_events` | Kafka, then MongoDB through the engine | The one case where ClickHouse feeds journeys, on demand by an admin |
+
+## What is stored for which event
+
+| Event | Raw archive (ClickHouse `raw_events`) | MongoDB `journey_events` and order state | Last activity (`entity_activity`) |
+|---|---|---|---|
+| Noise (event type filtered by the adapter) | only if the lane sets `archiveNoise` | no | no |
+| A task no workflow tracks, `ENFORCE` lane | yes, 180 days | no | yes, 30 days |
+| A task no workflow tracks, `MEASURE` lane (default) | yes | yes (counted as untracked) | no (the engine records it) |
+| A milestone trigger, fallout, failure, cancellation, process start or end | yes | yes | no (the engine records it) |
 
 ## Rules of thumb
 

@@ -106,6 +106,13 @@ sequenceDiagram
 3. **Find the journey.** A business key gives the journey directly. Otherwise the resolver walks up Flowable parent
    processes in `process_registry`. If the parent is not known yet, the event is parked as a CORRELATION dead letter
    and retried (1 s, 2 s, 5 s … then every 10 min) until its lane's window ends; then it waits for a person.
+3b. **Keep only what a workflow needs** (003/FR-019). An event goes on only if it matches a start, complete or fail
+   trigger of a milestone template, or is a fallout, a failure, a cancellation, or a process start or end. A task no
+   workflow tracks is *untracked*: it has already been archived (step 5) and has registered its process, so later events
+   still find their order; on an `ENFORCE` lane it stops here and only its order's last-activity time is kept
+   (`entity_activity`, one bulk write per batch), which the stuck-order rule reads. Lanes start in `MEASURE`, which
+   sends everything and counts what would be stopped (`platform-tools lanes report`). Proved by a test that runs the
+   sample orders with and without the untracked events and gets identical results.
 4. **Publish.** The canonical event (about 1 KB) goes to `jeopardy.journey-events.v1`, keyed by journey, so all events
    of one order land on one partition, in order, on one engine thread. Source offsets are committed only after every
    publish is acknowledged: a crash re-reads, and the engine drops the duplicate.

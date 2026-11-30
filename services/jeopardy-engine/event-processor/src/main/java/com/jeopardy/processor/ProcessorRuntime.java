@@ -115,7 +115,8 @@ public final class ProcessorRuntime implements AutoCloseable {
         }
         ArchiveSink sink = archiveWriter == null ? ArchiveSink.NONE : archiveWriter;
         BatchProcessor.Context ctx = new BatchProcessor.Context(resolver, registry, deadLetters, stats, archiveProgress,
-                publisher, bundles, metrics, clock, props.maxCanonicalBytes());
+                publisher, bundles, metrics, clock, props.maxCanonicalBytes(),
+                new com.jeopardy.engine.store.engine.ActivityStore(db));
         this.laneManager = new LaneManager(lanes, bundles, topic -> KafkaSupport.partitionCount(admin, topic),
                 (lane, n) -> new LaneWorker(lane,
                         () -> new KafkaConsumer<>(kafka.consumer(lane, props.instanceId() + "-" + lane.laneId() + "-" + n)),

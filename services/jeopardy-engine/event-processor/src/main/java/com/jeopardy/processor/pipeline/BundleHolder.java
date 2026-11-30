@@ -15,13 +15,19 @@ public final class BundleHolder {
 
     private static final Logger LOG = LoggerFactory.getLogger(BundleHolder.class);
 
-    public record Snapshot(int version, String json, CompiledAdapterRegistry adapters) {
+    /**
+     * @param relevance 003/FR-019: which events the engine needs, from every published workflow version (the same
+     *                  registry the engine builds), so the processor and the engine never disagree
+     */
+    public record Snapshot(int version, String json, CompiledAdapterRegistry adapters,
+                           com.jeopardy.engine.core.engine.Relevance relevance) {
         public boolean hasAdapter(String topic) {
             return adapters.hasAdapterForTopic(topic);
         }
     }
 
-    private static final Snapshot EMPTY = new Snapshot(0, null, CompiledAdapterRegistry.empty());
+    private static final Snapshot EMPTY = new Snapshot(0, null, CompiledAdapterRegistry.empty(),
+            com.jeopardy.engine.core.engine.Relevance.of(null));
 
     private final ConfigStore config;
     private volatile Snapshot current = EMPTY;
@@ -41,8 +47,18 @@ public final class BundleHolder {
         ConfigStore.Publication p = latest.get();
         try {
             CompiledAdapterRegistry compiled = CompiledAdapterRegistry.fromBundleJson(p.bundleJson());
-            current = new Snapshot(p.bundleVersion(), p.bundleJson(), compiled);
-            LOG.info("Config bundle v{} active: adapters for {}", p.bundleVersion(), compiled.getRegisteredTopics());
+            com.jeopardy.engine.core.engine.Relevance relevance;
+            try {
+                relevance = com.jeopardy.engine.core.engine.Relevance.of(config.buildRegistry());
+            } catch (RuntimeException e) {
+                // never drop on a configuration we can't read: every event stays relevant
+                LOG.error("Workflows of config bundle v{} unreadable; the relevance filter keeps every event: {}",
+                        p.bundleVersion(), e.getMessage());
+                relevance = com.jeopardy.engine.core.engine.Relevance.of(null);
+            }
+            current = new Snapshot(p.bundleVersion(), p.bundleJson(), compiled, relevance);
+            LOG.info("Config bundle v{} active: adapters for {}; {} milestone triggers", p.bundleVersion(),
+                    compiled.getRegisteredTopics(), relevance.triggerCount());
             return true;
         } catch (RuntimeException e) {
             rejectedVersion = p.bundleVersion();

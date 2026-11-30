@@ -1,6 +1,6 @@
 {
   "$comment": "Single source of truth for Jeopardy Engine v2 MongoDB collections and indexes (ADR-016, spec 001). Applied by jeopardy-schema.js (mongosh) and, from spec 002, by the Java migrations. TTL values are seconds. Index names are MongoDB's defaults (field_direction joined by _). Validators (JSON schema, validationLevel moderate, validationAction error) guard the high-volume collections; \"version\" is recorded in schema_migrations by the apps' schema runner (spec 002).",
-  "version": 9,
+  "version": 10,
   "database": "jeopardy",
   "collections": [
     {
@@ -211,6 +211,39 @@
             },
             "milestones": {
               "bsonType": "array"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "entity_activity",
+      "indexes": [
+        {
+          "key": {
+            "lastActivityAt": 1
+          },
+          "options": {
+            "expireAfterSeconds": 2592000
+          }
+        }
+      ],
+      "validator": {
+        "$jsonSchema": {
+          "bsonType": "object",
+          "required": [
+            "journeyKey",
+            "lastActivityAt"
+          ],
+          "properties": {
+            "_id": {
+              "bsonType": "string"
+            },
+            "journeyKey": {
+              "bsonType": "string"
+            },
+            "lastActivityAt": {
+              "bsonType": "date"
             }
           }
         }
@@ -923,6 +956,13 @@
             },
             "updatedAt": {
               "bsonType": "date"
+            },
+            "relevance": {
+              "enum": [
+                "MEASURE",
+                "ENFORCE",
+                "OFF"
+              ]
             }
           }
         }

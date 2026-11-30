@@ -117,6 +117,20 @@ public final class OpsCommands {
         out.printf("  resolved by business key %d (%s), by process lookup %d (%s), unresolved %d (%s)%n",
                 n(c, "byBusinessKey"), pct(n(c, "byBusinessKey"), events), n(c, "byProcessLookup"),
                 pct(n(c, "byProcessLookup"), events), n(c, "unresolved"), pct(n(c, "unresolved"), events));
+        long needed = n(c, "needed");
+        long untracked = n(c, "untracked");
+        if (needed + untracked > 0) {
+            // 003/FR-019: what ENFORCE would stop (MEASURE) or has stopped (ENFORCE)
+            out.printf("  relevance: needed by a workflow %d, untracked tasks %d (%s of events); stopped here %d%n",
+                    needed, untracked, pct(untracked, needed + untracked), n(c, "untrackedDropped"));
+            List<String> why = new java.util.ArrayList<>();
+            for (String r : List.of("TRIGGER", "FALLOUT", "FAILURE", "CANCEL", "PROCESS", "NO_CONFIG")) {
+                if (n(c, "relevance_" + r) > 0) {
+                    why.add(r.toLowerCase(java.util.Locale.ROOT) + " " + n(c, "relevance_" + r));
+                }
+            }
+            out.println("  needed because: " + (why.isEmpty() ? "-" : String.join(", ", why)));
+        }
         List<Document> samples = stats.getList("unresolvedSamples", Document.class, List.of());
         if (!samples.isEmpty()) {
             out.println("  last unresolved:");

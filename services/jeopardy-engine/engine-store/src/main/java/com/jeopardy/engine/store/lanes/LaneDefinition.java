@@ -16,12 +16,20 @@ import java.util.regex.Pattern;
  * @param startFrom               where a brand-new consumer group starts: {@code latest} or {@code earliest}
  * @param archiveNoise            also archive records the adapter filters out as noise
  * @param correlationRetryMinutes how long unresolved events are retried before they are parked for a person
+ * @param relevance               what happens to events no workflow needs (003/FR-019)
  */
 public record LaneDefinition(String laneId, String topic, boolean enabled, Mode mode, int consumers,
                              int maxPollRecords, int maxFetchBytes, String startFrom, boolean archiveNoise,
-                             int correlationRetryMinutes) {
+                             int correlationRetryMinutes, Relevance relevance) {
 
     public enum Mode { LIVE, SHADOW }
+
+    /**
+     * 003/FR-019, what happens to signal events no workflow needs (a task no milestone tracks): MEASURE counts them
+     * and still sends them on (the default, to see the saving before trusting it); ENFORCE stops them at the
+     * processor (archived, last-activity refreshed, never sent to the engine); OFF neither counts nor stops them.
+     */
+    public enum Relevance { MEASURE, ENFORCE, OFF }
 
     public static final int DEFAULT_CONSUMERS = 4;
     public static final int DEFAULT_MAX_POLL_RECORDS = 200;
@@ -58,6 +66,9 @@ public record LaneDefinition(String laneId, String topic, boolean enabled, Mode 
         if (correlationRetryMinutes < 1 || correlationRetryMinutes > 1440) {
             p.add("correlationRetryMinutes must be 1-1440");
         }
+        if (relevance == null) {
+            p.add("relevance must be MEASURE, ENFORCE or OFF");
+        }
         return p;
     }
 
@@ -77,7 +88,19 @@ public record LaneDefinition(String laneId, String topic, boolean enabled, Mode 
                 integer(m.get("maxFetchBytes"), DEFAULT_MAX_FETCH_BYTES),
                 m.get("startFrom") == null ? "latest" : str(m.get("startFrom")),
                 bool(m.get("archiveNoise"), false),
-                integer(m.get("correlationRetryMinutes"), DEFAULT_CORRELATION_RETRY_MINUTES));
+                integer(m.get("correlationRetryMinutes"), DEFAULT_CORRELATION_RETRY_MINUTES),
+                relevance(m.get("relevance")));
+    }
+
+    private static Relevance relevance(Object o) {
+        if (o == null || o.toString().isBlank()) {
+            return Relevance.MEASURE;
+        }
+        try {
+            return Relevance.valueOf(o.toString().trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return null; // reported by problems()
+        }
     }
 
     /** The stored fields (without revision and audit fields). */
@@ -91,12 +114,13 @@ public record LaneDefinition(String laneId, String topic, boolean enabled, Mode 
                 .append("maxFetchBytes", maxFetchBytes)
                 .append("startFrom", startFrom)
                 .append("archiveNoise", archiveNoise)
-                .append("correlationRetryMinutes", correlationRetryMinutes);
+                .append("correlationRetryMinutes", correlationRetryMinutes)
+                .append("relevance", relevance == null ? null : relevance.name());
     }
 
     public LaneDefinition withEnabled(boolean value) {
         return new LaneDefinition(laneId, topic, value, mode, consumers, maxPollRecords, maxFetchBytes, startFrom,
-                archiveNoise, correlationRetryMinutes);
+                archiveNoise, correlationRetryMinutes, relevance);
     }
 
     private static String str(Object o) {

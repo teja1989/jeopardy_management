@@ -35,6 +35,16 @@ public final class ProcessorMetrics {
         registry.counter("jeopardy.lane.noise", "lane", lane).increment(n);
     }
 
+    /** 003/FR-019: signal events by why the engine needs them (NONE: a task no workflow tracks). */
+    public void relevance(String lane, String reason, long n) {
+        registry.counter("jeopardy.lane.relevance", "lane", lane, "reason", reason).increment(n);
+    }
+
+    /** 003/FR-019: untracked events stopped here (ENFORCE lanes). */
+    public void untrackedDropped(String lane, long n) {
+        registry.counter("jeopardy.lane.untracked.dropped", "lane", lane).increment(n);
+    }
+
     public void published(String lane, long n) {
         registry.counter("jeopardy.lane.events.published", "lane", lane).increment(n);
     }

@@ -481,7 +481,15 @@ class ConsoleIntegrationTest {
                         .append("createdAt", twoHoursAgo).append("updatedAt", now)
                         .append("milestones", List.of(new Document("milestoneId", "S1").append("status", "PENDING"))),
                 new Document("_id", "ANOM-NOWF").append("journeyKey", "ANOM-NOWF").append("orderType", "ANOM_TEST")
-                        .append("createdAt", twoHoursAgo).append("updatedAt", now)));
+                        .append("createdAt", twoHoursAgo).append("updatedAt", now),
+                // 003/FR-018: same as ANOM-STUCK, but an untracked task ran after the breach: busy, not stuck
+                new Document("_id", "ANOM-BUSY").append("journeyKey", "ANOM-BUSY").append("orderType", "OTHER")
+                        .append("blueprintId", "bp").append("status", "IN_PROGRESS").append("createdAt", twoHoursAgo).append("updatedAt", now)
+                        .append("lastEventTime", new Date(wm - 10_800_000))
+                        .append("milestones", List.of(new Document("milestoneId", "S1").append("displayName", "Port-in").append("status", "IN_PROGRESS")
+                                .append("startedAt", new Date(wm - 10_800_000)).append("slaBreachAt", new Date(wm - 7_200_000))))));
+        new com.jeopardy.engine.store.engine.ActivityStore(db).recordAll(List.of(
+                new com.jeopardy.engine.store.engine.ActivityStore.Seen("ANOM-BUSY", "ANOM-BUSY", wm - 3_600_000)));
 
         // ADMIN adds a custom rule; bad input and other roles are refused
         assertThat(write("PUT", "/api/v1/admin/anomaly-rules/anom-test", Role.WRITE, "{}").statusCode()).isEqualTo(403);
@@ -502,7 +510,8 @@ class ConsoleIntegrationTest {
         JsonNode attention = JSON.readTree(get("/api/v1/attention", Role.READ).body());
         java.util.Map<String, JsonNode> byRule = new java.util.HashMap<>();
         attention.path("anomalies").forEach(a -> byRule.put(a.path("ruleId").asText(), a));
-        assertThat(byRule.get("stuck-in-milestone").path("subjects").toString()).contains("ANOM-STUCK").doesNotContain("ANOM-RECENT");
+        assertThat(byRule.get("stuck-in-milestone").path("subjects").toString()).contains("ANOM-STUCK").doesNotContain("ANOM-RECENT")
+                .as("untracked activity after the breach: not stuck (003/FR-018)").doesNotContain("ANOM-BUSY");
         assertThat(byRule.get("not-started").path("subjects").toString()).contains("ANOM-NOSTART");
         assertThat(byRule).as("a configuration gap is for admins, not on the users' Overview (005/FR-078)").doesNotContainKey("no-workflow");
         JsonNode system = JSON.readTree(get("/api/v1/system-health", Role.ADMIN).body());
